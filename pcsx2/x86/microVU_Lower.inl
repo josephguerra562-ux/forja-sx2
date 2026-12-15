@@ -1738,6 +1738,32 @@ void mVU_XGKICK_(u32 addr)
 {
 	addr = (addr & 0x3ff) * 16;
 	u32 diff = 0x4000 - addr;
+	// 218 in the app, "XGKICK en una pasada" ([Forja] VU1XgkickUnaPasada): with the VU thread (the XGKICK branch of
+	// TransferGSPacketData) and without the XgKick fix, the packet's tags are walked once here (size and whether an A+D write
+	// needs the handler); after the copy, ExecuteGSPacketMTVU's walk runs only when one does.
+	if (THREAD_VU1 && !CHECK_XGKICKHACK && g_forja_xgkick_one.load(std::memory_order_relaxed))
+	{
+		bool needs_ad;
+		const u32 size = gifUnit.ForjaXgkickWalk(vuRegs[1].Mem, addr, needs_ad);
+		if (size == 0)
+		{
+			gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[addr], 0, true); // as before
+			return;
+		}
+		Gif_Path& path1 = gifUnit.gifPath[GIF_PATH_1];
+		if (size > diff)
+		{
+			path1.CopyGSPacketData(&vuRegs[1].Mem[addr], diff, true);
+			path1.CopyGSPacketData(&vuRegs[1].Mem[0], size - diff, true);
+		}
+		else
+			path1.CopyGSPacketData(&vuRegs[1].Mem[addr], size, true);
+		if (needs_ad)
+			path1.ExecuteGSPacketMTVU();
+		else
+			path1.ForjaExecuteKnownMTVU(size);
+		return;
+	}
 	u32 size = gifUnit.GetGSPacketSize(GIF_PATH_1, vuRegs[1].Mem, addr, ~0u, true);
 
 	if (size > diff)

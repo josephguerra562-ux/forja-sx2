@@ -103,6 +103,15 @@ set(PS4_AUTH_INFO "000000000000000000000000001C004000FF0000000000800000000000000
 # symbols, which don't pull archive members (they'd silently be NULL). libvulkan_radeon.a
 # already contains the Vulkan runtime and WSI objects.
 set(PS4_MESA_BUILD "$ENV{HOME}/dolphinps4-build/build/mesa" CACHE PATH "Mesa PS4 build directory")
+# Forja SX2 (288 in the app): RADV's shader compiler (ACO) from mesa/ instead of the SDK's. On GFX7 (the PS4's GPU) Mesa's ACO
+# turns every access through a GPU pointer (buffer device address) into FLAT instructions, and those hung the PS4's GPU every time
+# (5 of 5): FLAT needs memory apertures that Linux's amdgpu kernel sets up and the PS4's doesn't. mesa/libaco-gfx7-sin-flat.a is
+# Mesa 26.0.8's ACO built with the SDK's recipe (without the patch it matches the SDK's libaco.a in all 45 objects) plus
+# mesa/aco-gfx7-sin-flat.patch: on GFX7 global memory goes by MUBUF with 64-bit addresses (addr64), as on GFX6 and as LLVM does
+# on SI/CI. Tested on the PS4 in the 287: no hang with every pointer program on. Forja's own drawing uses no pointers (same code);
+# RADV's big fills and copies go through pointers and are safe with it.
+set(PS4_ACO_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/mesa/libaco-gfx7-sin-flat.a")
+set(PS4_ACO_OVERRIDE_SHA256 "902a9211cef305e822708591fe1da09dfac0d318c7cd5ed12df4b7a4833e1a3c")
 function(ps4_link_mesa target)
     set(libs
         src/amd/vulkan/libvulkan_radeon.a src/amd/common/libamd_common.a
@@ -112,6 +121,16 @@ function(ps4_link_mesa target)
         src/util/libmesa_util_clflush.a src/util/libmesa_util_clflushopt.a src/util/libparson.a
         src/util/blake3/libblake3.a src/c11/impl/libmesa_util_c11.a)
     list(TRANSFORM libs PREPEND "${PS4_MESA_BUILD}/")
+    if(EXISTS "${PS4_ACO_OVERRIDE}")
+        file(SHA256 "${PS4_ACO_OVERRIDE}" aco_sha)
+        if(NOT aco_sha STREQUAL PS4_ACO_OVERRIDE_SHA256)
+            message(FATAL_ERROR "Forja SX2: ${PS4_ACO_OVERRIDE} has sha256 ${aco_sha}, expected ${PS4_ACO_OVERRIDE_SHA256}")
+        endif()
+        list(FIND libs "${PS4_MESA_BUILD}/src/amd/compiler/libaco.a" aco_index)
+        list(REMOVE_AT libs ${aco_index})
+        list(INSERT libs ${aco_index} "${PS4_ACO_OVERRIDE}")
+        message(STATUS "Forja SX2: ACO without FLAT (288): ${PS4_ACO_OVERRIDE}")
+    endif()
     # ps4.cmake links with ld.lld directly: raw linker flags.
     target_link_libraries(${target} PRIVATE --whole-archive ${libs} --no-whole-archive)
 endfunction()

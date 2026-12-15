@@ -307,6 +307,47 @@ bool ForjaIopMaySleep(s32 ee_behind)
 		return false;
 	return ForjaIopIdleAt(psxRegs.pc);
 }
+
+// 245 in the app, "IOP en tandas" ([Forja] IOPEnTandas, in EE cycles; ps4/vm/main.cpp sets g_forja_iop_batch; vm-iop-cada-evento turns it
+// off). The IOP ran at nearly every EE event test it owed cycles at: in Shadow of the Colossus' heavy view ~78,500 times a second, ~2,400 EE
+// cycles apart on average, each a trip into its recompiled code and its own event test for a few hundred IOP cycles. Now, awake but owing
+// fewer than g_forja_iop_batch EE cycles, with no interrupt waiting for it and its next event beyond the time it would catch up (the same
+// tests as the sleep above, without the idle loop), it is left behind the way it sleeps: PSX_INT counts from the EE's time and wakes it,
+// and the EE's next event test is set from what it owes. It runs all it owes later, at once. 0 off. Needs proper testing.
+// 246 in the app: the 245 left it waiting only ~2,100 times a second out of ~75,000 runs. The IOP's "IOP wait 384" (iopEventTest) is not
+// an event: with nothing due it sets its next event test 384 IOP cycles on (3,072 EE cycles), and the EE schedules its own event test for
+// that moment, so there the IOP always looked due. Now, when that cap is all that set it, the real next event is the soonest of its
+// counters and its scheduled events; if that is beyond the time it would catch up, the cap moves on by the time it is left behind
+// (the EE's next event test is set from it, so it comes back later too). Up to 8192 EE cycles.
+static const char kForjaIopWaitWhy[] = "IOP wait 384";
+s32 g_forja_iop_batch = 0;
+u64 g_forja_iop_batched = 0, g_forja_iop_cap_moved = 0;
+
+bool ForjaIopMayWait(s32 ee_behind)
+{
+	const s32 batch = g_forja_iop_batch;
+	if (batch <= 0 || ee_behind <= 0 || ee_behind >= batch || PSXCLK != 36864000 || (psxHu32(HW_ICFG) & (1 << 3)))
+		return false;
+	if (psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)
+		return false;
+	const u64 behind = (static_cast<u64>(ee_behind) + 7) / 8;
+	const u64 need = psxRegs.cycle + behind + 8;
+	if (need < psxRegs.iopNextEventCycle)
+		return true;
+	if (g_forja_iop_why_file != kForjaIopWaitWhy) // a real event set it (a counter, a scheduled event, an interrupt)
+		return false;
+	u64 next = psxNextStartCounter + static_cast<u64>(static_cast<s64>(psxNextDeltaCounter));
+	for (u32 m = psxRegs.interrupt; m != 0; m &= m - 1)
+	{
+		const int n = __builtin_ctz(m);
+		next = std::min<u64>(next, psxRegs.sCycle[n] + static_cast<u64>(static_cast<s64>(psxRegs.eCycle[n])));
+	}
+	if (need >= next)
+		return false;
+	psxRegs.iopNextEventCycle = std::min<u64>(next, need + 384); // iopWaitCycles, past the time it is left behind
+	g_forja_iop_cap_moved++;
+	return true;
+}
 #endif
 
 static constexpr uint iopWaitCycles = 384; // Keep inline with EE wait cycle max.
@@ -502,7 +543,7 @@ static __fi void _psxTestInterrupts()
 __ri void iopEventTest()
 {
 	psxRegs.iopNextEventCycle = psxRegs.cycle + iopWaitCycles;
-	g_forja_iop_why_file = "IOP wait 384"; // 206 in the app
+	g_forja_iop_why_file = kForjaIopWaitWhy; // 206 in the app (246: one literal, ForjaIopMayWait compares it)
 	g_forja_iop_why_line = 0;
 
 	if (psxTestCycle(psxNextStartCounter, psxNextDeltaCounter))

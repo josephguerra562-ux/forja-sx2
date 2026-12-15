@@ -984,11 +984,16 @@ static void recReserve()
 		pxFailRel("Failed to allocate R3000 InstCache array.");
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+extern u8 g_forja_iop_code_page[]; // 296 in the app (below, with ForjaIopMayHaveCode)
+#endif
+
 void recResetIOP()
 {
 	DevCon.WriteLn("iR3000A Recompiler reset.");
 #if defined(PCSX2_PS4_VM_BOOT)
 	ForjaForgetIopIdleLoops(); // Forja SX2 (compilation 67)
+	memset(g_forja_iop_code_page, 0, Ps2MemSize::TotalIopRam >> 12); // 296 in the app
 #endif
 
 	if (CHECK_EXTRAMEM != extraRam)
@@ -1179,6 +1184,23 @@ bool ForjaIopMayHaveCode(u32 mem)
 	if (mem >= g_psxMaxRecMem || !(psxRecLUT[mem >> 16] + mem))
 		return false;
 	return PSX_GETBLOCK(mem)->GetFnptr() != (uptr)iopJITCompile;
+}
+
+// 296 in the app, "Escrituras del IOP en línea" (iR3000Atables.cpp, rpsxStoreInline32): one byte per 4 KB page of the IOP's RAM, 1 once
+// a block of translated code was made there since the last reset (never cleared before it: it only says "maybe"). Where it's 0 the
+// translated SW writes the RAM itself, as rpsxLoad reads it (nothing there for psxCpu->Clear to clear); elsewhere it calls
+// iopMemWrite32 as before. Bully (2026-12-14, the 294): iopMemWrite32 2,3 % and ForjaIopMayHaveCode 0,7 % of the EE thread.
+// Mode, set by main.cpp before the game's IOP code is translated: 0 the call as up to the 295; 1 inline; 2 A/B (HostVM.cpp switches
+// g_forja_iop_inline_on each Performance window: 0 = side A, the call).
+alignas(64) u8 g_forja_iop_code_page[Ps2MemSize::TotalIopRam >> 12];
+int g_forja_iop_inline_mode = 0;
+u8 g_forja_iop_inline_on = 1;
+static void ForjaIopMarkCodePages(u32 start, u32 end)
+{
+	if ((start & 0x10000000) || end <= start) // the BIOS (ROM): no write reaches it
+		return;
+	for (u32 a = start & ~0xfffu; a < end; a += 0x1000)
+		g_forja_iop_code_page[(a & (Ps2MemSize::ExposedIopRam - 1)) >> 12] = 1;
 }
 #endif
 
@@ -1913,6 +1935,9 @@ StartRecomp:
 
 	pxAssert((g_psxHasConstReg & g_psxFlushedConstReg) == g_psxHasConstReg);
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaIopMarkCodePages(startpc, (s_nEndBlock != 0xffffffff && s_nEndBlock > psxpc) ? s_nEndBlock : psxpc); // 296 in the app
+#endif
 	s_pCurBlock = NULL;
 	s_pCurBlockEx = NULL;
 }

@@ -88,7 +88,11 @@ struct OrbisReadbackWaitTimer
 #elif defined(PCSX2_PS4_VM_BOOT)
 
 #include "ps4/core/GSProfilePS4.h"
-#define ORBIS_VKW(kind) PS4GSProfile::Scope ps4_vkw_scope_(static_cast<PS4GSProfile::Kind>(kind))
+#include "ForjaGsTime.h"
+// The "GS en la grafica" meter's parts too (ForjaGsTime.h: fence_wait, submit, pipeline; only on the GS thread).
+#define ORBIS_VKW(kind) \
+	PS4GSProfile::Scope ps4_vkw_scope_(static_cast<PS4GSProfile::Kind>(kind)); \
+	ForjaGsTime::VkwScope forja_vkw_scope_(kind)
 
 #else
 

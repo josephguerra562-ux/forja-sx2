@@ -140,6 +140,7 @@ set(vm_sources
   pcsx2/MMI.cpp
   pcsx2/MTGS.cpp
   pcsx2/MTVU.cpp
+  pcsx2/ForjaVU1Mano.cpp
   pcsx2/Patch.cpp
   pcsx2/Pcsx2Config.cpp
   pcsx2/PINE.cpp

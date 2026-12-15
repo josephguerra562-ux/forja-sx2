@@ -17,6 +17,9 @@
 
 namespace PS4Port
 {
+	// 222 in the app: how many display images frames may take ahead of the screen (VulkanVideoOut::Depth); GSDeviceVK.cpp sets it.
+	extern std::atomic<std::uint32_t> g_forja_videoout_depth;
+
 	// Forja SX2 (compilation 37): the TV's refresh. A PAL game's 50 frames a second on the system's 59.94 Hz output leave one
 	// frame in five on screen for two refreshes: a stutter ten times a second, at any speed (God of War II, 2026-10-17: "it
 	// runs at full speed but doesn't look smooth"). At 50 Hz each PS2 frame is one refresh. main.cpp asks for 50 while a PAL
@@ -34,7 +37,13 @@ namespace PS4Port
 		// Forja SX2 (compilation 41): four. With three, the fluid frame generation's generated frame and the game's, presented
 		// back to back, left the second waiting for an image to leave the screen (up to a refresh, ~10 times a second): God of
 		// War II ran at 71-87 % with it and 95-100 % without (2026-10-18). The fourth is the generated frame's room.
-		static constexpr std::uint32_t ImageCount = 4;
+		// 222 in the app: six images, and BaseDepth (four, as before) is how far ahead of the screen the frames go
+		// (Acquire, FreeImages) unless g_forja_videoout_depth says more. The 221 on the console (Shadow of the Colossus, frame
+		// generation from the flip thread): the game's frame lasts 3-4 refreshes and each generated frame is presented twice, so
+		// with four the game's next frame waited for the generated ones to show (speed 90 %), and 2-5 generated presents a second
+		// were left out. GSDeviceVK sets six while frame generation flips from the flip thread; every other game keeps four.
+		static constexpr std::uint32_t ImageCount = 6;
+		static constexpr std::uint32_t BaseDepth = 4;
 		static constexpr VkFormat Format = VK_FORMAT_R8G8B8A8_UNORM;
 		using Logger = void (*)(const char* message);
 
@@ -79,6 +88,8 @@ namespace PS4Port
 		bool WaitForFlip(OrbisKernelUseconds timeout = 5000000);
 		// Forja SX2 (compilation 41): the images Acquire would hand out now without waiting (0 when it would wait).
 		std::uint32_t FreeImages();
+		// 222 in the app: the images frames may take ahead of the screen now, BaseDepth..ImageCount.
+		static std::uint32_t Depth();
 		// (AI-assisted) Destroy image views first; GPU completion and console teardown still need proper testing.
 		bool Destroy();
 
@@ -106,9 +117,12 @@ namespace PS4Port
 			std::uint32_t buffer;
 			std::int64_t arg;
 			VkFence fence; // 155 in the app: VK_NULL_HANDLE for a GPU-side flip; else wait for it and flip from the CPU
+			std::uint32_t hold = 1; // 223 in the app: the refreshes this image stays on screen before the next flip
 		};
 		static constexpr std::uint32_t FlipQueueSize = 8;
-		bool QueueFlip(std::uint32_t buffer, std::int64_t arg, VkFence fence = VK_NULL_HANDLE);
+		bool QueueFlip(std::uint32_t buffer, std::int64_t arg, VkFence fence = VK_NULL_HANDLE, std::uint32_t hold = 1);
+		// 223 in the app: before the flip after a held one, until that one has been on screen its refreshes.
+		void WaitHeldFlip(std::int64_t arg, std::uint32_t hold, std::uint64_t flipped_ns);
 		void FlipThreadMain();
 		void DrainFlipThread();
 		void StopFlipThread();

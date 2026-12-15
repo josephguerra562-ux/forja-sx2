@@ -222,6 +222,8 @@ namespace ForjaVkRec
 			s_sema.WaitForWorkWithSpin();
 			if (s_quit.load(std::memory_order_acquire))
 				break;
+			// 224 in the app: a change of the cores plan (L3+R3 > Núcleos) moves this thread too.
+			s_core.store(PS4ThreadAffinity::RepinRecorderIfPlanChanged(s_core.load(std::memory_order_relaxed)), std::memory_order_relaxed);
 			const Common::Timer::Value start = Common::Timer::GetCurrentValue();
 			ReplayPublished();
 			s_worker_ticks.fetch_add(Common::Timer::GetCurrentValue() - start, std::memory_order_relaxed);

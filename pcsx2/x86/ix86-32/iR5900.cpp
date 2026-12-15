@@ -19,6 +19,7 @@
 #include "x86/iR5900.h"
 #include "x86/iR5900Analysis.h"
 
+#include <algorithm> // 217 in the app: std::clamp
 #include <atomic>
 #include <chrono> // Forja SX2 (compilation 128): "CPU sin tirones"
 #include <cstring>
@@ -208,6 +209,110 @@ static constexpr size_t FORJA_CYCLE_SITES_MAX = 200000;
 std::atomic<bool> g_forja_cpu_seamless{false}; // ps4/vm/main.cpp: the game's row
 bool g_forja_cpu_seamless_active = false; // what the blocks in the buffer were made with
 static void ForjaRepatchNow();
+
+// 215 in the app, "Reloj en registro" ([Forja] EERelojEnRegistro; ps4/vm/main.cpp sets g_forja_ee_cycle_reg; vm-ee-reloj-memoria turns
+// it off; the mode is taken at each reset, like the 128's). The 214's dump of Shadow of the Colossus' hot list routine: 47 % of its x86
+// was the block exits' bookkeeping, and the cycle counter went through memory from each block to the next (load, add, store: each
+// load waiting on the store just before it). With this on, the counter lives in r11 while recompiled code runs: each exit adds to
+// r11, still stores it to cpuRegs.cycle (so C code always sees what it did before: the block's start value), and compares r11 with
+// nextEventCycle; nothing loads it back. r11 is taken from cpuRegs.cycle wherever recompiled code is entered from C (DispatcherReg,
+// which DispatcherEvent falls into, and JITCompile), at the end of a block that called C or wrote the counter itself (the emitter
+// counts the calls it writes; ForjaCycleAddClear marks the writes), after a backpatched memory access's handler (recVTLB.cpp), and
+// where a wait loop rewrote it and links on. The register allocator leaves r11 alone (iCore.cpp).
+std::atomic<bool> g_forja_ee_cycle_reg{false};
+bool g_forja_cycle_reg_active = false;
+static u32 s_forja_block_calls0 = 0; // xCallsEmitted when this block's code began
+static bool s_forja_block_cycle_written = false; // this block wrote cpuRegs.cycle in the middle (ForjaCycleAddClear)
+// At a block's exit with the mode on: r11 from memory if anything in the block may have changed cpuRegs.cycle.
+static void ForjaCycleRegSync()
+{
+	if (xCallsEmitted != s_forja_block_calls0 || s_forja_block_cycle_written)
+		xMOV(x86Emitter::r11, ptr64[&cpuRegs.cycle]);
+}
+
+// 216 in the app, "Bloques largos" ([Forja] EEBloquesLargos; ps4/vm/main.cpp sets g_forja_ee_trace; vm-ee-bloques-cortos turns it off;
+// taken at each reset, like the 215's). The 214's dump of Shadow of the Colossus' hot list routine: blocks of 2-9 game instructions,
+// each ending at a branch; at every end the game's registers go to cpuRegs and the next block loads them again (20 % of its x86), on
+// top of the exit itself. With this on, a block goes on past a conditional branch (BEQ BNE BLEZ BGTZ BLTZ BGEZ; not the likely ones,
+// not the -AL ones) that does not jump back into it: the taken side leaves the block as before (the same flush, exit and link), and
+// the side that does not jump goes on in the same block with the game's registers still in host registers. A short "b" forward
+// (BEQ r,r) goes over the code it skips without leaving the block. At most 8 per block, within 512 bytes of its start, never across a
+// page. Not in a block with COP2 instructions (their passes look along the block), and a long block is none of the special loops
+// (wait loops, copies, timeouts): those stay as they were. The liveness pass takes every exit in the middle as "everything live there"
+// and the code a "b" skips as not there. recClear looks a bit further back: a long block can hold a shorter one that ends before it.
+// 217 in the app (EEBloquesLargos = 2): up to 16 branches within 1024 bytes, and the likely ones (BEQL BNEL BLEZL BGTZL BLTZL BGEZL)
+// too: their delay slot runs only on the taken side, so the side that goes on starts right after it. Mode 1 is the 216's.
+std::atomic<int> g_forja_ee_trace{0}; // 0 off, 1 the 216's, 2 the 217's
+std::atomic<u64> g_forja_trace_blocks{0}; // blocks made long
+std::atomic<u64> g_forja_trace_kept{0}; // branches kept inside them
+static bool s_forja_trace_active = false; // the mode of the blocks in the buffer
+static int s_forja_trace_mode = 0;
+static bool s_forja_trace_buffer = false; // a long block was made in this buffer
+static constexpr u32 FORJA_TRACE_MAX = 16; // the most of any mode (the 216's: 8)
+static constexpr u32 FORJA_TRACE_SPAN = 1024; // ditto, bytes from a block's start to the end of its last kept branch's delay slot
+static constexpr u32 FORJA_TRACE_GAP = 64; // the longest "b" gone over
+static constexpr u32 FORJA_TRACE_REACH = FORJA_TRACE_SPAN + FORJA_TRACE_GAP + 8; // how far before a block a long one holding it starts
+static u32 s_forja_trace_n = 0; // branches kept in the block being made
+static u32 s_forja_trace_pc[FORJA_TRACE_MAX]; // where they are
+static u32 s_forja_trace_next[FORJA_TRACE_MAX]; // where the block goes on after each: its delay slot + 4, or the "b"'s target
+static u32 s_forja_trace_resume = 0; // the last of those
+static u32 s_forja_trace_start = 0; // the start of the block being made
+
+static int ForjaTraceAt(u32 bpc)
+{
+	for (u32 k = 0; k < s_forja_trace_n; k++)
+		if (s_forja_trace_pc[k] == bpc)
+			return static_cast<int>(k);
+	return -1;
+}
+
+// The liveness pass: 1 if addr is code a kept "b" goes over, 2 if it is the delay slot of a kept conditional branch, 0 otherwise.
+static int ForjaTraceWhat(u32 addr)
+{
+	for (u32 k = 0; k < s_forja_trace_n; k++)
+	{
+		const u32 b = s_forja_trace_pc[k], next = s_forja_trace_next[k];
+		if (next != b + 8)
+		{
+			if (addr >= b + 8 && addr < next)
+				return 1;
+		}
+		else if (addr == b + 4)
+			return 2;
+	}
+	return 0;
+}
+
+static void ForjaTraceAllLive(EEINST* p)
+{
+	for (u8& r : p->regs)
+		r |= EEINST_LIVE;
+	for (u8& r : p->fpuregs)
+		r |= EEINST_LIVE;
+	for (u8& r : p->vfregs)
+		r |= EEINST_LIVE;
+	for (u8& r : p->viregs)
+		r |= EEINST_LIVE;
+}
+
+// A branch, jump, system call, BREAK or COP0/1/2 instruction: not in the delay slot of a kept branch.
+static bool ForjaTraceUnsafeDelay(u32 code)
+{
+	const u32 op = code >> 26;
+	if ((op >= 2 && op <= 7) || (op >= 20 && op <= 23) || (op >= 16 && op <= 18))
+		return true;
+	if (op == 1)
+	{
+		const u32 rt = (code >> 16) & 31;
+		return rt < 4 || (rt >= 16 && rt < 20);
+	}
+	if (op == 0)
+	{
+		const u32 fn = code & 63;
+		return fn == 8 || fn == 9 || fn == 12 || fn == 13;
+	}
+	return false;
+}
 
 #ifdef TRACE_BLOCKS
 static void pauseAAA()
@@ -663,6 +768,8 @@ static const void* _DynGen_JITCompile()
 	u8* retval = xGetAlignedCallTarget();
 
 	xFastCall((const void*)recRecompile, ptr32[&cpuRegs.pc]);
+	if (g_forja_cycle_reg_active) // 215 in the app: into recompiled code from C
+		xMOV(r11, ptr64[&cpuRegs.cycle]);
 
 	// Orbis: orbis_probe_disp (jc:) removed - it fired per dispatch and cost
 	// measurable boot time. Re-add if dispatch targets are ever suspect again.
@@ -687,6 +794,9 @@ static const void* _DynGen_JITCompile()
 static const void* _DynGen_DispatcherReg()
 {
 	u8* retval = xGetPtr(); // fallthrough target, can't align it!
+
+	if (g_forja_cycle_reg_active) // 215 in the app: into recompiled code from C (DispatcherEvent falls in here)
+		xMOV(r11, ptr64[&cpuRegs.cycle]);
 
 	// C equivalent:
 	// u32 addr = cpuRegs.pc;
@@ -1318,6 +1428,22 @@ static void recResetRaw()
 	s_forja_repatch_pending = false;
 	s_forja_cycle_patchable = g_forja_cpu_seamless.load(std::memory_order_relaxed);
 	g_forja_cpu_seamless_active = s_forja_cycle_patchable;
+	// 215 in the app: before the dispatchers below and every block of this buffer.
+	g_forja_cycle_reg_active = g_forja_ee_cycle_reg.load(std::memory_order_relaxed);
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_cycle_reg_active)
+		ProbeLog("EE clock in a register (215 in the app): on for this recompiler buffer (r11)\n");
+#endif
+	// 216 in the app: likewise, for every block of this buffer.
+	s_forja_trace_mode = std::clamp(g_forja_ee_trace.load(std::memory_order_relaxed), 0, 2);
+	s_forja_trace_active = s_forja_trace_mode != 0;
+	s_forja_trace_buffer = false;
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (s_forja_trace_active)
+		ProbeLog("EE long blocks (%s in the app): on for this recompiler buffer (up to %u branches in %u bytes%s)\n",
+			s_forja_trace_mode >= 2 ? "217" : "216", s_forja_trace_mode >= 2 ? 16u : 8u, s_forja_trace_mode >= 2 ? 1024u : 512u,
+			s_forja_trace_mode >= 2 ? ", likely ones too" : "");
+#endif
 	ForjaCodeAheadOnReset(); // compilation 132
 
 	if (CHECK_EXTRAMEM != extraRam)
@@ -1638,6 +1764,7 @@ void recClear(u32 addr, u32 size)
 		ceiling = pexblock->startpc;
 
 	int toRemoveLast = blockidx;
+	u32 forja_stop = 0xffffffffu; // 216 in the app
 
 	while ((pexblock = recBlocks[blockidx]))
 	{
@@ -1657,8 +1784,20 @@ void recClear(u32 addr, u32 size)
 
 		if (blockend <= addr)
 		{
-			lowerextent = std::max(lowerextent, blockend);
-			break;
+			// 216 in the app: a long block can hold a shorter one that ends before it does (the shorter one starts at a branch target
+			// inside it), so one further back may still reach addr. Look on while such a block could start; the blocks passed on the
+			// way are cleared too (harmless: they are made again).
+			bool look_on = false;
+			if (s_forja_trace_buffer)
+			{
+				forja_stop = std::min(forja_stop, blockend > FORJA_TRACE_REACH ? blockend - FORJA_TRACE_REACH : 0u);
+				look_on = blockstart >= forja_stop;
+			}
+			if (!look_on)
+			{
+				lowerextent = std::max(lowerextent, blockend);
+				break;
+			}
 		}
 
 		lowerextent = std::min(lowerextent, blockstart);
@@ -2131,6 +2270,50 @@ void LoadBranchState()
 	memcpy(xmmregs, s_saveXMMregs, sizeof(xmmregs));
 }
 
+// 216 in the app: the register caches at a kept branch, right after its jump. The taken side's exit frees them (SetBranchImm); on the
+// side that goes on in the block the host registers still hold what they held at the jump, so the caches go back as they were there.
+static _x86regs s_forja_trace_x86[iREGCNT_GPR];
+static _xmmregs s_forja_trace_xmm[iREGCNT_XMM];
+
+bool ForjaTraceKept(u32 bpc)
+{
+	return ForjaTraceAt(bpc) >= 0;
+}
+
+void ForjaTraceSnapshot(u32 bpc)
+{
+	if (ForjaTraceAt(bpc) < 0)
+		return;
+	memcpy(s_forja_trace_x86, x86regs, sizeof(x86regs));
+	memcpy(s_forja_trace_xmm, xmmregs, sizeof(xmmregs));
+}
+
+// On the side that goes on, before its delay slot: the x86 cache back (the XMM one too when the delay slot was moved before the
+// branch, as LoadBranchState did not run then).
+void ForjaTraceRestore(u32 bpc, bool xmm_too)
+{
+	if (ForjaTraceAt(bpc) < 0)
+		return;
+	memcpy(x86regs, s_forja_trace_x86, sizeof(x86regs));
+	if (xmm_too)
+		memcpy(xmmregs, s_forja_trace_xmm, sizeof(xmmregs));
+}
+
+// After the delay slot of the branch at bpc, on the side that goes on at dest: true if this block goes on there (nothing is written;
+// the caller leaves out its SetBranchImm). For a "b", the code it goes over is not made. The liveness table's pointer is set from the
+// address (entry j before the instruction at startpc + 4 j): a delay slot moved before its branch leaves it one entry back, and a "b"
+// skips the entries of the code it goes over.
+bool ForjaTraceGoOn(u32 bpc, u32 dest)
+{
+	const int k = ForjaTraceAt(bpc);
+	if (k < 0 || s_forja_trace_next[k] != dest)
+		return false;
+	g_pCurInstInfo = s_pInstCache + (dest - s_forja_trace_start) / 4;
+	pc = dest;
+	g_branch = 0;
+	return true;
+}
+
 void iFlushCall(int flushtype)
 {
 	// Free registers that are not saved across function calls (x86-32 ABI):
@@ -2280,6 +2463,7 @@ static void ForjaCycleAdd(const xRegister64& reg)
 
 void ForjaCycleAddClear(const xIndirect64orLess& mem)
 {
+	s_forja_block_cycle_written = true; // 215 in the app
 	const u32 raw = s_nBlockCycles;
 	const u32 scaled = scaleblockcycles_clear();
 	ForjaEmitCycleAdd(mem, raw, scaled);
@@ -2287,6 +2471,7 @@ void ForjaCycleAddClear(const xIndirect64orLess& mem)
 
 void ForjaCycleAddClear(const xRegister64& reg)
 {
+	s_forja_block_cycle_written = true; // 215 in the app
 	const u32 raw = s_nBlockCycles;
 	const u32 scaled = scaleblockcycles_clear();
 	ForjaEmitCycleAdd(reg, raw, scaled);
@@ -2616,10 +2801,20 @@ static void iBranchTest(u32 newpc)
 	}
 	else
 	{
+		if (g_forja_cycle_reg_active) // 215 in the app: the same sum and test, the counter in r11
+		{
+			ForjaCycleRegSync();
+			ForjaCycleAdd(r11);
+			xMOV(ptr64[&cpuRegs.cycle], r11);
+			xCMP(r11, ptr64[&cpuRegs.nextEventCycle]); // the flags of the SUB below
+		}
+		else
+		{
 		xMOV(rax, ptr64[&cpuRegs.cycle]);
 		ForjaCycleAdd(rax); // compilation 128
 		xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
 		xSUB(rax, ptr64[&cpuRegs.nextEventCycle]);
+		}
 
 		if (newpc == 0xffffffff)
 			xJS(DispatcherReg);
@@ -3440,12 +3635,79 @@ static bool recSkipTimeoutLoop(s32 reg, bool is_timeout_loop)
 	xMOV(ptr32[&cpuRegs.GPR.r[reg].UL[0]], edx); // write back new value of v0
 	xJNZ((void*)DispatcherEvent); // jump to dispatcher if new v0 is not zero (i.e. an event)
 	xMOV(ptr32[&cpuRegs.pc], s_nEndBlock); // otherwise end of loop
+	if (g_forja_cycle_reg_active) // 215 in the app: it rewrote cpuRegs.cycle
+		xMOV(r11, ptr64[&cpuRegs.cycle]);
 	recBlocks.Link(HWADDR(s_nEndBlock), xJcc32());
 
 	g_branch = 1;
 	pc = s_nEndBlock;
 
 	return true;
+}
+
+// 216 in the app: the pre-pass, at a BEQ/BNE/BLEZ/BGTZ or a REGIMM branch at k (its code in cpuRegs.code). Where the block goes on
+// (its delay slot + 4, or a "b"'s target), or 0 to end it there as before. 217: with mode 2, more of them and the likely ones too (the
+// side that goes on starts at k + 8 as well: their delay slot only runs on the taken side, which leaves the block).
+static u32 ForjaTraceTry(u32 startpc, u32 k)
+{
+	const bool wide = s_forja_trace_mode >= 2; // 217 in the app
+	if (s_forja_trace_n >= (wide ? 16u : 8u) || k + 8 - startpc > (wide ? 1024u : 512u))
+		return 0;
+	const u32 code = cpuRegs.code;
+	const u32 op = code >> 26, rs = (code >> 21) & 31, rt = (code >> 16) & 31;
+	bool jump = false; // a "b": always taken
+	if (op == 1)
+	{
+		if (rt > (wide ? 3u : 1u) || rs == 0)
+			return 0; // the -AL ones, BLTZL/BGEZL in the 216's mode, or on r0
+	}
+	else if (op == 4)
+		jump = (rs == rt);
+	else if (op == 5)
+	{
+		if (rs == rt)
+			return 0; // never taken: left as it was
+	}
+	else if (op == 6 || op == 7)
+	{
+		if (rs == 0)
+			return 0;
+	}
+	else if (wide && (op == 20 || op == 21))
+	{
+		if (rs == rt)
+			return 0; // BEQL r,r always taken, BNEL r,r never: left as they were
+	}
+	else if (wide && (op == 22 || op == 23))
+	{
+		if (rs == 0)
+			return 0;
+	}
+	else
+		return 0; // the likely ones in the 216's mode
+	const u32 target = k + 4 + static_cast<u32>(static_cast<s32>(static_cast<s16>(code & 0xffff)) * 4);
+	const u32 next = jump ? target : k + 8;
+	if (jump ? (target <= k + 8 || target - (k + 8) > FORJA_TRACE_GAP) : (target >= startpc && target <= k + 8))
+		return 0; // a "b" back or too far; a branch back into the block (its loops stay as they were)
+	const u32 ds = k + 4;
+	if ((ds ^ k) & ~0xfffu || (next ^ k) & ~0xfffu)
+		return 0; // its delay slot or where it would go on is on another page: the block ends there anyway
+	if (PC_GETBLOCK(ds)->GetFnptr() != (uptr)JITCompile || PC_GETBLOCK(next)->GetFnptr() != (uptr)JITCompile)
+		return 0; // another block starts there
+	if (ForjaTraceUnsafeDelay(*(u32*)PSM(ds)))
+		return 0;
+	s_forja_trace_pc[s_forja_trace_n] = k;
+	s_forja_trace_next[s_forja_trace_n] = next;
+	s_forja_trace_n++;
+	s_forja_trace_resume = next;
+	return next;
+}
+
+// 216 in the app: where a block ends when a branch at its end jumps back to T inside it (upstream ends it at T, so T starts a block of
+// its own). Before the place a long block last went on from, the code is not straight in this block: it ends there instead.
+static u32 ForjaTraceLoopEnd(u32 target)
+{
+	return (s_forja_trace_n && target < s_forja_trace_resume) ? s_forja_trace_resume : target;
 }
 
 static void recRecompile(const u32 startpc)
@@ -3518,6 +3780,8 @@ static void recRecompile(const u32 startpc)
 	s_pCurBlockEx = recBlocks.New(HWADDR(startpc), (uptr)recPtr);
 
 	pxAssert(s_pCurBlockEx);
+	s_forja_block_calls0 = xCallsEmitted; // 215 in the app
+	s_forja_block_cycle_written = false;
 
 	if (HWADDR(startpc) == EELOAD_START)
 	{
@@ -3590,6 +3854,14 @@ static void recRecompile(const u32 startpc)
 			xFastCall((void*)GoemonUnloadTlb, ptr32[&cpuRegs.GPR.n.a0.UL[0]]);
 		}
 	}
+
+	// 216 in the app: long blocks if the buffer's mode says; made again without them if one would hold COP2 code (below).
+	bool forja_trace_allowed = s_forja_trace_active;
+forja_trace_retry:
+	s_forja_trace_n = 0;
+	s_forja_trace_resume = 0;
+	s_forja_trace_start = startpc;
+	willbranch3 = 0;
 
 	// go until the next branch
 	i = startpc;
@@ -3700,10 +3972,19 @@ static void recRecompile(const u32 startpc)
 
 				if (_Rt_ < 4 || (_Rt_ >= 16 && _Rt_ < 20))
 				{
+					if (forja_trace_allowed) // 216 in the app: the block goes on past it
+					{
+						if (const u32 next = ForjaTraceTry(startpc, i))
+						{
+							is_timeout_loop = false;
+							i = next;
+							continue;
+						}
+					}
 					// branches
 					s_branchTo = _Imm_ * 4 + i + 4;
 					if (s_branchTo > startpc && s_branchTo < i)
-						s_nEndBlock = s_branchTo;
+						s_nEndBlock = ForjaTraceLoopEnd(s_branchTo); // 216 in the app (was s_branchTo)
 					else
 						s_nEndBlock = i + 8;
 
@@ -3726,9 +4007,18 @@ static void recRecompile(const u32 startpc)
 			case 21:
 			case 22:
 			case 23:
+				if (forja_trace_allowed) // 216 in the app: the block goes on past it (not the likely ones: ForjaTraceTry)
+				{
+					if (const u32 next = ForjaTraceTry(startpc, i))
+					{
+						is_timeout_loop = false;
+						i = next;
+						continue;
+					}
+				}
 				s_branchTo = _Imm_ * 4 + i + 4;
 				if (s_branchTo > startpc && s_branchTo < i)
-					s_nEndBlock = s_branchTo;
+					s_nEndBlock = ForjaTraceLoopEnd(s_branchTo); // 216 in the app (was s_branchTo)
 				else
 					s_nEndBlock = i + 8;
 
@@ -3754,7 +4044,7 @@ static void recRecompile(const u32 startpc)
 					// BC2F, BC2T, BC2FL, BC2TL
 					s_branchTo = _Imm_ * 4 + i + 4;
 					if (s_branchTo > startpc && s_branchTo < i)
-						s_nEndBlock = s_branchTo;
+						s_nEndBlock = ForjaTraceLoopEnd(s_branchTo); // 216 in the app (was s_branchTo)
 					else
 						s_nEndBlock = i + 8;
 
@@ -3767,6 +4057,23 @@ static void recRecompile(const u32 startpc)
 	}
 
 StartRecomp:
+
+	// 216 in the app: a long block with COP2 code in it is made again the old way (COP2MicroFinishPass and the flag pass look along the
+	// block as if it ran straight through).
+	if (s_forja_trace_n)
+	{
+		bool cop2 = false;
+		for (u32 p = startpc; p < s_nEndBlock && !cop2; p += 4)
+		{
+			const u32 op = *(u32*)PSM(p) >> 26;
+			cop2 = op == 022 || op == 066 || op == 076;
+		}
+		if (cop2)
+		{
+			forja_trace_allowed = false;
+			goto forja_trace_retry;
+		}
+	}
 
 	// The idea here is that as long as a loop doesn't write to a register it's already read
 	// (excepting registers initialised with constants or memory loads) or use any instructions
@@ -4068,6 +4375,21 @@ StartRecomp:
 	}
 #endif
 
+	// 216 in the app: a long block is none of the special loops above (their rules look at the block's last branch and its size as if it
+	// were the only one); it stays a normal block.
+	if (s_forja_trace_n)
+	{
+		s_nBlockFF = false;
+		s_orbis_ff_ext = false;
+		s_ps4_multiblock_wait = false;
+		s_forja_wait_listed = false;
+		s_ps4_bytecopy_loop = false;
+		is_timeout_loop = false;
+		s_forja_trace_buffer = true;
+		g_forja_trace_blocks.fetch_add(1, std::memory_order_relaxed);
+		g_forja_trace_kept.fetch_add(s_forja_trace_n, std::memory_order_relaxed);
+	}
+
 	// rec info //
 	bool has_cop2_instructions = false;
 	{
@@ -4085,6 +4407,19 @@ StartRecomp:
 
 		for (i = s_nEndBlock; i > startpc; i -= 4)
 		{
+			if (s_forja_trace_n) // 216 in the app
+			{
+				const int what = ForjaTraceWhat(i - 4);
+				if (what == 1)
+				{
+					// code a kept "b" goes over: not run on this path, the state passes through it
+					pcur[-1] = pcur[0];
+					pcur--;
+					continue;
+				}
+				if (what == 2)
+					ForjaTraceAllLive(pcur); // after this delay slot the taken side leaves the block: everything is live there
+			}
 			cpuRegs.code = *(int*)PSM(i - 4);
 			pcur[-1] = pcur[0];
 			recBackpropBSC(cpuRegs.code, pcur - 1, pcur);
@@ -4129,7 +4464,8 @@ StartRecomp:
 
 	// Skip Recompilation if sceMpegIsEnd Pattern detected
 	const bool doRecompilation = s_ps4_bytecopy_loop ||
-	                             (!skipMPEG_By_Pattern(startpc) && !recSkipTimeoutLoop(timeout_reg, is_timeout_loop));
+	                             ((s_forja_trace_n || !skipMPEG_By_Pattern(startpc)) && // 216 in the app: a long block is not that pattern
+	                                 !recSkipTimeoutLoop(timeout_reg, is_timeout_loop));
 
 #if defined(PCSX2_PS4_VM_BOOT)
 	if (s_ps4_bytecopy_loop)
@@ -4217,6 +4553,7 @@ StartRecomp:
 		int i;
 
 		i = recBlocks.LastIndex(HWADDR(pc) - 4);
+		u32 forja_stop = 0xffffffffu; // 216 in the app
 		while ((oldBlock = recBlocks[i--]))
 		{
 			if (oldBlock == s_pCurBlockEx)
@@ -4224,7 +4561,16 @@ StartRecomp:
 			if (oldBlock->startpc >= HWADDR(pc))
 				continue;
 			if ((oldBlock->startpc + oldBlock->size * 4) <= HWADDR(startpc))
-				break;
+			{
+				// 216 in the app: as in recClear, a long block further back may still reach this one.
+				const u32 end = oldBlock->startpc + oldBlock->size * 4;
+				if (!s_forja_trace_buffer)
+					break;
+				forja_stop = std::min(forja_stop, end > FORJA_TRACE_REACH ? end - FORJA_TRACE_REACH : 0u);
+				if (oldBlock->startpc < forja_stop)
+					break;
+				continue;
+			}
 
 			if (memcmp(&recRAMCopy[oldBlock->startpc], PSM(oldBlock->startpc),
 					oldBlock->size * 4))
@@ -4279,6 +4625,13 @@ StartRecomp:
 			else
 			{
 				xMOV(ptr32[&cpuRegs.pc], pc);
+				if (g_forja_cycle_reg_active) // 215 in the app
+				{
+					ForjaCycleRegSync();
+					ForjaCycleAdd(r11);
+					xMOV(ptr64[&cpuRegs.cycle], r11);
+				}
+				else
 				ForjaCycleAdd(ptr64[&cpuRegs.cycle]); // compilation 128
 				recBlocks.Link(HWADDR(pc), xJcc32());
 			}

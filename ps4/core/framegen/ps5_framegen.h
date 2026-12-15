@@ -115,6 +115,33 @@ namespace ps5::framegen
 		std::uint64_t frames() const { return m_frames; }
 		std::uint64_t interpolated() const { return m_interpolated; }
 
+		// Forja SX2 (229 in the app): "Generación v2" (ForjaFrameGenV2.h), Forja's four passes in place of FSR3's vector field and the 136
+		// pass. The modules (GSDeviceVK.cpp compiles them) are set before create(), which takes them over; set_v2() picks the passes for
+		// each frame (the menu's row changes it during the game). Without them, or if they could not be made, the 136 pass as before.
+		// 231 in the app: and "Mezcla" (blend), the two frames mixed without optical flow (the flow's passes don't run).
+		struct v2_modules
+		{
+			VkShaderModule blocks = VK_NULL_HANDLE, splat = VK_NULL_HANDLE, cells = VK_NULL_HANDLE, color = VK_NULL_HANDLE, blend = VK_NULL_HANDLE;
+		};
+		void set_v2_modules(const v2_modules& m) { m_v2_modules = m; }
+		bool v2_ready() const { return m_v2_ready; }
+		// The pass for each frame: 1 the 136's, 2 v2, 3 blend (231).
+		void set_mode(std::uint32_t mode, std::uint32_t flags) { m_mode = mode; m_v2_flags = flags; }
+		bool v2_active() const { return m_mode == 2 && m_v2_ready; }
+		bool blend_active() const { return m_mode == 3 && m_v2_ready; }
+		// The v2 passes' statistics over the frames measured since the last call (each frame's read k_slots frames late, never waiting):
+		// the share of blocks unexplained, of cells covered in the new frame (and of those the frame before's field did not confirm), of
+		// cells only the new frame has, the game's noise floor, and the frames shown as the game's own (a cut, a turn the flow can't reach).
+		struct v2_stats
+		{
+			std::uint32_t frames = 0;
+			double unexplained = 0.0, holes = 0.0, holes_unconfirmed = 0.0, only_new = 0.0, noise = 0.0;
+			std::uint32_t repeated = 0;
+		};
+		bool take_v2_stats(v2_stats& out);
+		// For the dump (GSDeviceVK.cpp, vm-fg-volcado): the optical flow at level 0 and this frame's picture.
+		VkImage flow_image() const { return m_flow_out.image; }
+
 		// m73b: the decisions of the interpolation in colour instead of the picture (grey: no motion, green: a motion, red / blue:
 		// an edge where the previous / current frame's side was kept, magenta: an edge blended). For tests.
 		void set_debug_view(bool on) { m_debug_view = on; }
@@ -158,6 +185,24 @@ namespace ps5::framegen
 			std::uint32_t groups[3] = {1, 1, 1};
 			bool interpolation = false; // part of the interpolation (skipped on a reset frame)
 		};
+
+		// Forja SX2 (229 in the app): one of the v2 passes.
+		struct v2_pass_t
+		{
+			VkShaderModule module = VK_NULL_HANDLE;
+			VkDescriptorSetLayout set_layout = VK_NULL_HANDLE;
+			VkPipelineLayout layout = VK_NULL_HANDLE;
+			VkPipeline pipeline = VK_NULL_HANDLE;
+			VkDescriptorSet set[2] = {VK_NULL_HANDLE, VK_NULL_HANDLE};
+			std::uint32_t groups[2] = {1, 1};
+		};
+		bool make_v2(std::string& error);
+		void destroy_v2();
+		void record_v2(VkCommandBuffer cmd, std::uint32_t parity);
+		void fill_push_constants(void* pc_out) const;
+		void read_v2_stats(std::uint32_t slot);
+		bool make_buffer(VkBuffer& buffer, VkDeviceMemory& memory, VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags props,
+			std::string& error);
 
 		bool make_image(image_t& img, VkFormat format, std::uint32_t w, std::uint32_t h, VkImageUsageFlags usage, std::string& error);
 		void free_image(image_t& img);
@@ -207,6 +252,25 @@ namespace ps5::framegen
 		std::uint32_t m_last_parity = 0;
 		bool m_last_made = false;
 		std::uint32_t m_interp_dispatch = ~0u; // m74: the interpolation's entry in m_dispatches
+
+		// Forja SX2 (229 in the app): "Generación v2"
+		v2_modules m_v2_modules;
+		v2_pass_t m_v2_pass[5];           // blocks, project, cells, colour; 231: and the blend
+		image_t m_v2_blocks[2];            // each 8x8 block's motion, error and still error (RGBA16F), by frame parity
+		image_t m_v2_grid;                 // the cells of 4x4 pixels at t, each the key of the block that claimed it (R32_UINT)
+		image_t m_v2_cells;                // each cell's vector, side and error (RGBA16F)
+		VkBuffer m_v2_stats = VK_NULL_HANDLE;
+		VkDeviceMemory m_v2_stats_memory = VK_NULL_HANDLE;
+		VkBuffer m_v2_readback = VK_NULL_HANDLE; // k_slots copies of the statistics, host visible
+		VkDeviceMemory m_v2_readback_memory = VK_NULL_HANDLE;
+		std::uint32_t* m_v2_readback_map = nullptr;
+		VkDescriptorPool m_v2_pool = VK_NULL_HANDLE;
+		bool m_v2_ready = false, m_v2_prev_valid = false, m_v2_noise_set = false;
+		std::uint32_t m_mode = 1;          // 231 in the app: 1 the 136 pass, 2 v2, 3 blend
+		bool m_blend_last = false;         // the last frame was made by the blend (no optical flow ran on it)
+		std::uint32_t m_v2_flags = 0, m_v2_timed = 0;
+		double m_v2_noise = 0.04;          // the game's noise floor, learned over the frames
+		v2_stats m_v2_acc;
 
 		std::uint64_t m_frames = 0;           // frames recorded
 		std::uint64_t m_interpolated = 0;

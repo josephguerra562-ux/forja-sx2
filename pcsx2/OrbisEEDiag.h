@@ -15,7 +15,8 @@
 
 namespace OrbisEEDiag
 {
-	extern std::atomic<int> on; // flags/eediag
+	extern std::atomic<int> on; // flags/eediag; Forja: 1 vm-eediag (everything), 2 vm-ee-nucleo (240: all but the VIF1's codes, which
+	                            // turn the VIF1's fast paths off: the kernel's calls and interrupts measured with the EE as it runs)
 	extern u64 syscalls[256]; // SYSCALL, by call number
 	extern u64 cpu_int[32]; // CPU_INT, by EE_EventType
 	extern u64 dmac_irq[16]; // hwDmacIrq, by channel
@@ -44,6 +45,7 @@ extern u64 g_orbis_hle_flushes; // FlushCache/iFlushCache calls answered without
 // vk-285-102 (EE thread): GetThreadId answered from the cache, checked against the kernel's answer while the
 // cache is off (a call the cache could have answered), and the mismatches; ERETs without the event test.
 extern u64 g_orbis_tid_hits, g_orbis_tid_checks, g_orbis_tid_mismatches, g_orbis_eret_skips;
+extern u64 g_forja_tid_kernel; // 243 in the app: the GetThreadId calls that went to the kernel
 // vk-285-126: the EE recompiler's wait-loop rule also trusts a register loaded through a base the loop never writes
 // (iR5900.cpp); 1 unless flags/waitloop_upstream (read when a block is compiled). Blocks that only the wider rule
 // fast-forwards, and how often they did (EE thread).

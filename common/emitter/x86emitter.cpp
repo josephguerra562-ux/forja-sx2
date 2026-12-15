@@ -55,6 +55,7 @@
 thread_local u8* x86Ptr;
 thread_local u8* xTextPtr;
 thread_local XMMSSEType g_xmmtypes[iREGCNT_XMM] = {XMMT_INT};
+thread_local u32 g_xcalls_emitted = 0; // 215 in the app
 #endif
 
 bool x86Emitter::use_avx;

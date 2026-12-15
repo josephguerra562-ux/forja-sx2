@@ -114,8 +114,12 @@ static void recSetBranchL(int ltz)
 }
 
 //// BEQ
+// 216 in the app ("Bloques largos", iR5900.cpp): in the branches below, bpc is the branch's address. ForjaTraceGoOn: the block goes on
+// past it on the side that does not leave (nothing else changes when the block is not a long one); ForjaTraceSnapshot/Restore keep the
+// register caches of the jump for that side.
 static void recBEQ_const()
 {
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo;
 
 	if (g_cpuConstRegs[_Rs_].SD[0] == g_cpuConstRegs[_Rt_].SD[0])
@@ -124,23 +128,27 @@ static void recBEQ_const()
 		branchTo = pc + 4;
 
 	recompileNextInstruction(true, false);
-	SetBranchImm(branchTo);
+	if (!ForjaTraceGoOn(bpc, branchTo))
+		SetBranchImm(branchTo);
 }
 
 static void recBEQ_process(int process)
 {
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (_Rs_ == _Rt_)
 	{
 		recompileNextInstruction(true, false);
-		SetBranchImm(branchTo);
+		if (!ForjaTraceGoOn(bpc, branchTo))
+			SetBranchImm(branchTo);
 	}
 	else
 	{
 		const bool swap = TrySwapDelaySlot(_Rs_, _Rt_, 0, true);
 
 		recSetBranchEQ(0, process);
+		ForjaTraceSnapshot(bpc);
 
 		if (!swap)
 		{
@@ -157,10 +165,14 @@ static void recBEQ_process(int process)
 			// recopy the next inst
 			pc -= 4;
 			LoadBranchState();
+			ForjaTraceRestore(bpc, false);
 			recompileNextInstruction(true, false);
 		}
+		else
+			ForjaTraceRestore(bpc, true);
 
-		SetBranchImm(pc);
+		if (!ForjaTraceGoOn(bpc, pc))
+			SetBranchImm(pc);
 	}
 }
 
@@ -180,6 +192,7 @@ void recBEQ()
 //// BNE
 static void recBNE_const()
 {
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo;
 
 	if (g_cpuConstRegs[_Rs_].SD[0] != g_cpuConstRegs[_Rt_].SD[0])
@@ -188,11 +201,13 @@ static void recBNE_const()
 		branchTo = pc + 4;
 
 	recompileNextInstruction(true, false);
-	SetBranchImm(branchTo);
+	if (!ForjaTraceGoOn(bpc, branchTo))
+		SetBranchImm(branchTo);
 }
 
 static void recBNE_process(int process)
 {
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (_Rs_ == _Rt_)
@@ -205,6 +220,7 @@ static void recBNE_process(int process)
 	const bool swap = TrySwapDelaySlot(_Rs_, _Rt_, 0, true);
 
 	recSetBranchEQ(1, process);
+	ForjaTraceSnapshot(bpc);
 
 	if (!swap)
 	{
@@ -221,10 +237,14 @@ static void recBNE_process(int process)
 		// recopy the next inst
 		pc -= 4;
 		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
 		recompileNextInstruction(true, false);
 	}
+	else
+		ForjaTraceRestore(bpc, true);
 
-	SetBranchImm(pc);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 void recBNE()
@@ -242,6 +262,7 @@ void recBNE()
 //// BEQL
 static void recBEQL_const()
 {
+	const u32 bpc = pc - 4; // 217 in the app
 	if (g_cpuConstRegs[_Rs_].SD[0] == g_cpuConstRegs[_Rt_].SD[0])
 	{
 		u32 branchTo = ((s32)_Imm_ * 4) + pc;
@@ -250,14 +271,17 @@ static void recBEQL_const()
 	}
 	else
 	{
-		SetBranchImm(pc + 4);
+		if (!ForjaTraceGoOn(bpc, pc + 4)) // 217 in the app: a long block goes on there
+			SetBranchImm(pc + 4);
 	}
 }
 
 static void recBEQL_process(int process)
 {
+	const u32 bpc = pc - 4; // 217 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 	recSetBranchEQ(0, process);
+	ForjaTraceSnapshot(bpc);
 
 	SaveBranchState();
 	recompileNextInstruction(true, false);
@@ -266,7 +290,9 @@ static void recBEQL_process(int process)
 	x86SetJ32(j32Ptr[0]);
 
 	LoadBranchState();
-	SetBranchImm(pc);
+	ForjaTraceRestore(bpc, false);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 void recBEQL()
@@ -284,6 +310,7 @@ void recBEQL()
 //// BNEL
 static void recBNEL_const()
 {
+	const u32 bpc = pc - 4; // 217 in the app
 	if (g_cpuConstRegs[_Rs_].SD[0] != g_cpuConstRegs[_Rt_].SD[0])
 	{
 		u32 branchTo = ((s32)_Imm_ * 4) + pc;
@@ -292,13 +319,31 @@ static void recBNEL_const()
 	}
 	else
 	{
-		SetBranchImm(pc + 4);
+		if (!ForjaTraceGoOn(bpc, pc + 4)) // 217 in the app: a long block goes on there
+			SetBranchImm(pc + 4);
 	}
 }
 
 static void recBNEL_process(int process)
 {
+	const u32 bpc = pc - 4; // 217 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
+
+	if (ForjaTraceKept(bpc))
+	{
+		// 217 in the app: the taken side (delay slot and exit) first, the block goes on where it is equal
+		recSetBranchEQ(1, process);
+		ForjaTraceSnapshot(bpc);
+		SaveBranchState();
+		recompileNextInstruction(true, false);
+		SetBranchImm(branchTo);
+		x86SetJ32(j32Ptr[0]);
+		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
+		if (!ForjaTraceGoOn(bpc, pc))
+			SetBranchImm(pc);
+		return;
+	}
 
 	recSetBranchEQ(0, process);
 
@@ -522,6 +567,7 @@ void recBLEZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLEZ);
 
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -530,7 +576,8 @@ void recBLEZ()
 			branchTo = pc + 4;
 
 		recompileNextInstruction(true, false);
-		SetBranchImm(branchTo);
+		if (!ForjaTraceGoOn(bpc, branchTo))
+			SetBranchImm(branchTo);
 		return;
 	}
 
@@ -544,6 +591,7 @@ void recBLEZ()
 		xCMP(ptr64[&cpuRegs.GPR.r[_Rs_].UD[0]], 0);
 
 	j32Ptr[0] = JG32(0);
+	ForjaTraceSnapshot(bpc);
 
 	if (!swap)
 	{
@@ -560,10 +608,14 @@ void recBLEZ()
 		// recopy the next inst
 		pc -= 4;
 		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
 		recompileNextInstruction(true, false);
 	}
+	else
+		ForjaTraceRestore(bpc, true);
 
-	SetBranchImm(pc);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 //// BGTZ
@@ -571,6 +623,7 @@ void recBGTZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGTZ);
 
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -579,7 +632,8 @@ void recBGTZ()
 			branchTo = pc + 4;
 
 		recompileNextInstruction(true, false);
-		SetBranchImm(branchTo);
+		if (!ForjaTraceGoOn(bpc, branchTo))
+			SetBranchImm(branchTo);
 		return;
 	}
 
@@ -593,6 +647,7 @@ void recBGTZ()
 		xCMP(ptr64[&cpuRegs.GPR.r[_Rs_].UD[0]], 0);
 
 	j32Ptr[0] = JLE32(0);
+	ForjaTraceSnapshot(bpc);
 
 	if (!swap)
 	{
@@ -609,10 +664,14 @@ void recBGTZ()
 		// recopy the next inst
 		pc -= 4;
 		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
 		recompileNextInstruction(true, false);
 	}
+	else
+		ForjaTraceRestore(bpc, true);
 
-	SetBranchImm(pc);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 ////////////////////////////////////////////////////
@@ -620,6 +679,7 @@ void recBLTZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLTZ);
 
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -628,13 +688,15 @@ void recBLTZ()
 			branchTo = pc + 4;
 
 		recompileNextInstruction(true, false);
-		SetBranchImm(branchTo);
+		if (!ForjaTraceGoOn(bpc, branchTo))
+			SetBranchImm(branchTo);
 		return;
 	}
 
 	const bool swap = TrySwapDelaySlot(_Rs_, 0, 0, true);
 	_eeFlushAllDirty();
 	recSetBranchL(1);
+	ForjaTraceSnapshot(bpc);
 
 	if (!swap)
 	{
@@ -651,10 +713,14 @@ void recBLTZ()
 		// recopy the next inst
 		pc -= 4;
 		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
 		recompileNextInstruction(true, false);
 	}
+	else
+		ForjaTraceRestore(bpc, true);
 
-	SetBranchImm(pc);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 ////////////////////////////////////////////////////
@@ -662,6 +728,7 @@ void recBGEZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGEZ);
 
+	const u32 bpc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -670,7 +737,8 @@ void recBGEZ()
 			branchTo = pc + 4;
 
 		recompileNextInstruction(true, false);
-		SetBranchImm(branchTo);
+		if (!ForjaTraceGoOn(bpc, branchTo))
+			SetBranchImm(branchTo);
 		return;
 	}
 
@@ -678,6 +746,7 @@ void recBGEZ()
 	_eeFlushAllDirty();
 
 	recSetBranchL(0);
+	ForjaTraceSnapshot(bpc);
 
 	if (!swap)
 	{
@@ -694,10 +763,14 @@ void recBGEZ()
 		// recopy the next inst
 		pc -= 4;
 		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
 		recompileNextInstruction(true, false);
 	}
+	else
+		ForjaTraceRestore(bpc, true);
 
-	SetBranchImm(pc);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 ////////////////////////////////////////////////////
@@ -705,12 +778,16 @@ void recBLTZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLTZL);
 
+	const u32 bpc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
 	{
 		if (!(g_cpuConstRegs[_Rs_].SD[0] < 0))
-			SetBranchImm(pc + 4);
+		{
+			if (!ForjaTraceGoOn(bpc, pc + 4)) // 217 in the app
+				SetBranchImm(pc + 4);
+		}
 		else
 		{
 			recompileNextInstruction(true, false);
@@ -721,6 +798,7 @@ void recBLTZL()
 
 	_eeFlushAllDirty();
 	recSetBranchL(1);
+	ForjaTraceSnapshot(bpc);
 
 	SaveBranchState();
 	recompileNextInstruction(true, false);
@@ -729,7 +807,9 @@ void recBLTZL()
 	x86SetJ32(j32Ptr[0]);
 
 	LoadBranchState();
-	SetBranchImm(pc);
+	ForjaTraceRestore(bpc, false);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 
@@ -738,12 +818,16 @@ void recBGEZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGEZL);
 
+	const u32 bpc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
 	{
 		if (!(g_cpuConstRegs[_Rs_].SD[0] >= 0))
-			SetBranchImm(pc + 4);
+		{
+			if (!ForjaTraceGoOn(bpc, pc + 4)) // 217 in the app
+				SetBranchImm(pc + 4);
+		}
 		else
 		{
 			recompileNextInstruction(true, false);
@@ -754,6 +838,7 @@ void recBGEZL()
 
 	_eeFlushAllDirty();
 	recSetBranchL(0);
+	ForjaTraceSnapshot(bpc);
 
 	SaveBranchState();
 	recompileNextInstruction(true, false);
@@ -762,7 +847,9 @@ void recBGEZL()
 	x86SetJ32(j32Ptr[0]);
 
 	LoadBranchState();
-	SetBranchImm(pc);
+	ForjaTraceRestore(bpc, false);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 
@@ -777,12 +864,16 @@ void recBLEZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLEZL);
 
+	const u32 bpc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
 	{
 		if (!(g_cpuConstRegs[_Rs_].SD[0] <= 0))
-			SetBranchImm(pc + 4);
+		{
+			if (!ForjaTraceGoOn(bpc, pc + 4)) // 217 in the app
+				SetBranchImm(pc + 4);
+		}
 		else
 		{
 			recompileNextInstruction(true, false);
@@ -800,6 +891,7 @@ void recBLEZL()
 		xCMP(ptr64[&cpuRegs.GPR.r[_Rs_].UD[0]], 0);
 
 	j32Ptr[0] = JG32(0);
+	ForjaTraceSnapshot(bpc);
 
 	SaveBranchState();
 	recompileNextInstruction(true, false);
@@ -808,7 +900,9 @@ void recBLEZL()
 	x86SetJ32(j32Ptr[0]);
 
 	LoadBranchState();
-	SetBranchImm(pc);
+	ForjaTraceRestore(bpc, false);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 ////////////////////////////////////////////////////
@@ -816,12 +910,16 @@ void recBGTZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGTZL);
 
+	const u32 bpc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
 	{
 		if (!(g_cpuConstRegs[_Rs_].SD[0] > 0))
-			SetBranchImm(pc + 4);
+		{
+			if (!ForjaTraceGoOn(bpc, pc + 4)) // 217 in the app
+				SetBranchImm(pc + 4);
+		}
 		else
 		{
 			_clearNeededXMMregs();
@@ -840,6 +938,7 @@ void recBGTZL()
 		xCMP(ptr64[&cpuRegs.GPR.r[_Rs_].UD[0]], 0);
 
 	j32Ptr[0] = JLE32(0);
+	ForjaTraceSnapshot(bpc);
 
 	SaveBranchState();
 	recompileNextInstruction(true, false);
@@ -848,7 +947,9 @@ void recBGTZL()
 	x86SetJ32(j32Ptr[0]);
 
 	LoadBranchState();
-	SetBranchImm(pc);
+	ForjaTraceRestore(bpc, false);
+	if (!ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc);
 }
 
 #endif

@@ -23,7 +23,7 @@ public:
 	// We don't actually need +1 semaphores, or, more than one really.
 	// But, the validation layer gets cranky if we don't fence wait before the next image acquire.
 	// So, add an additional semaphore to ensure that we're never acquiring before fence waiting.
-	static constexpr u32 NUM_SEMAPHORES = 4; // Should be command buffers + 1
+	static constexpr u32 NUM_SEMAPHORES = 6; // Should be command buffers + 1 (Forja SX2, 232 in the app: room for 5 command buffers)
 
 	~VKSwapChain();
 

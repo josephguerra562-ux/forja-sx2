@@ -27,13 +27,17 @@ struct OrbisJitThreadState
 	XMMSSEType xmm_types[iREGCNT_XMM] = {};
 	u8* short_jumps[32] = {};
 	u32* long_jumps[32] = {};
+	u32 calls_emitted = 0; // 215 in the app: the calls this thread has written (pcsx2/x86/ix86-32/iR5900.cpp, "Reloj en registro")
 };
 OrbisJitThreadState& GetOrbisJitThreadState();
 #define x86Ptr (GetOrbisJitThreadState().code_ptr)
 #define g_xmmtypes (GetOrbisJitThreadState().xmm_types)
+#define xCallsEmitted (GetOrbisJitThreadState().calls_emitted)
 #else
 extern thread_local u8* x86Ptr;
 extern thread_local XMMSSEType g_xmmtypes[iREGCNT_XMM];
+extern thread_local u32 g_xcalls_emitted; // 215 in the app
+#define xCallsEmitted g_xcalls_emitted
 #endif
 
 namespace x86Emitter

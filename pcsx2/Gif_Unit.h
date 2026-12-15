@@ -18,6 +18,10 @@
 
 // Forja SX2 (compilation 61): how many times a PATH1 packet came out bigger than VU memory (GetGSPacketSize), in Gif_Unit.cpp.
 extern std::atomic<u32> g_forja_gif_exceeded;
+// 218 in the app, "XGKICK en una pasada" ([Forja] VU1XgkickUnaPasada; Gif_Unit.cpp; read by mVU_XGKICK_ on the VU thread): the
+// packet's tags are walked once in VU1 memory. Counts written only by the VU thread (plain stores), for the main.cpp meter.
+extern std::atomic<bool> g_forja_xgkick_one;
+extern std::atomic<u64> g_forja_xgk_packets, g_forja_xgk_ad, g_forja_xgk_handler;
 
 struct GS_Packet;
 extern void Gif_MTGS_Wait(bool isMTVU);
@@ -484,6 +488,17 @@ struct Gif_Path
 		}
 	}
 
+	// 218 in the app: ExecuteGSPacketMTVU for a whole packet of size bytes just copied, whose walk in VU1 memory found no A+D write
+	// the handler acts on (Gif_Unit::ForjaXgkickWalk). The walk would only move curOffset and gsPack.size over every tag up to the
+	// EOP, which is the end of the copy: the same end, at once. herramientas/de-las-sesiones/2026-11-27/xgkick tests the two.
+	void ForjaExecuteKnownMTVU(u32 size)
+	{
+		if (curOffset > buffLimit)
+			RealignPacket();
+		incTag(curOffset, gsPack.size, size);
+		gifTag.isValid = false;
+	}
+
 	// MTVU: Gets called on VU XGkicks on MTVU thread
 	void ExecuteGSPacketMTVU()
 	{
@@ -633,6 +648,55 @@ struct Gif_Unit
 			Gif_AddCompletedGSPacket(gsPack, path);
 		if (PRINT_GIF_PACKET)
 			Gif_ParsePacket(gsPack, path);
+	}
+
+	// 218 in the app: the walk of an XGKICK packet in VU1 memory, once. Returns what GetGSPacketSize(GIF_PATH_1, pMem, offset, ~0u,
+	// true) returns with the VU1 recompiler and without the XgKick fix (the size up to the first EOP; 0, counted, past 16 KB), and
+	// needs_ad: an A+D write in it to SIGNAL, FINISH or LABEL, or to a register from 0x63 up other than 0x7f (the ones
+	// Gif_HandlerAD_MTVU acts on or warns about). Without one, ExecuteGSPacketMTVU's walk does nothing but move on.
+	u32 ForjaXgkickWalk(u8* pMem, u32 offset, bool& needs_ad)
+	{
+		u32 curSize = 0;
+		bool ad = false;
+		needs_ad = false;
+		for (;;)
+		{
+			Gif_Tag gifTag(&pMem[offset & 0x3fffu], true); // analyzed: hasAD and the registers
+			const u32 data = offset + 16;
+			incTag(offset, curSize, 16 + gifTag.len);
+			if (curSize >= 0x4000)
+			{
+				const u32 times = g_forja_gif_exceeded.fetch_add(1, std::memory_order_relaxed) + 1;
+				if (times <= 16 || (times & 0x3fffu) == 0)
+					DevCon.Warning("Gif Unit - GS packet size exceeded VU memory size! (%u times)", times);
+				return 0;
+			}
+			if (gifTag.hasAD && !needs_ad)
+			{
+				ad = true;
+				u32 q = data;
+				for (u32 loop = 0; loop < gifTag.nLoop && !needs_ad; loop++)
+				{
+					for (u32 r = 0; r < gifTag.nRegs; r++, q += 16)
+					{
+						if (gifTag.regs[r] != GIF_REG_A_D)
+							continue;
+						const u8 reg = pMem[(q + 8) & 0x3fffu] & 0x7f;
+						if (reg >= 0x60 && reg != 0x7f)
+							needs_ad = true;
+					}
+				}
+			}
+			if (gifTag.tag.EOP)
+			{
+				g_forja_xgk_packets.store(g_forja_xgk_packets.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+				if (ad)
+					g_forja_xgk_ad.store(g_forja_xgk_ad.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+				if (needs_ad)
+					g_forja_xgk_handler.store(g_forja_xgk_handler.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+				return curSize;
+			}
+		}
 	}
 
 	// Returns GS Packet Size in bytes

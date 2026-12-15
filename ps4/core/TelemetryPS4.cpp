@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fcntl.h>
@@ -63,6 +64,10 @@ namespace
 	int s_port = kDefaultPort;
 	Common::Timer::Value s_boot_tick{};
 	bool s_boot_tick_valid = false;
+	int s_build = 0;          // 233 in the app: SetBuild()
+	std::string s_last_game;  // 233 in the app: the last GameSelect(), under s_mutex (written by the main thread, read here)
+
+	std::size_t JsonEscape(const char* src, std::size_t src_len, char* dst, std::size_t dst_cap);
 
 	// ---- Config ----
 
@@ -222,11 +227,18 @@ namespace
 		double boot_s = 0;
 		if (s_boot_tick_valid)
 			boot_s = Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue() - s_boot_tick);
-		char hello[512];
+		// 233 in the app: the build number and the last game chosen, and "live":1 (this build sends the one-second "vivo" lines).
+		std::string game;
+		pthread_mutex_lock(&s_mutex);
+		game = s_last_game;
+		pthread_mutex_unlock(&s_mutex);
+		char esc_game[1024] = {};
+		const std::size_t glen = JsonEscape(game.c_str(), game.size(), esc_game, sizeof(esc_game));
+		char hello[1536];
 		int hlen = snprintf(hello, sizeof(hello),
-			"{\"type\":\"hello\",\"app\":\"PS4SX2\",\"build\":\"1.00-CHD-SMC\",\"boot_s\":%.3f,"
-			"\"host\":\"%s\",\"port\":%d}\n",
-			boot_s, s_host.c_str(), s_port);
+			"{\"type\":\"hello\",\"app\":\"PS4SX2\",\"build\":\"1.00-CHD-SMC\",\"forja_build\":%d,\"live\":1,\"boot_s\":%.3f,"
+			"\"host\":\"%s\",\"port\":%d,\"game\":\"%.*s\"}\n",
+			s_build, boot_s, s_host.c_str(), s_port, static_cast<int>(glen), esc_game);
 		if (hlen > 0)
 		{
 			// best-effort hello
@@ -584,6 +596,9 @@ namespace PS4Telemetry
 	{
 		if (!s_thread_running || s_stopping)
 			return;
+		pthread_mutex_lock(&s_mutex);
+		s_last_game = filename ? filename : "";
+		pthread_mutex_unlock(&s_mutex);
 		double boot_s = 0;
 		if (s_boot_tick_valid)
 			boot_s = Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue() - s_boot_tick);
@@ -597,6 +612,56 @@ namespace PS4Telemetry
 			boot_s, static_cast<int>(flen1), esc_file, static_cast<int>(flen2), esc_plat);
 		if (flen > 0)
 			Enqueue(frame, static_cast<std::size_t>(flen));
+	}
+
+	void SetBuild(int build)
+	{
+		s_build = build;
+	}
+
+	void Live(const LiveSample& v)
+	{
+		// Only while connected: with the PC's server closed nothing is queued, so the queue keeps room for the log lines.
+		if (!s_thread_running || s_stopping || !s_connected)
+			return;
+		char frame[1024];
+		std::size_t len = 0;
+		const double boot_s = s_boot_tick_valid ?
+			Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue() - s_boot_tick) : 0.0;
+		int n = snprintf(frame, sizeof(frame), "{\"type\":\"vivo\",\"boot_s\":%.3f", boot_s);
+		if (n <= 0)
+			return;
+		len = static_cast<std::size_t>(n);
+		const auto add = [&](const char* key, double value, int decimals) {
+			if (len >= sizeof(frame) - 64)
+				return;
+			const int w = std::isfinite(value) ? snprintf(frame + len, sizeof(frame) - len, ",\"%s\":%.*f", key, decimals, value) :
+			                                     snprintf(frame + len, sizeof(frame) - len, ",\"%s\":null", key);
+			if (w > 0)
+				len += static_cast<std::size_t>(w);
+		};
+		add("s", v.seconds, 1);
+		add("hz", v.ps2_hz, 2);
+		add("vel", v.speed_pct, 1);
+		add("fps", v.game_fps, 2);
+		add("cuadro_ms", v.frame_ms, 2);
+		add("cuadro_max_ms", v.frame_max_ms, 2);
+		add("ee", v.ee_pct, 1);
+		add("ee_ms", v.ee_ms, 2);
+		add("vu1", v.vu1_pct, 1);
+		add("vu1_ms", v.vu1_ms, 2);
+		add("gs", v.gs_pct, 1);
+		add("gs_ms", v.gs_ms, 2);
+		add("gpu", v.gpu_pct, 1);
+		add("gpu_ms", v.gpu_ms, 2);
+		add("imagenes", v.images_per_s, 1);
+		add("flip_ms", v.flip_ms, 2);
+		const int w = snprintf(frame + len, sizeof(frame) - len, ",\"generando\":%d,\"frena\":\"%s\"}\n", v.generating,
+			v.limit ? v.limit : "");
+		if (w <= 0 || len + static_cast<std::size_t>(w) >= sizeof(frame))
+			return;
+		len += static_cast<std::size_t>(w);
+		Enqueue(frame, len);
 	}
 
 	bool IsConnected()

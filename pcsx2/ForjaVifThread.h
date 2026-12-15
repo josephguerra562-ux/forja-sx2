@@ -7,9 +7,15 @@
 namespace ForjaVifT
 {
 	extern std::atomic<int> g_mode;
+	// 240 in the app: whether the VIF thread was ever started (On() sets it before it creates the thread, so the thread sees it). Until
+	// then nobody is on it and nothing is queued, so OnThread, Pending and On answer here, without a call into Vif_Transfer.cpp: with
+	// "VIF en su hilo" off for every game since the 200, those calls were ~1.4 % of the EE in Shadow of the Colossus (the 239's
+	// samples: Pending at every vif1Interrupt pass, OnThread and Pending at every write to the VU1's ring).
+	extern std::atomic<bool> s_started;
 	// True on the VIF thread. A function, not an "extern thread_local": read from another file, that makes clang call a TLS init
 	// function (_ZTH...) the PS4's FSELF builder can't resolve (the 147's SPU2 mark and the 195's first build).
-	bool OnThread();
+	bool OnThreadSlow();
+	inline bool OnThread() { return s_started.load(std::memory_order_relaxed) && OnThreadSlow(); }
 	extern std::atomic<u64> g_skip_cycles;
 	extern std::atomic<u32> g_mtvu_gif_pending;
 	extern std::atomic<u32> g_stopped;
@@ -26,8 +32,10 @@ namespace ForjaVifT
 	// thread's flags that found something (GS FINISH/SIGNAL/LABEL, VU1 end or T bit).
 	extern std::atomic<u64> g_thread_busy_ticks, g_mtvu_polls;
 	bool IsHardForThread(const u32* data, u32 pSize);
-	bool On();
-	bool Pending();
+	bool OnSlow();
+	inline bool On() { return g_mode.load(std::memory_order_relaxed) != 0 && OnSlow(); } // OnSlow's first test
+	bool PendingSlow();
+	inline bool Pending() { return s_started.load(std::memory_order_relaxed) && PendingSlow(); } // PendingSlow's first test
 	// 198 in the app: where the EE waits from, for the meter: 0 VIF1 register read, 1 VIF1 register write, 2 GIF DMA start, 3 VIF1 DMA
 	// start (to memory or MFIFO only), 4 VIF1 FIFO write, 5 state save/load or reset, 6 the EE writing the VU1's ring, 7 waiting for the
 	// VU1, 8 vifTransfer (queue full, or a piece that stays on the EE), 9 other.

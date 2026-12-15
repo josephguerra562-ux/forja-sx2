@@ -373,7 +373,7 @@ namespace PS4GameMenu
 				case SET_FOLDER_GAMES:
 				case SET_USB_DRIVES: break;
 				case SET_ASK_LANGUAGE: v.ask_language = !v.ask_language; break;
-				case SET_EE_RATE: v.ee_rate = step(v.ee_rate, -6, 0); break;
+				case SET_EE_RATE: v.ee_rate = step(v.ee_rate, -6, 1); break; // 219 in the app: up to 130 % (what PCSX2's database asks for some games)
 				case SET_CPU_AUTO: v.cpu_auto = -step(-v.cpu_auto, 0, 6); break; // right: a lower floor
 				case SET_UPSCALE: v.upscale = step(v.upscale, 1, 4); break;
 				case SET_ASPECT: v.aspect = step(v.aspect, 0, 4); break;
@@ -452,7 +452,7 @@ namespace PS4GameMenu
 			if (player.GetFloatValue("EmuCore/GS", "upscale_multiplier", &upscale) || factory.GetFloatValue("EmuCore/GS", "upscale_multiplier", &upscale))
 				g.upscale = static_cast<int>(upscale + 0.5f);
 			get_int("Forja", "FrameGen", &g.frame_gen);
-			g.ee_rate = std::clamp(g.ee_rate, -6, 0);
+			g.ee_rate = std::clamp(g.ee_rate, -6, 1); // 219 in the app: 130 % too
 			g.cpu_auto = std::clamp(g.cpu_auto, -6, 0);
 			g.upscale = std::clamp(g.upscale, 1, 4);
 			g.frame_gen = std::clamp(g.frame_gen, 0, 2);
@@ -463,7 +463,7 @@ namespace PS4GameMenu
 
 		void PublishGameDialog(bool visible, const GameSetup& g, unsigned focus)
 		{
-			static constexpr const char* ee_names[] = {"27 %", "31 %", "36 %", "50 %", "60 %", "75 %", N_("100 % (PS2 real)")};
+			static constexpr const char* ee_names[] = {"27 %", "31 %", "36 %", "50 %", "60 %", "75 %", N_("100 % (PS2 real)"), "130 %"};
 			static constexpr const char* cpu_auto_names[] = {N_("No"), N_("Hasta 75 %"), N_("Hasta 60 %"), N_("Hasta 50 %"), N_("Hasta 36 %"),
 				N_("Hasta 31 %"), N_("Hasta 27 %")};
 			static constexpr const char* skip_names[] = {N_("No"), N_("Al vuelo"), N_("1 de 2 rápido"), N_("2 de 3")};
@@ -506,7 +506,7 @@ namespace PS4GameMenu
 				return;
 			switch (row)
 			{
-				case 0: g.ee_rate = std::clamp(g.ee_rate + delta, -6, 0); break;
+				case 0: g.ee_rate = std::clamp(g.ee_rate + delta, -6, 1); break; // 219: 130 % too
 				case 1: g.cpu_auto = -std::clamp(-g.cpu_auto + delta, 0, 6); break; // right: a lower floor
 				case 2:
 				{
@@ -2527,12 +2527,12 @@ namespace PS4GameMenu
 				menu_state.gs_skip == 2 ? TF("Siempre 1 de cada 2 cuadros, aunque el GS no lo necesite: mejor en Auto  ·  ahora: %s  ·  %s") :
 										  TF("Si el GS no da abasto, dibuja 1 de cada 2 cuadros: el juego va a su velocidad  ·  ahora: %s  ·  %s"),
 				menu_state.gs_skip_active ? T("saltando") : T("dibuja todos"), origin(menu_state.gs_skip_origin));
-			static constexpr const char* cores_names[] = {N_("Global"), N_("Normal"), N_("Plan B"), N_("Propio")};
+			static constexpr const char* cores_names[] = {N_("Global"), N_("Normal"), N_("Plan B"), N_("Apoyo gráfico"), N_("Propio")}; // 224: Apoyo gráfico; 234: sin GS aparte (perdió)
 			char cores_label[256];
-			std::snprintf(cores_label, sizeof(cores_label), TF("Núcleos de la CPU:  < %s >"), T(cores_names[std::min(menu_state.cores, 3u)]));
+			std::snprintf(cores_label, sizeof(cores_label), TF("Núcleos de la CPU:  < %s >"), T(cores_names[std::min(menu_state.cores, 4u)]));
 			char cores_description[512];
 			std::snprintf(cores_description, sizeof(cores_description),
-				TF("Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3). Para este juego  ·  ahora: %s"), origin(menu_state.cores_origin));
+				TF("Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3; Apoyo gráfico: además el sonido con los ayudantes en el 4 y el apoyo del GS solo en el 5). Para este juego  ·  ahora: %s"), origin(menu_state.cores_origin));
 			// Forja SX2 (compilation 35): the automatic PS2 CPU speed (main.cpp, UpdateCpuAuto).
 			static constexpr const char* cpu_auto_names[] = {N_("No"), N_("Hasta 75 %"), N_("Hasta 60 %"), N_("Hasta 50 %"),
 				N_("Hasta 36 % (exp.)"), N_("Hasta 31 % (exp.)"), N_("Hasta 27 % (exp.)")};
@@ -2770,6 +2770,7 @@ namespace PS4GameMenu
 					case ROW_VU_JUMPS:
 					case ROW_FRAME_PUSH:
 					case ROW_FG_MARGIN: // compilation 136
+					case ROW_LIGHT_GFX: // 224 in the app
 					case ROW_CPU_SEAMLESS: // a chip with a smooth wave (compilation 128)
 						draw->AddLine(ip(-10, -10), ip(10, -10), icon_line, lw);
 						draw->AddLine(ip(10, -10), ip(10, 10), icon_line, lw);
@@ -2860,6 +2861,7 @@ namespace PS4GameMenu
 						draw->AddTriangleFilled(ip(-5, -6), ip(-5, 6), ip(7, 0), icon_line);
 						break;
 					case ROW_FRAME_GEN:
+					case ROW_FG_PASS: // 229 in the app
 						draw->AddRect(ip(-15, -12), ip(5, 6), icon_line, 2 * scale, lw, 0);
 						draw->AddRect(ip(-5, -6), ip(15, 12), icon_line, 2 * scale, lw, 0);
 						break;
@@ -2948,7 +2950,7 @@ namespace PS4GameMenu
 			const auto action_of = [&](unsigned row) -> const char* {
 				if (row == ROW_RESOLUTION || row == ROW_EE_RATE)
 					return T("AJUSTAR");
-				if (row == ROW_ASPECT || row == ROW_VIDEO_MODE || row == ROW_CORES || row == ROW_CPU_AUTO || row == ROW_FRAME_GEN ||
+				if (row == ROW_ASPECT || row == ROW_VIDEO_MODE || row == ROW_CORES || row == ROW_CPU_AUTO || row == ROW_FRAME_GEN || row == ROW_FG_PASS ||
 				    row == ROW_SHARPNESS || row == ROW_DEINTERLACE || row == ROW_TEXTURE_FILTER || row == ROW_GS_SKIP || row == ROW_CROWD || row == ROW_CYCLE_SKIP ||
 				    row == ROW_SPEED_LIMIT || row == ROW_SAFE_MODE)
 					return T("ELEGIR");
@@ -2961,7 +2963,7 @@ namespace PS4GameMenu
 				if (row == ROW_PATCH || row == ROW_CHEATS || row == ROW_CHANGE_DISC || row == ROW_REPORT)
 					return T("ELEGIR  ·  X");
 				if (row == ROW_TEXTURES || row == ROW_DRAW_THREAD || row == ROW_SW_JIT || row == ROW_FPU_EXACT || row == ROW_IOP_FAST ||
-				    row == ROW_IOP_SLEEP || row == ROW_CPU_AUTO_UP || row == ROW_FAST_CODE_CHECK || row == ROW_VU1_FAST || row == ROW_EFFECTS_AHEAD || row == ROW_SKIP_REPEATS || row == ROW_CPU_SEAMLESS || row == ROW_DISC_NO_WAIT || row == ROW_CODE_AHEAD || row == ROW_VU_JUMPS || row == ROW_FRAME_PUSH || row == ROW_FG_MARGIN) // 122; 124; 126; 127; 128; 130; 132; 136
+				    row == ROW_IOP_SLEEP || row == ROW_CPU_AUTO_UP || row == ROW_FAST_CODE_CHECK || row == ROW_VU1_FAST || row == ROW_EFFECTS_AHEAD || row == ROW_SKIP_REPEATS || row == ROW_CPU_SEAMLESS || row == ROW_DISC_NO_WAIT || row == ROW_CODE_AHEAD || row == ROW_VU_JUMPS || row == ROW_FRAME_PUSH || row == ROW_FG_MARGIN || row == ROW_LIGHT_GFX) // 122; 124; 126; 127; 128; 130; 132; 136; 224
 					return T("ELEGIR");
 				if (row == ROW_NET_MODE || row == ROW_NET_UPNP) // compilation 144
 					return T("ELEGIR");

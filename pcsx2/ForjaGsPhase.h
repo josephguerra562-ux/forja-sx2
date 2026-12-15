@@ -7,6 +7,8 @@
 
 #include <atomic>
 
+#include "ForjaGsTime.h" // the "GS en la gráfica" meter: each phase is also a part with exact time (off without its marker)
+
 namespace ForjaGsPhase
 {
 	enum Phase : int
@@ -27,13 +29,16 @@ namespace ForjaGsPhase
 		std::atomic<int> phase{Other};
 	};
 	inline Now now;
+	static_assert(static_cast<int>(VSync) == static_cast<int>(ForjaGsTime::VSync) && static_cast<int>(Transfer) == static_cast<int>(ForjaGsTime::Gif));
 	class Scope
 	{
 		int m_previous;
+		ForjaGsTime::Scope m_time; // the same numbers: Transfer is the meter's Gif
 
 	public:
 		explicit Scope(Phase phase)
 			: m_previous(now.phase.load(std::memory_order_relaxed))
+			, m_time(static_cast<ForjaGsTime::Part>(phase))
 		{
 			now.phase.store(phase, std::memory_order_relaxed);
 		}

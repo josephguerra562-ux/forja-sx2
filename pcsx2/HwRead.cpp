@@ -21,10 +21,49 @@ static __fi void IntCHackCheck()
 
 template< uint page > RETURNS_R128 _hwRead128(u32 mem);
 
+#if defined(PCSX2_PS4)
+extern u64 g_forja_chain_reads[3]; // pcsx2/Vif1_Dma.cpp (247 in the app, the "Cadena del VIF1" meter)
+extern u64 g_forja_after_reads[4], g_forja_first_look_n, g_forja_first_look_cycles, g_forja_chain_end_cycle; // (248 in the app)
+extern bool g_forja_first_look_armed;
+#endif
+
 template< uint page, bool intcstathack >
 mem32_t _hwRead32(u32 mem)
 {
 	pxAssume( (mem & 0x03) == 0 );
+
+#if defined(PCSX2_PS4)
+	// 247 in the app: the game's reads of the D1 registers, the VIF1 registers and D_STAT while a VIF1 DMA runs (16-, 8- and 64-bit
+	// reads come here too).
+	if constexpr (page == 0x03 || page == 0x09 || page == 0x0e)
+	{
+		if (vif1ch.chcr.STR)
+		{
+			if constexpr (page == 0x09)
+				g_forja_chain_reads[0]++;
+			else if constexpr (page == 0x03)
+				g_forja_chain_reads[1] += mem >= EEMemoryMap::VIF1_Start;
+			else
+				g_forja_chain_reads[2] += mem == DMAC_STAT;
+		}
+		else if constexpr (page != 0x0e)
+		{
+			// 248 in the app: after the chain, VIF1_STAT, the other VIF1 registers, GIF_STAT and the D1 registers; and the first look at
+			// the VIF1, the GIF or the D1 after a chain's end, how many EE cycles after it.
+			const int k = page == 0x09 ? 3 : mem == VIF1_STAT ? 0 : mem >= EEMemoryMap::VIF1_Start ? 1 : mem == GIF_STAT ? 2 : -1;
+			if (k >= 0)
+			{
+				g_forja_after_reads[k]++;
+				if (g_forja_first_look_armed && k != 1)
+				{
+					g_forja_first_look_armed = false;
+					g_forja_first_look_n++;
+					g_forja_first_look_cycles += cpuRegs.cycle - g_forja_chain_end_cycle;
+				}
+			}
+		}
+	}
+#endif
 
 	switch( page )
 	{

@@ -12,6 +12,9 @@
 #include "Vif_Dma.h"
 #include "Vif_Dynarec.h"
 
+extern u64 g_forja_chain_vgw; // pcsx2/Vif1_Dma.cpp (248 in the app: the VIF1's waits for the GIF)
+extern u64 g_forja_direct_n, g_forja_direct_w; // pcsx2/Vif1_Dma.cpp (249 in the app: the DIRECTs, for the raw chain check)
+
 #define vifOp(vifCodeName) _vifT int vifCodeName(int pass, const u32* data)
 #define pass1 if (pass == 0)
 #define pass2 if (pass == 1)
@@ -27,6 +30,12 @@ vifOp(vifCode_Null);
 //------------------------------------------------------------------
 // Vif0/Vif1 Misc Functions
 //------------------------------------------------------------------
+
+#if defined(PCSX2_PS4)
+extern bool g_forja_vif1_exec; // MTVU.cpp (256 in the app, "Programas desde la copia")
+extern bool g_forja_vif1_mpg; // MTVU.cpp (257 in the app, "MPG desde la copia")
+extern bool g_forja_direct_chain, g_forja_direct_marked, g_forja_direct_in_chain; // MTVU.cpp (259 in the app, "DIRECT desde la copia")
+#endif
 
 __ri void vifExecQueue(int idx)
 {
@@ -44,7 +53,15 @@ __ri void vifExecQueue(int idx)
 	if (!idx)
 		vu0ExecMicro(vif0.queued_pc);
 	else
+	{
+#if defined(PCSX2_PS4)
+		g_forja_vif1_exec = true; // 256 in the app: a program the VIF1 starts (VU_Thread::ExecuteVU)
+#endif
 		vu1ExecMicro(vif1.queued_pc);
+#if defined(PCSX2_PS4)
+		g_forja_vif1_exec = false;
+#endif
+	}
 
 	// Hack for Wakeboarding Unleashed, game runs a VU program in parallel with a VIF unpack list.
 	// The start of the VU program clears the VU memory, while VIF populates it from behind, so we need to get the clear out of the way.
@@ -163,6 +180,11 @@ __fi int _vifCode_Direct(int pass, const u8* data, bool isDirectHL)
 	{
 		const int vifImm = static_cast<u16>(vif1Regs.code);
 		vif1.tag.size = vifImm ? (vifImm * 4) : (65536 * 4);
+#if defined(PCSX2_PS4)
+		g_forja_direct_n++, g_forja_direct_w += vif1.tag.size; // 249 in the app
+		g_forja_direct_marked = false; // 259 in the app: its marker not sent yet; seen in a chain whose DIRECTs go as markers
+		g_forja_direct_in_chain = g_forja_direct_chain;
+#endif
 		vif1.pass = 1;
 		return 1;
 	}
@@ -171,6 +193,26 @@ __fi int _vifCode_Direct(int pass, const u8* data, bool isDirectHL)
 		const char* name = isDirectHL ? "DirectHL" : "Direct";
 		const GIF_TRANSFER_TYPE tranType = isDirectHL ? GIF_TRANS_DIRECTHL : GIF_TRANS_DIRECT;
 		const uint size = std::min(vif1.vifpacketsize, vif1.tag.size) * 4; // Get size in bytes
+#if defined(PCSX2_PS4)
+		// 259 in the app, "DIRECT desde la copia": its marker with its first data (once); sent from the copy, its data is done here.
+		if (g_forja_direct_in_chain && !g_forja_direct_marked && g_forja_direct_chain)
+		{
+			g_forja_direct_marked = true;
+			const int imm = static_cast<u16>(vif1Regs.code);
+			const u32 words = imm ? imm * 4u : 65536u * 4u;
+			// A marker always (the walk's queue). (260's "DIRECT sin corte", no timing break after it, tied in the EE and in FPS: gone.)
+			if (vu1Thread.ForjaDirect(isDirectHL, words, vif1.tag.size == words ? vif1.vifpacketsize : 0, data))
+			{
+				vif1.tag.size = 0;
+				vif1Regs.stat.VGW = false;
+				vif1.cmd = 0;
+				vif1.pass = 0;
+				vif1.vifstalled.enabled = VifStallEnable(vif1ch);
+				vif1.vifstalled.value = VIF_TIMING_BREAK;
+				return static_cast<int>(words);
+			}
+		}
+#endif
 		const uint ret = gifUnit.TransferGSPacketData(tranType, (u8*)data, size);
 
 		vif1.tag.size -= ret / 4; // Convert to u32's
@@ -186,7 +228,7 @@ __fi int _vifCode_Direct(int pass, const u8* data, bool isDirectHL)
 			//gifUnit.PrintInfo();
 			vif1.vifstalled.enabled = VifStallEnable(vif1ch);
 			vif1.vifstalled.value = VIF_TIMING_BREAK;
-			vif1Regs.stat.VGW = true;
+			vif1Regs.stat.VGW = true, g_forja_chain_vgw++; // 248 in the app: counted
 			return 0;
 		}
 		if (vif1.tag.size == 0)
@@ -226,7 +268,7 @@ vifOp(vifCode_Flush)
 		{
 			GUNIT_WARN("Vif Flush: Stall!");
 			//gifUnit.PrintInfo();
-			vif1Regs.stat.VGW = true;
+			vif1Regs.stat.VGW = true, g_forja_chain_vgw++; // 248 in the app: counted
 			vif1.vifstalled.enabled = VifStallEnable(vif1ch);
 			vif1.vifstalled.value = VIF_TIMING_BREAK;
 		}
@@ -259,7 +301,7 @@ vifOp(vifCode_FlushA)
 		if (gifBusy)
 		{
 			GUNIT_WARN("Vif FlushA: Stall!");
-			vif1Regs.stat.VGW = true;
+			vif1Regs.stat.VGW = true, g_forja_chain_vgw++; // 248 in the app: counted
 			vif1.vifstalled.enabled = VifStallEnable(vif1ch);
 			vif1.vifstalled.value = VIF_TIMING_BREAK;
 		}
@@ -335,6 +377,10 @@ static __fi void _vifCode_MPG(int idx, u32 addr, const u32* data, int size)
 
 	if (idx && THREAD_VU1)
 	{
+#if defined(PCSX2_PS4)
+		g_forja_vif1_mpg = true; // 257 in the app: the VIF1's MPG pieces (VU_Thread::WriteMicroMem)
+		struct MpgFlagOff { ~MpgFlagOff() { g_forja_vif1_mpg = false; } } mpg_flag_off;
+#endif
 		if ((addr + size * 4) > vuMemSize)
 		{
 			vu1Thread.WriteMicroMem(addr, (u8*)data, vuMemSize - addr);
@@ -475,7 +521,7 @@ vifOp(vifCode_MSCALF)
 		if ([[maybe_unused]] const u32 a = gifUnit.checkPaths(1, 1, 0))
 		{
 			GUNIT_WARN("Vif MSCALF: Stall! [%d,%d]", !!(a & 1), !!(a & 2));
-			vif1Regs.stat.VGW = true;
+			vif1Regs.stat.VGW = true, g_forja_chain_vgw++; // 248 in the app: counted
 			vifX.vifstalled.enabled = VifStallEnable(vifXch);
 			vifX.vifstalled.value = VIF_TIMING_BREAK;
 		}

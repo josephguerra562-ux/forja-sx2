@@ -85,6 +85,15 @@ namespace ForjaGameProfile
 		// ForjaSkipTecho). -1 (or 48) none. Off unless the profile says.
 		int skip_ceiling16 = -1;
 		Origin skip_ceiling16_origin = Origin::Global;
+		// 272 in the app: [Forja] SaltoBajaSolo, "Salto que baja solo" (ps4/vm/main.cpp, ForjaSkipInstantVsync): 1 on, 2 A/B through
+		// "Copia A/B" (B with it, each side with its own skip). 274: on from the factory (-1 = 1); 0 off; 3 A/B of its pace (B every
+		// 300 vsyncs, A every 600). 276: every 300 from the factory (B won the 274's A/B).
+		int skip_probe = -1;
+		Origin skip_probe_origin = Origin::Global;
+		// 277 in the app: [Forja] SaltoSinTirones, "Salto sin tirones" (ps4/vm/main.cpp, ForjaSkipInstantVsync): 1 a vsync in which the EE
+		// translated code or waited for the disc is out of the cycle skip's count. Off unless the profile says.
+		int skip_hitch_free = -1;
+		Origin skip_hitch_free_origin = Origin::Global;
 		// 154 in the app: [Forja] FlipEnHilo, "Flip en su propio hilo" (ps4/core/ForjaFlipThread.h): 1 the GPU-side flip from a thread
 		// of its own instead of the GS thread; 2 (155) that thread waits for the frame and flips from the CPU. Off unless the profile says.
 		int flip_thread = -1;
@@ -169,11 +178,73 @@ namespace ForjaGameProfile
 		// with their pointer and words left in registers. Off unless the profile says.
 		int vif_inner = -1;
 		Origin vif_inner_origin = Origin::Global;
+		// 239 in the app: [Forja] VifUnaPasada, "VIF1 de una pasada" (pcsx2/Vif1_Dma.cpp): a VIF1 step that joins the event scan with nothing
+		// else due goes on in place, and a DMA tag's two NOPs (TTE) are written directly. 1 only checks, 2 checks first and goes on after
+		// 65,536 clean checks of each. Off unless the profile says.
+		int vif_una_pasada = -1;
+		Origin vif_una_pasada_origin = Origin::Global;
+		// 241 in the app: [Forja] EESemaforos, "Semáforos sin el núcleo" (pcsx2/OrbisEESema.h): WaitSema/SignalSema calls whose outcome
+		// is plain (no thread waits or wakes) answered without the PS2 kernel, where it keeps each count learned from the first calls.
+		// 1 only checks, 2 checks first and answers after 65,536 clean checks of each; 3 (243 in the app) also the calls right after an
+		// interrupt, with a verdict of their own. Unset: 2, for every game (243 in the app).
+		int ee_semaforos = -1;
+		Origin ee_semaforos_origin = Origin::Global;
+		// 244 in the app: [Forja] EEHiloCache, "Hilo sin el núcleo" (pcsx2/OrbisEEHle.h): the PS5 port's GetThreadId cache, off in this
+		// port. 1 only checks, 2 checks first and answers after 65,536 the same as the kernel. Unset: 2, for every game (245 in the app).
+		int ee_hilo_cache = -1;
+		Origin ee_hilo_cache_origin = Origin::Global;
+		// 245 in the app: [Forja] IOPEnTandas, "IOP en tandas" (pcsx2/R3000A.cpp, ForjaIopMayWait): the IOP, awake, left behind while it owes
+		// fewer than this many EE cycles and nothing is due for it (246: up to 8192; its 384-cycle wait is not an event), and run all at
+		// once later. Off unless the profile says.
+		int iop_tandas = -1;
+		Origin iop_tandas_origin = Origin::Global;
+		// 248 in the app: [Forja] VU1AvisosTanda, "Avisos del VU1 en tandas" (pcsx2/MTGS.cpp, MTGS.h): the VU1 programs' GS packet notices
+		// held and sent together, up to this many (2-64). Off unless the profile says.
+		int vu1_avisos_tanda = -1;
+		Origin vu1_avisos_tanda_origin = Origin::Global;
+		// 249 in the app: [Forja] VifCadenaEnBruto, "Cadena en bruto" (pcsx2/MTVU.cpp, Vif1_Dma.cpp): 1 the VU thread walks every VIF1 chain
+		// itself from the game's RAM and checks it against what the EE sends (changes nothing); 2 (250 in the app, "Cadena copiada") the EE
+		// copies each chain at its start and the VU thread reads that copy (and the EE checks every tag it reads against the copied one).
+		// Off unless the profile says.
+		int vif_cadena = -1;
+		Origin vif_cadena_origin = Origin::Global;
+		// 264 in the app: [Forja] VifRecorridoRapido, "Recorrido rápido" (pcsx2/MTVU.cpp): the VU thread's walk of the chain takes the
+		// codes that come most in one loop with its place in registers (the 262's "Recorrido con anticipo" lost and is gone). 1 on, 2 A/B
+		// (each Performance window, B on first). Off unless the profile says; vm-vif-rapido-no turns it off.
+		// 290 in the app, "Recorrido en tandas": 3 on with the walk in batches (once it has what the VU thread asked for, it goes on through
+		// the piece), 4 the same with batches A/B through "Copia A/B" (B with them). vm-vif-tandas-no leaves the fast loop alone.
+		int vif_rapido = -1;
+		Origin vif_rapido_origin = Origin::Global;
+		// 215 in the app: [Forja] EERelojEnRegistro, "Reloj en registro" (pcsx2/x86/ix86-32/iR5900.cpp): 1 the EE's cycle counter in r11
+		// between linked blocks. Off unless the profile says; taken at the next recompiler reset.
+		int ee_cycle_reg = -1;
+		Origin ee_cycle_reg_origin = Origin::Global;
+		// 216 in the app: [Forja] EEBloquesLargos, "Bloques largos" (pcsx2/x86/ix86-32/iR5900.cpp): 1 an EE block goes on past a forward
+		// conditional branch and over a short "b", with the game's registers still in host registers. Off unless the profile says; taken
+		// at the next recompiler reset. 217: 2 up to 16 branches in 1024 bytes, the likely ones too.
+		int ee_trace = -1;
+		Origin ee_trace_origin = Origin::Global;
+		// 218 in the app: [Forja] VU1XgkickUnaPasada, "XGKICK en una pasada" (pcsx2/x86/microVU_Lower.inl, Gif_Unit.h): 1 each XGKICK's
+		// GIF tags walked once. 219: on unless the profile says 0 (main.cpp).
+		int vu1_xgkick_one = -1;
+		Origin vu1_xgkick_one_origin = Origin::Global;
+		// 235 in the app: [Forja] VU1AMano, "VU1 a mano" (pcsx2/ForjaVU1Mano.cpp): Shadow of the Colossus's VU1 program 0x05b0 written by
+		// hand. 1 compared with microVU (microVU's result kept), 2 used once 256 comparisons came out clean. Off unless the profile says.
+		int vu1_mano = -1;
+		Origin vu1_mano_origin = Origin::Global;
+		// 266 in the app: [Forja] VU1AManoRecorte, "Recorte a mano" (pcsx2/ForjaVU1Mano.cpp): with VU1AMano 2, the runs with a triangle for
+		// the clip routine done by hand too (none needing the real clipper). 1 on, 2 A/B through "Copia A/B". Off unless the profile says.
+		int vu1_mano_recorte = -1;
+		Origin vu1_mano_recorte_origin = Origin::Global;
 		Origin gs_ab_origin = Origin::Global;
 		// 173 in the app: [Forja] EEPlzcwRapido, "PLZCW rápido" (pcsx2/x86/iMMI.cpp): 1 the EE's PLZCW with LZCNT and no branches. Off unless
 		// the profile says.
 		int ee_lzcnt = -1;
 		Origin ee_lzcnt_origin = Origin::Global;
+		// 296 in the app: [Forja] IOPEscriturasEnLinea, "Escrituras del IOP en línea" (pcsx2/x86/iR3000Atables.cpp): 0 the call, 1 on,
+		// 2 A/B by windows; -1 not set: 0 (the 296's A/B tied in Bully's heavy area: B-A 0,00 FPS by pairs, 2026-12-15).
+		int iop_inline = -1;
+		Origin iop_inline_origin = Origin::Global;
 		// 174 in the app: "Animación a medias" ([Forja] AnimMediasDir, AnimMediasFuncion, AnimMediasVacia; decimal EE addresses; ps4/vm/
 		// main.cpp): at every vsync the word at AnimMediasDir (an entry of one of the game's function tables) goes between AnimMediasFuncion
 		// and AnimMediasVacia (an empty function of the game), so that function runs one vsync out of two. Off unless all three are set.
@@ -277,6 +348,19 @@ namespace ForjaGameProfile
 		// in sight and off until it is tried on the console.
 		int fg_margin = 0;
 		Origin fg_margin_origin = Origin::Global;
+		// 221 in the app: [Forja] FGSinCandado, "Cuadros generados sin candado" (GSDeviceVK.cpp): 1 frame generation flips from the
+		// flip thread (the 155's "Flip sin candado") instead of the GPU-side flip. Off unless the profile says.
+		int fg_free_flip = -1;
+		Origin fg_free_flip_origin = Origin::Global;
+		// 229 in the app: [Forja] FGPase, the generated frame's interpolation (GSDeviceVK.cpp; ps4/core/framegen/ForjaFrameGenV2.h):
+		// -1 not set ("Mezcla" since the 231), 1 the 136 pass, 2 "Generación v2", 3 "Mezcla". L3+R3 > Imagen > "Cuadros generados".
+		int fg_pass = -1;
+		Origin fg_pass_origin = Origin::Global;
+		// 222 in the app: [Forja] EESinPushPop, "Sin push/pop en el EE" (x86/ix86-32/recVTLB.cpp, from PS5SX2): 1 the EE's
+		// constant-address loads and stores go without the push/pop around their movabs. 223 in the app: on for every game unless
+		// the profile says 0.
+		int ee_no_pushpop = -1;
+		Origin ee_no_pushpop_origin = Origin::Global;
 	};
 
 	// Forja SX2 (compilation 44): the settings center's copy (/data/ForjaSX2/centro/perfiles, fetched from the project's GitHub by
@@ -408,6 +492,8 @@ namespace ForjaGameProfile
 		read_int("SaltarCuadrosOcultaPantalla", &v.gs_skip_hide_shown, &v.gs_skip_hide_shown_origin); // compilation 146
 		read_int("SaltoCuidaCuadros", &v.skip_keeps_frames, &v.skip_keeps_frames_origin); // 146 in the app
 		read_int("SaltoTecho", &v.skip_ceiling16, &v.skip_ceiling16_origin); // 154 in the app
+		read_int("SaltoBajaSolo", &v.skip_probe, &v.skip_probe_origin); // 272 in the app
+		read_int("SaltoSinTirones", &v.skip_hitch_free, &v.skip_hitch_free_origin); // 277 in the app
 		read_int("FlipEnHilo", &v.flip_thread, &v.flip_thread_origin); // 154 in the app
 		read_int("VU1RegistrosEntreBloques", &v.vu1_keep_regs, &v.vu1_keep_regs_origin); // 157 in the app
 		read_int("VU1TresOperandos", &v.vu1_three_op, &v.vu1_three_op_origin); // 158 in the app
@@ -429,7 +515,23 @@ namespace ForjaGameProfile
 		read_int("VifCortesJuntos", &v.vif_breaks, &v.vif_breaks_origin); // 208 in the app
 		read_int("SonidoEnTandas", &v.spu2_batch, &v.spu2_batch_origin); // 211 in the app
 		read_int("VifBucleRapido", &v.vif_inner, &v.vif_inner_origin); // 212 in the app
+		read_int("VifUnaPasada", &v.vif_una_pasada, &v.vif_una_pasada_origin); // 239 in the app
+		read_int("EESemaforos", &v.ee_semaforos, &v.ee_semaforos_origin); // 241 in the app
+		read_int("EEHiloCache", &v.ee_hilo_cache, &v.ee_hilo_cache_origin); // 244 in the app
+		read_int("IOPEnTandas", &v.iop_tandas, &v.iop_tandas_origin); // 245 in the app
+		read_int("VU1AvisosTanda", &v.vu1_avisos_tanda, &v.vu1_avisos_tanda_origin); // 248 in the app
+		read_int("VifCadenaEnBruto", &v.vif_cadena, &v.vif_cadena_origin); // 249 in the app
+		read_int("VifRecorridoRapido", &v.vif_rapido, &v.vif_rapido_origin); // 264 in the app
+		read_int("EERelojEnRegistro", &v.ee_cycle_reg, &v.ee_cycle_reg_origin); // 215 in the app
+		read_int("EEBloquesLargos", &v.ee_trace, &v.ee_trace_origin); // 216 in the app
+		read_int("VU1XgkickUnaPasada", &v.vu1_xgkick_one, &v.vu1_xgkick_one_origin); // 218 in the app
+		read_int("VU1AMano", &v.vu1_mano, &v.vu1_mano_origin); // 235 in the app
+		read_int("VU1AManoRecorte", &v.vu1_mano_recorte, &v.vu1_mano_recorte_origin); // 266 in the app
+		read_int("FGSinCandado", &v.fg_free_flip, &v.fg_free_flip_origin); // 221 in the app
+		read_int("FGPase", &v.fg_pass, &v.fg_pass_origin); // 229 in the app
+		read_int("EESinPushPop", &v.ee_no_pushpop, &v.ee_no_pushpop_origin); // 222 in the app
 		read_int("EEPlzcwRapido", &v.ee_lzcnt, &v.ee_lzcnt_origin); // 173 in the app
+		read_int("IOPEscriturasEnLinea", &v.iop_inline, &v.iop_inline_origin); // 296 in the app
 		read_int("AnimMediasDir", &v.anim_half_addr, &v.anim_half_origin); // 174 in the app
 		read_int("AnimMediasFuncion", &v.anim_half_fn, &v.anim_half_origin);
 		read_int("AnimMediasVacia", &v.anim_half_empty, &v.anim_half_origin);
@@ -520,6 +622,57 @@ namespace ForjaGameProfile
 			if (value != 0)
 				v.hidden_on += std::string(v.hidden_on.empty() ? "" : ",") + h.key; // compilation 140
 		}
+		// 294 in the app (Joseph, 2026-12-14: "Que quede de fábrica, para todos"): what won in Shadow of the Colossus and God of War II
+		// and then in Bully (288 -> 292 -> 293: 11,9 -> 13,9 -> 15,4 FPS, the same save), for every game whose profile says nothing.
+		// The game's own value (its factory profile or the player's) stays as it was, the lab's file wins over all, and "Modo seguro"
+		// (Parcial or Total) or the guardian's list leaves each as up to the 293 (-1: off; EESemaforos 2). Each keeps its file in
+		// /data/ForjaSX2/ that turns it off (main.cpp). informes/MEJORAS_POR_PERFIL_2026-12-14.md.
+		struct ForAll
+		{
+			const char* key;
+			int* value;
+			Origin* origin;
+			int on; // the value for every game
+		};
+		const ForAll for_all[] = {
+			{"EventosSinPrisa", &v.ev_calm, &v.ev_calm_origin, 1}, // 205
+			{"IOPEnTandas", &v.iop_tandas, &v.iop_tandas_origin, 4096}, // 245-248
+			{"SonidoEnTandas", &v.spu2_batch, &v.spu2_batch_origin, 4}, // 211; 294: every sample while an SPU2 IRQ is armed
+			{"VifMenosTurnos", &v.vif1_fuse, &v.vif1_fuse_origin, 1024}, // 151-153
+			{"VifCortesJuntos", &v.vif_breaks, &v.vif_breaks_origin, 1}, // 208
+			{"VifBucleRapido", &v.vif_inner, &v.vif_inner_origin, 1}, // 212
+			{"VU1AvisoPorPedazo", &v.mtvu_batch, &v.mtvu_batch_origin, 1}, // 194
+			{"VU1AvisosTanda", &v.vu1_avisos_tanda, &v.vu1_avisos_tanda_origin, 64}, // 248
+			{"EESemaforos", &v.ee_semaforos, &v.ee_semaforos_origin, 3}, // 243
+			{"SaltoSinTirones", &v.skip_hitch_free, &v.skip_hitch_free_origin, 1}, // 277
+			{"EERelojEnRegistro", &v.ee_cycle_reg, &v.ee_cycle_reg_origin, 1}, // 215
+			{"EEBloquesLargos", &v.ee_trace, &v.ee_trace_origin, 2}, // 216-217
+			{"EEPlzcwRapido", &v.ee_lzcnt, &v.ee_lzcnt_origin, 1}, // 173
+			{"VU1Ahorro", &v.vu1_ahorro, &v.vu1_ahorro_origin, 1}, // 152
+			{"VU1TresOperandos", &v.vu1_three_op, &v.vu1_three_op_origin, 1}, // 158
+			{"VU1MemoriaEnRegistro", &v.vu1_mem_reg, &v.vu1_mem_reg_origin, 1}, // 158
+			{"VU1BanderasJustas", &v.vu1_mac_just, &v.vu1_mac_just_origin, 1}, // 159
+			{"GSVerticesUnaVez", &v.gs_vt_once, &v.gs_vt_once_origin, 1}, // 171-173 (it checks itself first)
+		};
+		for (const ForAll& f : for_all)
+		{
+			int read = 0;
+			if (v.has_lab && lab.GetIntValue("Forja", f.key, &read))
+			{
+				*f.value = read;
+				*f.origin = Origin::Lab;
+				continue;
+			}
+			if (*f.origin != Origin::Global)
+				continue; // the game's own profile or the player's
+			if (v.safe_mode >= 1 || GuardListHas(v.guard_off, f.key))
+			{
+				*f.origin = Origin::Safe; // the value stays -1
+				continue;
+			}
+			*f.value = f.on;
+			v.hidden_on += std::string(v.hidden_on.empty() ? "" : ",") + f.key;
+		}
 		// Forja 1.06: [Forja] SaltarCuadrosConGuardian, a factory profile's frame skip for the versions with the guard (73 on),
 		// which wins over its SaltarCuadros (never over the player's). The versions before 1.06 fetch the factory profiles from
 		// main and read only SaltarCuadros: there it keeps what suits their skip without the guard (Dragon Ball: off).
@@ -573,6 +726,8 @@ namespace ForjaGameProfile
 		v.vif1_fuse = std::clamp(v.vif1_fuse, -1, 1024); // 151 in the app
 		v.vu1_dead_flags = std::clamp(v.vu1_dead_flags, -1, 3); // 153 in the app
 		v.skip_ceiling16 = std::clamp(v.skip_ceiling16, -1, 48); // 154 in the app
+		v.skip_probe = std::clamp(v.skip_probe, -1, 3); // 272-274 in the app
+		v.skip_hitch_free = std::clamp(v.skip_hitch_free, -1, 1); // 277 in the app
 		v.flip_thread = std::clamp(v.flip_thread, -1, 2); // 154-155 in the app
 		v.vu1_keep_regs = std::clamp(v.vu1_keep_regs, -1, 1); // 157 in the app
 		v.vu1_three_op = std::clamp(v.vu1_three_op, -1, 1); // 158 in the app
@@ -593,6 +748,21 @@ namespace ForjaGameProfile
 		v.vif_breaks = std::clamp(v.vif_breaks, -1, 1); // 208 in the app
 		v.spu2_batch = std::clamp(v.spu2_batch, -1, 8); // 211 in the app
 		v.vif_inner = std::clamp(v.vif_inner, -1, 1); // 212 in the app
+		v.vif_una_pasada = std::clamp(v.vif_una_pasada, -1, 2); // 239 in the app
+		v.ee_semaforos = std::clamp(v.ee_semaforos, -1, 3); // 241 in the app (243: up to 3)
+		v.ee_hilo_cache = std::clamp(v.ee_hilo_cache, -1, 2); // 244 in the app
+		v.iop_tandas = std::clamp(v.iop_tandas, -1, 8192); // 245 in the app (246: up to 8192)
+		v.vu1_avisos_tanda = std::clamp(v.vu1_avisos_tanda, -1, 64); // 248 in the app
+		v.vif_rapido = std::clamp(v.vif_rapido, -1, 4); // 264 in the app (290: 3 and 4, "Recorrido en tandas")
+		v.vif_cadena = std::clamp(v.vif_cadena, -1, 6); // 249 in the app (2: 250; 3: 254, "UNPACK desde la copia"; 4: 256, "Programas desde la copia"; 5: 257, "MPG desde la copia"; 6: 259, "DIRECT desde la copia")
+		v.ee_cycle_reg = std::clamp(v.ee_cycle_reg, -1, 1); // 215 in the app
+		v.ee_trace = std::clamp(v.ee_trace, -1, 2); // 216 in the app (2: the 217's mode)
+		v.vu1_xgkick_one = std::clamp(v.vu1_xgkick_one, -1, 1); // 218 in the app
+		v.vu1_mano = std::clamp(v.vu1_mano, -1, 2); // 235 in the app
+		v.vu1_mano_recorte = std::clamp(v.vu1_mano_recorte, -1, 2); // 266 in the app
+		v.fg_free_flip = std::clamp(v.fg_free_flip, -1, 1); // 221 in the app
+		v.fg_pass = v.fg_pass >= 1 && v.fg_pass <= 3 ? v.fg_pass : -1; // 229 in the app; 231: 3 "Mezcla"
+		v.ee_no_pushpop = std::clamp(v.ee_no_pushpop, -1, 1); // 222 in the app
 		v.ee_lzcnt = std::clamp(v.ee_lzcnt, -1, 1); // 173 in the app
 		v.vif_nocopy = std::clamp(v.vif_nocopy, -1, 1); // 175 in the app
 		if (v.crowd_every != 0 && v.crowd_every != 99) // compilation 137: 99 is "Al vuelo"

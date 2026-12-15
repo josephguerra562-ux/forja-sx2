@@ -2444,6 +2444,11 @@ void VMManager::ResetFrameLimiter()
 }
 
 unsigned long long g_orbis_ee_throttle_ticks; // eerec-281
+// 243 in the app: what the EE thread does inside the limiter, rdtsc ticks: [0] "Código listo" (blocks made ahead), [1] the spin up to
+// the vsync's end, [2] the sleep. The EE's CPU time (Performance: EE_ms) counts [0] and [1] as work, though they only fill time the
+// limiter would otherwise sleep: with the 241 the EE had time to spare and EE_ms hid most of its gain (16.21 ms against 15.03 of
+// work, "Cycle skip al vuelo"'s mean use). ps4/vm/HostVM.cpp's "EE without the limiter" line takes them off.
+unsigned long long g_forja_ee_limiter_ticks[3];
 extern bool ForjaCodeAheadTick(double budget_ms) __attribute__((weak)); // x86/ix86-32/iR5900.cpp (compilation 132)
 // Compilation 135: "Salto de ciclo: Al vuelo" (ps4/vm/main.cpp) gets, at every vsync, how long the EE worked since the last one (the time
 // from the end of the last Throttle to the start of this one: the limiter's sleep and "Código listo"'s work in it don't count) and the
@@ -2468,7 +2473,11 @@ void VMManager::Internal::Throttle()
 	// here, before the frame's time is read, so the limiter sees it as part of a long frame (133: and before the
 	// return below, so it does not depend on how the frames are timed).
 	if (ForjaCodeAheadTick)
+	{
+		const unsigned long long t0 = __builtin_ia32_rdtsc(); // 243 in the app
 		ForjaCodeAheadTick(0.0);
+		g_forja_ee_limiter_ticks[0] += __builtin_ia32_rdtsc() - t0;
+	}
 
 	if (s_target_speed == 0.0f || s_use_vsync_for_timing)
 		return;
@@ -2509,21 +2518,34 @@ void VMManager::Internal::Throttle()
 	// used in earlier sessions with all but the last 2 ms (x86/ix86-32/iR5900.cpp); what is left of the wait is counted again.
 	// (herramientas/simulaciones/simular_codigo_listo.py: in a race of Need for Speed Most Wanted the EE has 3.5-5 ms free a vsync,
 	// and a limit of 4 ms would have left most of them unused.)
-	if (msec > 2 && ForjaCodeAheadTick && ForjaCodeAheadTick(static_cast<double>(msec - 2)))
-		msec = static_cast<s32>(((static_cast<s64>(uExpectedEnd) - static_cast<s64>(GetCPUTicks())) * 1000) / static_cast<s64>(GetTickFrequency()));
+	if (msec > 2 && ForjaCodeAheadTick)
+	{
+		const unsigned long long t0 = __builtin_ia32_rdtsc(); // 243 in the app
+		const bool used = ForjaCodeAheadTick(static_cast<double>(msec - 2));
+		g_forja_ee_limiter_ticks[0] += __builtin_ia32_rdtsc() - t0;
+		if (used)
+			msec = static_cast<s32>(((static_cast<s64>(uExpectedEnd) - static_cast<s64>(GetCPUTicks())) * 1000) / static_cast<s64>(GetTickFrequency()));
+	}
 
 	// If any integer value of milliseconds exists, sleep it off.
 	// Prior comments suggested that 1-2 ms sleeps were inaccurate on some OSes;
 	// further testing suggests instead that this was utter bullshit.
 	if (msec > 1)
 	{
+		const unsigned long long t0 = __builtin_ia32_rdtsc(); // 243 in the app
 		Threading::Sleep(msec - 1);
+		g_forja_ee_limiter_ticks[2] += __builtin_ia32_rdtsc() - t0;
 	}
 
 	// Conversion to milliseconds loses some precision; after sleeping off whole milliseconds,
 	// spin the thread without sleeping until we finally reach our expected end time.
-	while (GetCPUTicks() < uExpectedEnd)
 	{
+		const unsigned long long t0 = __builtin_ia32_rdtsc(); // 243 in the app
+		while (GetCPUTicks() < uExpectedEnd)
+		{
+			__builtin_ia32_pause(); // 258 in the app: not one clock read after another
+		}
+		g_forja_ee_limiter_ticks[1] += __builtin_ia32_rdtsc() - t0;
 	}
 
 	// Finally, set our next frame start to when this one ends

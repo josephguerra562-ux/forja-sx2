@@ -361,11 +361,16 @@ void recMicroVU0::Step()
 {
 }
 
+// 236 in the app ("VU1 a mano", pcsx2/ForjaVU1Mano.cpp): bumped whenever VU1 microcode may have changed, so the hand-written
+// program compares the game's code again only then.
+std::atomic<u32> g_forja_vu1_micro_gen{0};
+
 void recMicroVU1::Reset()
 {
 	vu1Thread.WaitVU();
 	vu1Thread.Get_MTVUChanges();
 	mVUreset(microVU1, true);
+	g_forja_vu1_micro_gen.fetch_add(1, std::memory_order_relaxed);
 }
 
 void recMicroVU0::SetStartPC(u32 startPC)
@@ -423,6 +428,7 @@ void recMicroVU0::Clear(u32 addr, u32 size)
 void recMicroVU1::Clear(u32 addr, u32 size)
 {
 	mVUclear(microVU1, addr, size);
+	g_forja_vu1_micro_gen.fetch_add(1, std::memory_order_relaxed); // 236
 }
 
 void recMicroVU1::ResumeXGkick()
@@ -631,3 +637,17 @@ void OrbisVU1Dump()
 		fflush(stdout);
 	}).detach();
 }
+
+// 235 in the app, "VU1 a mano" (pcsx2/ForjaVU1Mano.cpp): what microVU's end of a run does that the hand-written program can't do
+// from outside (microVU_Branch.inl mVUendProgram at the E-bit: the pipeline state cleared for the next program's search, the E-bit
+// interrupt for the EE; the XGKICK's VI and the DIV's I/D flags it leaves behind), and the two it reads back to compare.
+void ForjaVU1ManoEnd(u32 kick_vi, u32 div_flag)
+{
+	microVU1.VIxgkick = kick_vi;
+	microVU1.divFlag = div_flag;
+	mVU1clearlpStateJIT();
+	if (THREAD_VU1)
+		mVUEBit();
+}
+u32 ForjaVU1ManoKickVI() { return microVU1.VIxgkick; }
+u32 ForjaVU1ManoDivFlag() { return microVU1.divFlag; }

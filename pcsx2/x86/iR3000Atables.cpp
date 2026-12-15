@@ -1189,11 +1189,58 @@ static void rpsxLW()
 	rpsxLoad(32, false);
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+extern u8 g_forja_iop_code_page[];
+extern int g_forja_iop_inline_mode;
+extern u8 g_forja_iop_inline_on;
+// 296 in the app, "Escrituras del IOP en línea" (the table: iR3000A.cpp). arg1 = the address, arg2 = the value, the caller-saved
+// registers already free (_psxFlushCall). RAM is what psxMemWLUT maps to iopMem->Main: (address & 0x1fffffff) below 8 MB (kuseg,
+// kseg0 and kseg1 mirrors), masked to the exposed RAM. iopMemWriteN stays for the rest: hardware, scratchpad, SIF, DEV9, the BIOS,
+// the unmapped (where it drops the write), cache isolated (Status bit 16, where it drops it too), a page with translated code (where
+// it clears it), and side A of the A/B. bytes: 1 (SB), 2 (SH) or 4 (SW).
+static void rpsxStoreInline(int bytes, void* slow)
+{
+	xTEST(ptr8[&g_forja_iop_inline_on], 1);
+	xForwardJZ32 side_a;
+	xTEST(arg1regd, 0x1f800000);
+	xForwardJNZ32 not_ram;
+	xTEST(ptr32[&psxRegs.CP0.n.Status], 0x10000);
+	xForwardJNZ32 isolated;
+	xMOV(eax, arg1regd);
+	xAND(eax, Ps2MemSize::ExposedIopRam - 1);
+	xSHR(eax, 12);
+	xCMP(ptr8[xComplexAddress(arg3reg, g_forja_iop_code_page, rax)], 0);
+	xForwardJNZ32 code;
+	xMOV(eax, arg1regd);
+	xAND(eax, Ps2MemSize::ExposedIopRam - 1);
+	if (bytes == 1)
+		xMOV(ptr8[xComplexAddress(arg3reg, iopMem->Main, rax)], xRegister8(arg2regd));
+	else if (bytes == 2)
+		xMOV(ptr16[xComplexAddress(arg3reg, iopMem->Main, rax)], xRegister16(arg2regd));
+	else
+		xMOV(ptr32[xComplexAddress(arg3reg, iopMem->Main, rax)], arg2regd);
+	xForwardJump32 done;
+	side_a.SetTarget();
+	not_ram.SetTarget();
+	isolated.SetTarget();
+	code.SetTarget();
+	xFastCall(slow);
+	done.SetTarget();
+}
+#endif
+
 static void rpsxSB()
 {
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
 	_psxFlushCall(FLUSH_FULLVTLB);
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_iop_inline_mode != 0) // 296 in the app
+	{
+		rpsxStoreInline(1, (void*)iopMemWrite8);
+		return;
+	}
+#endif
 	xFastCall((void*)iopMemWrite8);
 }
 
@@ -1202,6 +1249,13 @@ static void rpsxSH()
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
 	_psxFlushCall(FLUSH_FULLVTLB);
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_iop_inline_mode != 0) // 296 in the app
+	{
+		rpsxStoreInline(2, (void*)iopMemWrite16);
+		return;
+	}
+#endif
 	xFastCall((void*)iopMemWrite16);
 }
 
@@ -1218,6 +1272,13 @@ static void rpsxSW()
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
 	_psxFlushCall(FLUSH_FULLVTLB);
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_iop_inline_mode != 0) // 296 in the app
+	{
+		rpsxStoreInline(4, (void*)iopMemWrite32);
+		return;
+	}
+#endif
 	xFastCall((void*)iopMemWrite32);
 }
 

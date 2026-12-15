@@ -471,10 +471,15 @@ void GIFdma()
 	GifDMAInt(16);
 }
 
+#if defined(PCSX2_PS4)
+extern bool g_forja_chain_on; // pcsx2/Vif1_Dma.cpp (248 in the app)
+extern u64 g_forja_chain_p3[3];
+#endif
 void dmaGIF()
 {
 #if defined(PCSX2_PS4)
 	ForjaVifT::FullDrain(2); // 195 in the app: PATH3 after the VIF's packets
+	g_forja_chain_p3[g_forja_chain_on ? 0 : 1]++; // 248 in the app: started during a VIF1 chain, or outside one
 #endif
 	// DevCon.Warning("dmaGIFstart chcr = %lx, madr = %lx, qwc  = %lx\n tadr = %lx, asr0 = %lx, asr1 = %lx", gifch.chcr._u32, gifch.madr, gifch.qwc, gifch.tadr, gifch.asr0, gifch.asr1);
 

@@ -631,14 +631,17 @@ tr: Normal
 es: Plan B
 tr: Plan B
 
+es: Apoyo gráfico
+tr: Grafikhilfe
+
 es: Propio
 tr: Eigen
 
 es: Núcleos de la CPU:  < %s >
 tr: CPU-Kerne:  < %s >
 
-es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3). Para este juego  ·  ahora: %s
-tr: Verteilung von EE, VU1 und GS (Plan B: EE 1, VU1 2, GS 3). Für dieses Spiel  ·  jetzt: %s
+es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3; Apoyo gráfico: además el sonido con los ayudantes en el 4 y el apoyo del GS solo en el 5). Para este juego  ·  ahora: %s
+tr: Verteilung von EE, VU1 und GS (Plan B: EE 1, VU1 2, GS 3; Grafikhilfe: außerdem der Ton mit den Helfern auf 4 und die Hilfe des GS allein auf 5). Für dieses Spiel  ·  jetzt: %s
 
 es: Hasta 36 % (exp.)
 tr: Bis 36 % (exp.)
@@ -1161,6 +1164,27 @@ tr: Keine wiederholten Bilder:  < %s >
 
 es: Prueba: cuando el juego no hizo un cuadro nuevo, el emulador no vuelve a mostrar el mismo y el GS se ahorra ese trabajo. Sirve en los juegos lentos que frena el GS (Shadow of the Colossus). Si la imagen da saltos raros, ponlo en No. Se guarda para este juego
 tr: Test: Wenn das Spiel kein neues Bild gemacht hat, zeigt der Emulator dasselbe nicht noch einmal und der GS spart diese Arbeit. Hilft bei langsamen Spielen, die der GS bremst (Shadow of the Colossus). Wenn das Bild seltsam springt, auf Nein stellen. Für dieses Spiel gespeichert
+
+es: Cuadros generados:  < %s >
+tr: Erzeugte Bilder:  < %s >
+
+es: Nuevos
+tr: Neu
+
+es: Clásicos
+tr: Klassisch
+
+es: Clásicos: el archivo vm-fg-pase-viejo los pide para todos los juegos
+tr: Klassisch: die Datei vm-fg-pase-viejo verlangt sie für alle Spiele
+
+es: Cómo arma la generación de cuadros el cuadro del medio. Mezcla: mezcla los dos cuadros (sin pedazos rotos, con algo de imagen doble; casi no gasta). Nuevos y Clásicos: mueven cada parte de la imagen (más nítido, pero en lo rápido pueden romper al personaje). Cámbialo jugando para comparar. Se guarda para este juego
+tr: Wie die Bilderzeugung das Zwischenbild baut. Mischen: mischt die beiden Bilder (keine kaputten Stücke, etwas Doppelbild; kostet fast nichts). Neu und Klassisch: bewegen jeden Teil des Bildes (schärfer, aber bei schnellen Bewegungen kann die Figur zerbrechen). Beim Spielen umschalten zum Vergleichen. Für dieses Spiel gespeichert
+
+es: Gráficos ligeros:  < %s >
+tr: Leichte Grafik:  < %s >
+
+es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
+tr: Test: die Texturen ohne ihre Stufen für die Ferne (Mipmaps) und die Farbmischung auf Minimum, damit der GS weniger Arbeit hat. Fernes wirkt körniger und das Wasser kann die Farbe ändern. Für dieses Spiel gespeichert
 
 es: Código listo al arrancar:  < %s >
 tr: Code beim Start bereit:  < %s >

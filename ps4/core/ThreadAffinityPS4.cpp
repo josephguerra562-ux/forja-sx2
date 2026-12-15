@@ -235,6 +235,7 @@ namespace PS4ThreadAffinity
 		const int result = scePthreadSetaffinity(scePthreadSelf(), mask);
 		ProbeLog("PS4 thread affinity: helper %s mask=0x%llx sce_result=0x%x\n", role, mask, result);
 		std::fflush(stdout);
+		t_pinned_generation = s_plan_generation.load(std::memory_order_acquire); // 226 in the app: RepinHelperIfPlanChanged
 	}
 
 	void PinCurrentThreadToSoftwareDraw(int index)
@@ -283,6 +284,7 @@ namespace PS4ThreadAffinity
 		const int result = scePthreadSetaffinity(scePthreadSelf(), 1ULL << core);
 		ProbeLog("PS4 thread affinity: GS recorder core=%d sce_result=0x%x\n", core, result);
 		std::fflush(stdout);
+		t_pinned_generation = s_plan_generation.load(std::memory_order_acquire); // 224 in the app: RepinRecorderIfPlanChanged
 		return core;
 	}
 
@@ -346,5 +348,21 @@ namespace PS4ThreadAffinity
 	{
 		if (t_pinned_generation != s_plan_generation.load(std::memory_order_relaxed))
 			PinCurrentThread(role, core);
+	}
+
+	void RepinHelperIfPlanChanged(const char* role)
+	{
+		if (t_pinned_generation != s_plan_generation.load(std::memory_order_relaxed))
+			PinCurrentThreadToHelpers(role);
+	}
+
+	int RepinRecorderIfPlanChanged(int core)
+	{
+		if (t_pinned_generation == s_plan_generation.load(std::memory_order_relaxed))
+			return core;
+		const int now = PinCurrentThreadToRecorder();
+		if (now < 0)
+			t_pinned_generation = s_plan_generation.load(std::memory_order_acquire); // no plan: stay, and do not ask again
+		return now < 0 ? core : now;
 	}
 } // namespace PS4ThreadAffinity

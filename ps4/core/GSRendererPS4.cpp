@@ -27,6 +27,7 @@
 #include "fmt/format.h"
 #include "IconsFontAwesome.h"
 #include "ps4/core/ForjaSkipGuard.h"
+#include "ps4/core/ForjaFlipThread.h" // 223 in the app, "Generado de una vez"
 
 #include <algorithm>
 #include <array>
@@ -1398,13 +1399,29 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				}
 				s_orbis_fg_guard = 1;
 			}
-			for (u32 i = 0; i < generated_presents; i++)
+			// 223 in the app, "Generado de una vez": with the flip thread holding it (ForjaFlipThread::hold_mode), a generated frame
+			// that gets several refreshes is presented once, one submission of the GS instead of one per refresh.
+			if (generated_presents > 1 && ForjaFlipThread::hold_mode.load(std::memory_order_relaxed))
 			{
-				if (!BeginPresentFrame(false))
-					break;
-				OrbisVkFrameGenDraw();
-				EndPresentFrame();
-				g_forja_presents.fetch_add(1, std::memory_order_relaxed);
+				if (BeginPresentFrame(false))
+				{
+					OrbisVkFrameGenDraw();
+					ForjaFlipThread::next_hold.store(generated_presents, std::memory_order_relaxed);
+					EndPresentFrame();
+					ForjaFlipThread::next_hold.store(1, std::memory_order_relaxed);
+					g_forja_presents.fetch_add(generated_presents, std::memory_order_relaxed);
+				}
+			}
+			else
+			{
+				for (u32 i = 0; i < generated_presents; i++)
+				{
+					if (!BeginPresentFrame(false))
+						break;
+					OrbisVkFrameGenDraw();
+					EndPresentFrame();
+					g_forja_presents.fetch_add(1, std::memory_order_relaxed);
+				}
 			}
 		}
 #endif

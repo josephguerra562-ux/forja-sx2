@@ -652,31 +652,61 @@ int __real_clock_gettime(clockid_t id, struct timespec* ts);
 uint64_t sceKernelGetTscFrequency_ps4() __asm__("sceKernelGetTscFrequency");
 unsigned long long ps4_clock_reads;  // DolphinNoGUI monitor (approximate, unsynchronised)
 
+// Forja SX2 (258 in the app, "Reloj sin choques"): the 257's symbols had ps4_clock_reads, which every call wrote from every thread (the
+// EE's limiter spins on this clock, the GS, VU1 and audio threads read it too), in the same 64-byte line as the anchor and its guard,
+// which every call reads: each read from one core took the line away from the others. The anchor has a line of its own now, nobody
+// writes it once set, and the count is only kept with the marker vm-reloj-contador (ps4_clock_count_reads). ps4_monotonic_ns gives the
+// nanoseconds without going through seconds and nanoseconds (two 64-bit divisions), for GetCPUTicks and Common::Timer.
+struct alignas(64) Ps4ClockAnchor {
+    uint64_t tsc, ns, mult;  // mult: ns per tick as 32.32 fixed point
+    int state;               // 0 not set, 1 being set, 2 set, 3 not possible (the kernel's clock)
+    int count;               // vm-reloj-contador: count ps4_clock_reads as before
+};
+static Ps4ClockAnchor s_ps4_clock;
+
+static uint64_t ps4_kernel_monotonic_ns() {
+    struct timespec now;
+    if (__real_clock_gettime(CLOCK_MONOTONIC, &now) != 0)
+        return 0;
+    return static_cast<uint64_t>(now.tv_sec) * 1000000000ull + static_cast<uint64_t>(now.tv_nsec);
+}
+
+static bool ps4_clock_ready() {
+    int st = __atomic_load_n(&s_ps4_clock.state, __ATOMIC_ACQUIRE);
+    if (__builtin_expect(st == 2, 1))
+        return true;
+    if (st != 0 || !__atomic_compare_exchange_n(&s_ps4_clock.state, &st, 1, false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE))
+        return false;  // set meanwhile by another thread (the kernel's clock this once), or not possible
+    const uint64_t freq = static_cast<uint64_t>(sceKernelGetTscFrequency_ps4());
+    struct timespec now;
+    if (freq < 1000000 || __real_clock_gettime(CLOCK_MONOTONIC, &now) != 0) {
+        __atomic_store_n(&s_ps4_clock.state, 3, __ATOMIC_RELEASE);
+        return false;
+    }
+    s_ps4_clock.tsc = __builtin_ia32_rdtsc();
+    s_ps4_clock.ns = static_cast<uint64_t>(now.tv_sec) * 1000000000ull + static_cast<uint64_t>(now.tv_nsec);
+    s_ps4_clock.mult = (1000000000ull << 32) / freq;
+    __atomic_store_n(&s_ps4_clock.state, 2, __ATOMIC_RELEASE);
+    return true;
+}
+
+uint64_t ps4_monotonic_ns(void) {
+    if (!ps4_clock_ready())
+        return ps4_kernel_monotonic_ns();
+    if (__builtin_expect(s_ps4_clock.count != 0, 0))
+        ps4_clock_reads++;
+    const uint64_t ticks = __builtin_ia32_rdtsc() - s_ps4_clock.tsc;
+    return s_ps4_clock.ns + static_cast<uint64_t>((static_cast<unsigned __int128>(ticks) * s_ps4_clock.mult) >> 32);
+}
+
+void ps4_clock_count_reads(int on) {
+    s_ps4_clock.count = on ? 1 : 0;
+}
+
 int __wrap_clock_gettime(clockid_t id, struct timespec* ts) {
     if (id != CLOCK_MONOTONIC)
         return __real_clock_gettime(id, ts);
-    struct Anchor {
-        uint64_t tsc = 0, ns = 0, mult = 0;  // ns per tick as 32.32 fixed point
-        bool ok = false;
-    };
-    static const Anchor anchor = [] {
-        Anchor a;
-        const uint64_t freq = static_cast<uint64_t>(sceKernelGetTscFrequency_ps4());
-        struct timespec now;
-        if (freq < 1000000 || __real_clock_gettime(CLOCK_MONOTONIC, &now) != 0)
-            return a;
-        a.tsc = __builtin_ia32_rdtsc();
-        a.ns = static_cast<uint64_t>(now.tv_sec) * 1000000000ull + static_cast<uint64_t>(now.tv_nsec);
-        a.mult = (1000000000ull << 32) / freq;
-        a.ok = true;
-        return a;
-    }();
-    if (!anchor.ok)
-        return __real_clock_gettime(id, ts);
-    ps4_clock_reads++;
-    const uint64_t ticks = __builtin_ia32_rdtsc() - anchor.tsc;
-    const uint64_t ns =
-        anchor.ns + static_cast<uint64_t>((static_cast<unsigned __int128>(ticks) * anchor.mult) >> 32);
+    const uint64_t ns = ps4_monotonic_ns();
     ts->tv_sec = static_cast<time_t>(ns / 1000000000ull);
     ts->tv_nsec = static_cast<long>(ns % 1000000000ull);
     return 0;

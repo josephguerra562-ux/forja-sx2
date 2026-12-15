@@ -71,6 +71,11 @@ u8* recEndThunk();
 bool TrySwapDelaySlot(u32 rs, u32 rt, u32 rd, bool allow_loadstore);
 void SaveBranchState();
 void LoadBranchState();
+// 216 in the app, "Bloques largos" (iR5900.cpp): a conditional branch the block goes on past, and a short "b" it goes over.
+bool ForjaTraceKept(u32 bpc); // 217 in the app: BNEL lays out its sides the other way round when the block goes on past it
+void ForjaTraceSnapshot(u32 bpc);
+void ForjaTraceRestore(u32 bpc, bool xmm_too);
+bool ForjaTraceGoOn(u32 bpc, u32 dest);
 
 void recompileNextInstruction(bool delayslot, bool swapped_delay_slot);
 void SetBranchReg();

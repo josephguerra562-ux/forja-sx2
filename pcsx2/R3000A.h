@@ -190,6 +190,10 @@ extern bool g_forja_iop_sleep_poll;
 extern std::string ForjaIopCodeText(u32 pc);
 extern void ForjaForgetIopIdleLoops();
 extern bool ForjaIopMaySleep(s32 ee_behind);
+// 245 in the app, "IOP en tandas" (R3000A.cpp): left behind while it owes fewer than g_forja_iop_batch EE cycles (0 off).
+extern s32 g_forja_iop_batch;
+extern u64 g_forja_iop_batched, g_forja_iop_cap_moved; // 246: the times the "IOP wait 384" cap moved on
+extern bool ForjaIopMayWait(s32 ee_behind);
 #endif
 extern bool iopEventTestIsActive;
 

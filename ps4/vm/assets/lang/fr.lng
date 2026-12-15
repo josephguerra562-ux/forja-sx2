@@ -631,14 +631,17 @@ tr: Normal
 es: Plan B
 tr: Plan B
 
+es: Apoyo gráfico
+tr: Appui graphique
+
 es: Propio
 tr: Personnalisé
 
 es: Núcleos de la CPU:  < %s >
 tr: Cœurs du CPU :  < %s >
 
-es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3). Para este juego  ·  ahora: %s
-tr: Répartition de l'EE, du VU1 et du GS (Plan B : EE 1, VU1 2, GS 3). Pour ce jeu  ·  actuel : %s
+es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3; Apoyo gráfico: además el sonido con los ayudantes en el 4 y el apoyo del GS solo en el 5). Para este juego  ·  ahora: %s
+tr: Répartition de l'EE, du VU1 et du GS (Plan B : EE 1, VU1 2, GS 3 ; Appui graphique : en plus le son avec les auxiliaires sur le 4 et l'appui du GS seul sur le 5 ). Pour ce jeu  ·  actuel : %s
 
 es: Hasta 36 % (exp.)
 tr: Jusqu'à 36 % (exp.)
@@ -1161,6 +1164,27 @@ tr: Rafraîchissements sans répétition :  < %s >
 
 es: Prueba: cuando el juego no hizo un cuadro nuevo, el emulador no vuelve a mostrar el mismo y el GS se ahorra ese trabajo. Sirve en los juegos lentos que frena el GS (Shadow of the Colossus). Si la imagen da saltos raros, ponlo en No. Se guarda para este juego
 tr: Test : quand le jeu n'a pas fait de nouvelle image, l'émulateur ne réaffiche pas la même et le GS économise ce travail. Utile pour les jeux lents que le GS ralentit (Shadow of the Colossus). Si l'image saute bizarrement, mettez Non. Enregistré pour ce jeu
+
+es: Cuadros generados:  < %s >
+tr: Images générées :  < %s >
+
+es: Nuevos
+tr: Nouvelles
+
+es: Clásicos
+tr: Classiques
+
+es: Clásicos: el archivo vm-fg-pase-viejo los pide para todos los juegos
+tr: Classiques : le fichier vm-fg-pase-viejo les demande pour tous les jeux
+
+es: Cómo arma la generación de cuadros el cuadro del medio. Mezcla: mezcla los dos cuadros (sin pedazos rotos, con algo de imagen doble; casi no gasta). Nuevos y Clásicos: mueven cada parte de la imagen (más nítido, pero en lo rápido pueden romper al personaje). Cámbialo jugando para comparar. Se guarda para este juego
+tr: Comment la génération d'images construit l'image intermédiaire. Mélange : mélange les deux images (pas de morceaux cassés, un peu d'image double ; ne coûte presque rien). Nouvelles et Classiques : déplacent chaque partie de l'image (plus net, mais en mouvement rapide le personnage peut se casser). Changez-la en jouant pour comparer. Enregistré pour ce jeu
+
+es: Gráficos ligeros:  < %s >
+tr: Graphismes légers :  < %s >
+
+es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
+tr: Test : les textures sans leurs niveaux pour le lointain (mipmaps) et le mélange des couleurs minimal, pour que le GS ait moins de travail. Le lointain paraît plus granuleux et l'eau peut changer de couleur. Enregistré pour ce jeu
 
 es: Código listo al arrancar:  < %s >
 tr: Code prêt au démarrage :  < %s >

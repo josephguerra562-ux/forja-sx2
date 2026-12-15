@@ -6,7 +6,9 @@
 #include "pcsx2/OrbisEEHle.h"
 #include "common/Pcsx2Defs.h"
 
+#include <algorithm>
 #include <atomic>
+#include <cstdio>
 
 bool OrbisFlag(const char*)
 {
@@ -53,6 +55,50 @@ namespace OrbisEEDiag
 OrbisTidCache g_orbis_tid{};
 u64 g_orbis_hle_flushes = 0;
 u64 g_orbis_tid_hits = 0;
+u64 g_forja_tid_kernel = 0; // 243 in the app: GetThreadId calls the cache could not answer (to the kernel)
+
+// 244 in the app, "Hilo sin el núcleo" (pcsx2/OrbisEEHle.h): a GetThreadId call the cache could have answered, back from the kernel on
+// the same thread. Counts it, notes the kernel's cycles and v1, turns the cache off at the first difference and on (mode 2) after
+// 65,536 the same. EE thread.
+std::atomic<int> g_forja_tid_mode{0};
+u64 g_forja_tid_kcycles_sum = 0, g_forja_tid_kcycles_n = 0;
+void ForjaTidChecked(u64 id)
+{
+	OrbisTidCache& t = g_orbis_tid;
+	g_orbis_tid_checks++;
+	if (id != t.expected)
+	{
+		g_orbis_tid_mismatches++;
+		if (!t.off && g_forja_tid_mode.load(std::memory_order_relaxed) != 0)
+		{
+			t.off = true;
+			g_orbis_hle_tid.store(0, std::memory_order_relaxed);
+			std::printf("[hilo] GetThreadId: the kernel gave %llx, the cache had %llx: the cache is off for the session\n",
+				static_cast<unsigned long long>(id), static_cast<unsigned long long>(t.expected));
+		}
+		return;
+	}
+	g_forja_tid_kcycles_sum += static_cast<u32>(cpuRegs.cycle - t.pend_cycle);
+	g_forja_tid_kcycles_n++;
+	const u64 v1 = cpuRegs.GPR.n.v1.UD[0];
+	if (!t.v1_seen)
+	{
+		t.v1_seen = true;
+		t.v1_val = v1;
+	}
+	else if (v1 != t.v1_val)
+		t.v1_same = false;
+	if (!t.off && g_orbis_hle_tid.load(std::memory_order_relaxed) == 0 && g_forja_tid_mode.load(std::memory_order_relaxed) == 2 &&
+		g_orbis_tid_checks >= 65536 && g_orbis_tid_mismatches == 0)
+	{
+		t.add_cycles = static_cast<u32>(std::min<u64>(g_forja_tid_kcycles_sum / std::max<u64>(g_forja_tid_kcycles_n, 1), 20000));
+		g_orbis_hle_tid.store(1, std::memory_order_relaxed);
+		std::printf("[hilo] GetThreadId: %llu checks the same as the kernel, the cache answers now (adds %u cycles, the kernel's average; "
+					"v1 %s %llx)\n",
+			static_cast<unsigned long long>(g_orbis_tid_checks), t.add_cycles, t.v1_same ? "always" : "varies, last",
+			static_cast<unsigned long long>(t.v1_val));
+	}
+}
 u64 g_orbis_tid_checks = 0;
 u64 g_orbis_tid_mismatches = 0;
 u64 g_orbis_eret_skips = 0;

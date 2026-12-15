@@ -43,7 +43,7 @@ namespace ForjaSession
 	// The scene of a window from the movie flag, the PS2's vsyncs and frames a second, and the GS's draws a second. In the five
 	// games of 2026-10-23 the menus drew 1-71 things a frame, the games 150 (Guitar Hero's songs) to 2,200, and the odd window
 	// between them 82-93.
-	int ClassifyScene(bool movie, double ps2_hz, double fps, double draws_per_s);
+	int ClassifyScene(bool movie, double ps2_hz, double fps, double draws_per_s, double vu1_usage);
 
 	// GS thread, every 5 s (HostVM.cpp): one window of the game.
 	struct Window

@@ -108,6 +108,13 @@ public:
 	void FlushKick();
 	bool BeginKickBatch();
 	void EndKickBatch(bool was_deferring);
+	// 240 in the app: EndKickBatch(BeginKickBatch()) with nothing kicked in between (Vif1_Dma.cpp's two-NOP DMA tags): only its flush,
+	// when the transfer wasn't already inside a batch.
+	inline void FlushKickIfNotDeferring()
+	{
+		if (!m_defer_kicks && m_kick_pending)
+			KickStart();
+	}
 
 	// PS5 port (vk-285-90): a data packet (unpack, memory or register write) only marks a kick pending; the
 	// next program's ExecuteVU kicks for it, as does every wait on the VU thread (WaitVU, WaitOnSize) and on
@@ -154,6 +161,17 @@ public:
 	void WriteCol(vifStruct& _vif);
 
 	void WriteRow(vifStruct& _vif);
+
+	// 249 in the app, "Cadena en bruto" (check; MTVU.cpp): a VIF1 chain's start (20 words) or end (16 words).
+	void ForjaCadenaWrite(bool end, const u32* words);
+
+#if defined(PCSX2_PS4)
+	// 255 in the app, "Marcas juntas" (MTVU.cpp): the UNPACK markers the EE counted, written now.
+	void ForjaUpkFlush();
+	// 259 in the app, "DIRECT desde la copia" (MTVU.cpp): a chain's DIRECT's marker; 0 sent whole, 1 from the copy. data: the DIRECT's data
+	// (261, "Avisos a tiempo": the EE reads its GIF tags' headers and A+D registers).
+	int ForjaDirect(bool hl, u32 words, u32 avail, const u8* data);
+#endif
 
 private:
 	void ExecuteRingBuffer();

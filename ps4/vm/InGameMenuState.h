@@ -26,6 +26,9 @@ namespace PS4GameMenu
 		ROW_TEXTURE_FILTER, // compilation 104
 		// Compilation 61 (Joseph, 2026-10-20: "esa no le pongas como no tocar, déjale donde estaba antes"): back from No tocar.
 		ROW_FRAME_GEN,
+		// 229 in the app: "Cuadros generados" ([Forja] FGPase): Nuevos ("Generación v2", ps4/core/framegen/ForjaFrameGenV2.h) or Clásicos
+		// (the 136 pass), changed during the game so the two can be compared in the same place.
+		ROW_FG_PASS,
 		ROW_OVERLAY,
 		// Rendimiento
 		ROW_EE_RATE,
@@ -107,6 +110,9 @@ namespace PS4GameMenu
 		ROW_FRAME_PUSH,
 		// Compilation 136: "Cuadros generados con margen" ([Forja] FGConMargen), in sight and off until it is tried on the console.
 		ROW_FG_MARGIN,
+		// 224 in the app: "Gráficos ligeros" (main.cpp: [EmuCore/GS] hw_mipmap off and accurate_blending_unit Minimum for this game),
+		// in sight: an experiment that changes the picture.
+		ROW_LIGHT_GFX,
 		// Reportes (compilation 86, Joseph, 2026-10-24: "entre no tocar y sistema ... para que diga reportes"; until 85 in Sistema)
 		ROW_REPORT, // compilation 77: "Reportar este juego" (main.cpp, SendReport; ForjaReport.cpp)
 		// Compilation 80: what went wrong, for the report: the picture, the sound and the controls are what no meter sees.
@@ -176,7 +182,7 @@ namespace PS4GameMenu
 		// Forja SX2: the game's profile. video: 0 off, 1 100 %, 2 75 %, 3 60 %, 4 50 %, 5 36 %, 6 auto (EE rate during movies).
 		unsigned video = 4;
 		unsigned frame_gen = 0; // 0 no, 1 yes, 2 fluid (compilation 40)
-		// cores: 0 global (nucleos.txt), 1 normal, 2 plan B, 3 another plan written by hand.
+		// cores: 0 global (nucleos.txt), 1 normal, 2 plan B, 3 Apoyo gráfico (224), 4 another plan written by hand (234: no GS aparte).
 		unsigned cores = 0;
 		// Where each one comes from: 0 global, 1 factory profile, 2 the player's profile (ForjaGameProfile::Origin).
 		unsigned video_origin = 0;
@@ -210,12 +216,17 @@ namespace PS4GameMenu
 		STATE_LOAD_DAMAGED, // compilation 61: it loaded, broke the game, and Forja went back to the moment before
 	};
 
+	// 227 in the app: the selected row takes bits 0-6 (ROW_COUNT under 127), and bit 7 is the cores plan's third bit: with two bits the
+	// 226's "GS aparte" (4) and "Propio" (5) were shown as "Apoyo gráfico" (3).
+	static_assert(ROW_COUNT < 127, "the selected row needs bits 0-6 only");
+
 	constexpr std::uint64_t PackInGameMenuState(InGameMenuState value)
 	{
 		if (!value.visible)
 			return 0;
 		const unsigned limit = std::clamp(value.max_upscale, 1u, 4u);
 		return static_cast<std::uint64_t>((std::min(value.selected, ROW_COUNT - 1u) + 1u) |
+				((std::min(value.cores, 7u) >> 2) << 7) | // 227: the cores plan's third bit
 				(std::clamp(value.upscale, 1u, limit) << 8) |
 				(limit << 12) |
 				(std::min(value.aspect, 4u) << 16) | // three bits (0-4): bit 19 is the skip mode's third (compilation 88)
@@ -227,7 +238,7 @@ namespace PS4GameMenu
 				(value.frame_gen >= 2 ? (1u << 21) : 0u) | // compilation 40: fluid; bits 21-23 are free since 36
 				((std::min(value.gs_skip, 5u) & 3u) << 22) | // compilation 47; 82: 3; 88: 4 ("2 de 3"), its third bit at 19; 90: 5
 				(std::min(value.frame_gen_origin, 2u) << 30)) |
-			(static_cast<std::uint64_t>(std::min(value.cores, 3u)) << 32) |
+			(static_cast<std::uint64_t>(std::min(value.cores, 7u) & 3u) << 32) |
 			(static_cast<std::uint64_t>(std::min(value.cores_origin, 2u)) << 34) |
 			(value.has_factory ? (std::uint64_t{1} << 36) : 0u) |
 			(value.has_player ? (std::uint64_t{1} << 37) : 0u) |
@@ -249,7 +260,7 @@ namespace PS4GameMenu
 		// These fields occupy FOUR bits, not eight. Reading 0xff here mixed the
 		// resolution with its limit (1 became 65), and aspect with overlay (0 became 16).
 		const unsigned low = static_cast<unsigned>(value);
-		const unsigned selection = low & 0xffu;
+		const unsigned selection = low & 0x7fu; // 227: bit 7 is the cores plan's
 		const unsigned limit = std::clamp((low >> 12) & 0x0fu, 1u, 4u);
 		InGameMenuState state;
 		state.visible = selection != 0;
@@ -263,7 +274,7 @@ namespace PS4GameMenu
 		state.video_origin = std::min((low >> 27) & 0x03u, 2u);
 		state.frame_gen = (low & (1u << 29)) == 0 ? 0u : (low & (1u << 21)) != 0 ? 2u : 1u;
 		state.frame_gen_origin = std::min((low >> 30) & 0x03u, 2u);
-		state.cores = static_cast<unsigned>((value >> 32) & 0x03u);
+		state.cores = static_cast<unsigned>((value >> 32) & 0x03u) | (((low >> 7) & 0x01u) << 2); // 227: three bits
 		state.cores_origin = std::min(static_cast<unsigned>((value >> 34) & 0x03u), 2u);
 		state.has_factory = (value & (std::uint64_t{1} << 36)) != 0;
 		state.has_player = (value & (std::uint64_t{1} << 37)) != 0;

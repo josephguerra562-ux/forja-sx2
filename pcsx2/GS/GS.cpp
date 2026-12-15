@@ -486,24 +486,28 @@ void GSgifTransfer(const u8* mem, u32 size)
 {
 	PS4_WORKER_SCOPE(GSTransfer);
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Transfer); // compilation 110
+	ForjaGsTime::NoteGif(3, static_cast<uint64_t>(size) * 16); // "GS en la gráfica" meter (ForjaGsTime.h)
 	g_gs_renderer->Transfer<3>(mem, size);
 }
 
 void GSgifTransfer1(u8* mem, u32 addr)
 {
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Transfer);
+	ForjaGsTime::NoteGif(0, 0x4000 - addr);
 	g_gs_renderer->Transfer<0>(const_cast<u8*>(mem) + addr, (0x4000 - addr) / 16);
 }
 
 void GSgifTransfer2(u8* mem, u32 size)
 {
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Transfer);
+	ForjaGsTime::NoteGif(1, static_cast<uint64_t>(size) * 16);
 	g_gs_renderer->Transfer<1>(const_cast<u8*>(mem), size);
 }
 
 void GSgifTransfer3(u8* mem, u32 size)
 {
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Transfer);
+	ForjaGsTime::NoteGif(2, static_cast<uint64_t>(size) * 16);
 	g_gs_renderer->Transfer<2>(const_cast<u8*>(mem), size);
 }
 

@@ -29,6 +29,22 @@ namespace PS4Telemetry
 	void Stage(const char* stage);
 	void GameSelect(const char* filename, const char* platform);
 
+	// 233 in the app: Forja's build number, sent in each hello with the last game chosen, so a PC server opened after the app
+	// still knows them (the queue's first lines, the BUILD one among them, are lost while nobody listens). Call before Start().
+	void SetBuild(int build);
+
+	// 233 in the app: Forja SX2 en vivo (herramientas/en_vivo on the PC). One short line a second with the means of that second,
+	// sent only while connected (nothing is queued while the PC's server is closed). NaN or infinite values go as null.
+	struct LiveSample
+	{
+		double seconds = 0, ps2_hz = 0, speed_pct = 0, game_fps = 0, frame_ms = 0, frame_max_ms = 0;
+		double ee_pct = 0, ee_ms = 0, vu1_pct = 0, vu1_ms = 0, gs_pct = 0, gs_ms = 0, gpu_pct = 0, gpu_ms = 0;
+		double images_per_s = 0, flip_ms = 0; // the flips (images on the screen, generated frames too) and ms inside each
+		int generating = 0;                   // frame generation generating now (g_orbis_fg_engaged)
+		const char* limit = "";               // ForjaSession::LimitName of this second
+	};
+	void Live(const LiveSample& sample);
+
 	// Returns true if currently connected to PC server.
 	bool IsConnected();
 

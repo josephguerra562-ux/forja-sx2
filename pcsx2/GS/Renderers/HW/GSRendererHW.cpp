@@ -3367,6 +3367,7 @@ void GSRendererHW::Draw()
 		ForjaGsNote(*forja_gs_timer.group, m_context->TEX0, m_context->ALPHA, PRIM->TME, forja_desc);
 	PS4_GS_SCOPE(HWDraw);
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Draw);
+	ForjaGsTime::NoteDraw(static_cast<unsigned>(m_vt.m_primclass), m_vertex->tail, m_index->tail); // "GS en la grafica" meter
 	OrbisHwDrawTimer orbis_hwdraw_timer;
 	g_orbis_ctx = m_context; g_orbis_tme = PRIM->TME; g_orbis_prim = (unsigned)m_vt.m_primclass; g_orbis_verts = (unsigned)m_index->tail;
 	// Orbis: bring-up draw counter + target info.
@@ -3701,6 +3702,7 @@ ORBIS_M2(0);
 	m_r = m_r.blend8(m_r + GSVector4i::cxpr(0, 0, 1, 1), (m_r.xyxy() == m_r.zwzw()));
 	m_r_no_scissor = m_r;
 	m_r = m_r.rintersect(context->scissor.in);
+	ForjaGsTime::NoteArea(m_r.width(), m_r.height(), PRIM->TME); // the meter: the pixels this draw can touch (its box, scissored)
 
 	// Draw is too small, just skip it.
 	if (m_r.rempty())
@@ -4189,6 +4191,7 @@ ORBIS_M2(0);
 			{ ORBIS_SEC_BEGIN(); src = tex_psm.depth ? g_texture_cache->LookupDepthSource(true, TEX0, m_cached_ctx.TEXA, MIP_CLAMP, tmm.coverage, possible_shuffle, m_vt.IsLinear(), m_cached_ctx.FRAME, req_color, req_alpha)
 			                    : g_texture_cache->LookupSource(true, TEX0, m_cached_ctx.TEXA, MIP_CLAMP, tmm.coverage, (GSConfig.HWMipmap || GSConfig.TriFilter == TriFiltering::Forced) ? &hash_lod_range : nullptr,
 			                         possible_shuffle, m_vt.IsLinear(), m_cached_ctx.FRAME, req_color, req_alpha); ORBIS_SEC_END(0); }
+			ForjaGsTime::NoteSource(src && (src->m_target || src->m_from_target)); // the meter: a texture that is a render target
 
 			if (!src) [[unlikely]]
 			{
@@ -11017,6 +11020,7 @@ bool GSRendererHW::TryGSMemClear(bool no_rt, bool preserve_rt, bool invalidate_r
 
 void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, u32 vert_color)
 {
+	ForjaGsTime::AmountScope forja_clear(ForjaGsTime::ClearMem, ForjaGsTime::st.clear, static_cast<uint64_t>(std::max(r.width(), 0)) * std::max(r.height(), 0)); // the meter
 	GL_INS("HW: ClearGSLocalMemory(): %08X %d,%d => %d,%d @ BP %x BW %u %s", vert_color, r.x, r.y, r.z, r.w, off.bp(),
 		off.bw(), GSUtil::GetPSMName(off.psm()));
 

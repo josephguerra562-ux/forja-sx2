@@ -24,6 +24,7 @@
 #include "OrbisEEProf.h" // compilation 110: g_orbis_ee_waiting
 #include "ForjaGsPhase.h"
 #include "ps4/core/ForjaFlipThread.h" // 154 in the app
+#include "ps4/core/TelemetryPS4.h" // 233 in the app: the one-second line for the PC's live dashboard
 extern std::atomic<u64> g_forja_disc_reads, g_forja_disc_read_ns, g_forja_disc_read_max_ns; // pcsx2/CDVD/ThreadedFileReader.cpp (156)
 extern std::atomic<int> g_forja_disc_usb;
 #include <unistd.h>
@@ -31,6 +32,8 @@ extern std::atomic<int> g_forja_disc_usb;
 extern double GetVerticalFrequency(); // pcsx2/GS.h (Counters.cpp): the PS2's refresh at the game's own rate (compilation 77)
 #include <mutex>
 #include <cstring>
+#include <cstdio>
+#include <ctime> // the GS dump's name
 #include <deque>
 #include <future>
 #include <pthread.h>
@@ -38,6 +41,8 @@ extern double GetVerticalFrequency(); // pcsx2/GS.h (Counters.cpp): the PS2's re
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <cmath>  // 233 in the app
+#include <limits> // 233 in the app
 
 // (AI-assisted) CPU work is queued to the thread that owns VMManager and its memory.
 static pthread_t s_cpu_thread;
@@ -196,6 +201,12 @@ extern std::atomic<int> g_forja_pads;
 // refreshes already queued (vsyncq), its ring full (stall), a wait for it to empty (waitgs); and the GS thread's own wait for
 // work. Only the EE thread writes the first three and only the GS thread the last: a meter's reads, no lock.
 extern unsigned long long g_orbis_ee_vsyncq_ticks, g_orbis_ee_stall_ticks, g_orbis_ee_waitgs_ticks, g_orbis_gs_idle_ticks;
+extern unsigned long long g_forja_ee_limiter_ticks[3]; // pcsx2/VMManager.cpp (243 in the app)
+extern std::atomic<int> g_forja_copia_ab; // pcsx2/MTVU.cpp (258 in the app, "Copia A/B")
+extern int g_forja_iop_inline_mode; // pcsx2/x86/iR3000A.cpp (296 in the app, "Escrituras del IOP en línea")
+extern u8 g_forja_iop_inline_on;
+extern u64 g_forja_vif_inner_codes; // pcsx2/Vif_Transfer.cpp (212 in the app)
+extern void OrbisEEStats(u64 out[8]); // pcsx2/MTVU.cpp ([2]: the VU1's programs, Gif_Unit's fast way)
 extern unsigned long long g_forja_gif_wait_ticks[3];
 // Compilation 85: the GameDB's software draws (GSRendererHW.cpp), the GS thread's waits for their workers and each worker's
 // drawing (pcsx2/GS/Renderers/SW/GSRasterizer.cpp, the PS5 port's counters), for the "Software draws" line.
@@ -411,6 +422,266 @@ void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>&)
 	// No persistent settings storage on PS4; use defaults.
 }
 
+// 233 in the app: Forja SX2 en vivo (herramientas/en_vivo on the PC). PerformanceMetrics recomputes its values every ~0.5 s and the
+// "Performance:" line copies only the last half second every 5 s; this adds up every half second, weighted by its length, and
+// once a second sends their means, the flips (images on the screen, generated frames too) and whether frames are being generated
+// as one short telemetry line. Only while the telemetry is connected to the PC: without /data/ForjaSX2/telemetry.conf (the
+// players) or with the PC's server closed, nothing is added up nor sent.
+static void ForjaTelemetryLive(Common::Timer::Value now, Common::Timer::Value first_update)
+{
+	enum { kHz, kSpeed, kFps, kFrameMs, kEe, kEeMs, kVu1, kVu1Ms, kGs, kGsMs, kGpu, kGpuMs, kCount };
+	static Common::Timer::Value start = 0, previous = 0;
+	static double sum[kCount] = {}, weight[kCount] = {};
+	static double frame_max = 0.0;
+	static std::uint64_t flips_at_start = 0, ns_at_start = 0;
+	if (!PS4Telemetry::IsConnected())
+	{
+		start = 0;
+		return;
+	}
+	if (start == 0)
+	{
+		start = previous = now;
+		std::fill(std::begin(sum), std::end(sum), 0.0);
+		std::fill(std::begin(weight), std::end(weight), 0.0);
+		frame_max = 0.0;
+		flips_at_start = ForjaFlipThread::flips.load(std::memory_order_relaxed);
+		ns_at_start = ForjaFlipThread::ns.load(std::memory_order_relaxed);
+		return;
+	}
+	const double dt = Common::Timer::ConvertValueToSeconds(now - previous);
+	previous = now;
+	const double values[kCount] = {PerformanceMetrics::GetFPS(), PerformanceMetrics::GetSpeed(), PerformanceMetrics::GetInternalFPS(),
+		PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetCPUThreadAverageTime(),
+		PerformanceMetrics::GetVUThreadUsage(), PerformanceMetrics::GetVUThreadAverageTime(), PerformanceMetrics::GetGSThreadUsage(),
+		PerformanceMetrics::GetGSThreadAverageTime(), PerformanceMetrics::GetGPUUsage(), PerformanceMetrics::GetGPUAverageTime()};
+	for (int i = 0; i < kCount; i++)
+	{
+		if (std::isfinite(values[i]) && dt > 0.0)
+		{
+			sum[i] += values[i] * dt;
+			weight[i] += dt;
+		}
+	}
+	const double frame_max_now = PerformanceMetrics::GetMaximumFrameTime();
+	if (std::isfinite(frame_max_now))
+		frame_max = std::max(frame_max, frame_max_now);
+	const double secs = Common::Timer::ConvertValueToSeconds(now - start);
+	if (secs < 0.95)
+		return;
+	const auto mean = [&](int i) { return weight[i] > 0.0 ? sum[i] / weight[i] : std::numeric_limits<double>::quiet_NaN(); };
+	const std::uint64_t flips = ForjaFlipThread::flips.load(std::memory_order_relaxed);
+	const std::uint64_t flip_ns = ForjaFlipThread::ns.load(std::memory_order_relaxed);
+	const std::uint64_t d_flips = flips - flips_at_start;
+	PS4Telemetry::LiveSample sample;
+	sample.seconds = Common::Timer::ConvertValueToSeconds(now - first_update);
+	sample.ps2_hz = mean(kHz);
+	sample.speed_pct = mean(kSpeed);
+	sample.game_fps = mean(kFps);
+	sample.frame_ms = mean(kFrameMs);
+	sample.frame_max_ms = frame_max;
+	sample.ee_pct = mean(kEe);
+	sample.ee_ms = mean(kEeMs);
+	sample.vu1_pct = mean(kVu1);
+	sample.vu1_ms = mean(kVu1Ms);
+	sample.gs_pct = mean(kGs);
+	sample.gs_ms = mean(kGsMs);
+	sample.gpu_pct = mean(kGpu);
+	sample.gpu_ms = mean(kGpuMs);
+	sample.images_per_s = static_cast<double>(d_flips) / secs;
+	sample.flip_ms = d_flips ? static_cast<double>(flip_ns - ns_at_start) / static_cast<double>(d_flips) / 1e6 : 0.0;
+	sample.generating = g_orbis_fg_wanted && g_orbis_fg_engaged ? 1 : 0;
+	sample.limit = ForjaSession::LimitName(ForjaSession::ClassifyLimit(sample.speed_pct, sample.ee_pct, sample.vu1_pct, sample.gs_pct,
+		sample.gpu_pct));
+	PS4Telemetry::Live(sample);
+	start = now;
+	std::fill(std::begin(sum), std::end(sum), 0.0);
+	std::fill(std::begin(weight), std::end(weight), 0.0);
+	frame_max = 0.0;
+	flips_at_start = flips;
+	ns_at_start = flip_ns;
+}
+
+// "GS en la gráfica": a GS dump of the frames being played (ps4/vm/CaptureVM.cpp writes it uncompressed), for the PC's bench. The marker
+// /data/ForjaSX2/vm-gs-volcado (looked at every 5 s, here on the GS thread) queues one when it appears: as many PS2 refreshes as the number
+// written inside it (2-600; empty: 30, ~10 of Shadow's frames at 20 FPS), into /data/ForjaSX2/logs/gs-volcado-<serial>-<time>.gs plus a
+// .png of the picture. Another one only after the marker is taken away and put back. Writing it slows the game while it lasts (~1 s).
+static void ForjaGsDumpMarker()
+{
+	static bool s_done = false;
+	FILE* marker = std::fopen("/data/ForjaSX2/vm-gs-volcado", "r");
+	if (!marker)
+	{
+		s_done = false;
+		return;
+	}
+	int refreshes = 0;
+	if (std::fscanf(marker, "%d", &refreshes) != 1)
+		refreshes = 30;
+	std::fclose(marker);
+	if (s_done)
+		return;
+	s_done = true;
+	refreshes = std::clamp(refreshes, 2, 600);
+	char path[256];
+	std::snprintf(path, sizeof(path), "/data/ForjaSX2/logs/gs-volcado-%s-%lld.png", VMManager::GetDiscSerial().c_str(),
+		static_cast<long long>(time(nullptr)));
+	GSQueueSnapshot(path, static_cast<u32>(refreshes));
+	ProbeLog("GS dump (vm-gs-volcado): %d refreshes queued into %.*s.gs\n", refreshes, static_cast<int>(std::strlen(path)) - 4, path);
+}
+
+// "GS en la gráfica" meter (pcsx2/ForjaGsTime.h). The marker /data/ForjaSX2/vm-gs-grafica is looked at here, every 5 s on the GS thread (this
+// callback's thread, the meter's one writer), so it can be put or taken while playing; the first window after it is put is not logged (it
+// started in the middle). Four lines a window, everything per PS2 refresh (Performance's GS_ms is per refresh too); the reader is
+// herramientas/gs_en_la_grafica.py:
+// - "GS GPU time": the GS thread's wall time split into parts with no overlap (they add up to one refresh); the meter's own cost is about
+//   transitions_per_refresh x rdtsc_ticks.
+// - "GS GPU work": the GS's draws by primitive class, vertices, primitives, the pixels their boxes cover, what reached Vulkan and its hazards.
+// - "GS GPU textures": texture reads by who asked and by GS format (calls/thousands of texels/ms), the uploads and the hashing.
+// - "GS GPU memory": transfers EE -> GS, GS -> GS, GS -> EE, clears, and the readbacks of the GPU's copy with what asked for them.
+static void ForjaLogGsTime(double interval)
+{
+	using namespace ForjaGsTime;
+	static bool s_first = true;
+	static uint64_t s_rdtsc_ticks = 0;
+	const bool want = access("/data/ForjaSX2/vm-gs-grafica", F_OK) == 0;
+	auto clear = [](uint64_t now) {
+		const bool on = st.on;
+		const int cur = st.cur;
+		const pthread_t gs = st.gs_thread;
+		st = State{};
+		st.on = on;
+		st.cur = cur;
+		st.gs_thread = gs;
+		st.last = now;
+	};
+	if (!want)
+	{
+		if (st.on)
+		{
+			st.on = false;
+			ProbeLog("GS GPU meter: off (no marker vm-gs-grafica)\n");
+		}
+		return;
+	}
+	const uint64_t now = __builtin_ia32_rdtsc();
+	if (!st.on)
+	{
+		// What one clock read costs, to take the meter's own cost out.
+		uint64_t best = ~0ull;
+		for (int i = 0; i < 64; i++)
+		{
+			const uint64_t a = __builtin_ia32_rdtsc();
+			const uint64_t b = __builtin_ia32_rdtsc();
+			best = std::min<uint64_t>(best, b - a);
+		}
+		s_rdtsc_ticks = best;
+		st.gs_thread = pthread_self();
+		st.cur = Other;
+		clear(now);
+		st.on = true;
+		s_first = true;
+		ProbeLog("GS GPU meter: on (marker vm-gs-grafica), rdtsc_ticks=%llu\n", static_cast<unsigned long long>(s_rdtsc_ticks));
+		return;
+	}
+	st.ticks[st.cur] += now - st.last;
+	st.last = now;
+	uint64_t total = 0;
+	for (int i = 0; i < Count; i++)
+		total += st.ticks[i];
+	const double refreshes = interval * PerformanceMetrics::GetFPS();
+	if (s_first || interval <= 0.0 || refreshes < 1.0 || total == 0)
+	{
+		s_first = false;
+		clear(now);
+		return;
+	}
+	const double tsc_hz = static_cast<double>(total) / interval;
+	const double ms = 1000.0 / tsc_hz / refreshes; // ticks -> ms per refresh
+	const double per = 1.0 / refreshes;
+	char line[2048];
+	int n = std::snprintf(line, sizeof(line), "GS GPU time: interval=%.3f refreshes=%.1f tsc_mhz=%.1f transitions_per_refresh=%.0f rdtsc_ticks=%llu "
+		"gpu_ms=%.2f ms_per_refresh", interval, refreshes, tsc_hz / 1e6, static_cast<double>(st.transitions) * per,
+		static_cast<unsigned long long>(s_rdtsc_ticks), static_cast<double>(PerformanceMetrics::GetGPUAverageTime()));
+	for (int i = 0; i < Count && n > 0 && n < static_cast<int>(sizeof(line)) - 40; i++)
+		n += std::snprintf(line + n, sizeof(line) - n, " %s=%.3f", kPartNames[i], static_cast<double>(st.ticks[i]) * ms);
+	ProbeLog("%s\n", line);
+
+	ProbeLog("GS GPU work: per_refresh draws_point=%.1f draws_line=%.1f draws_tri=%.1f draws_sprite=%.1f vertices=%.0f indices=%.0f "
+		"prims_point=%.0f prims_line=%.0f prims_tri=%.0f prims_sprite=%.0f area_kpx=%.1f area_tex_kpx=%.1f tex_from_target=%.1f sources_new=%.2f "
+		"clut_loads=%.1f gpu_draws=%.1f gpu_textured=%.1f gpu_blend=%.1f gpu_ztest=%.1f gpu_one_barrier=%.1f gpu_full_barrier=%.1f "
+		"gpu_feedback=%.1f gpu_area_kpx=%.1f gif_kb_p1=%.1f gif_kb_p2=%.1f gif_kb_p3=%.1f gif_kb_ring=%.1f gif_packets=%.0f\n",
+		st.draws[0] * per, st.draws[1] * per, st.draws[2] * per, st.draws[3] * per,
+		(st.vertices[0] + st.vertices[1] + st.vertices[2] + st.vertices[3]) * per, (st.indices[0] + st.indices[1] + st.indices[2] + st.indices[3]) * per,
+		st.prims[0] * per, st.prims[1] * per, st.prims[2] * per, st.prims[3] * per, st.area_px * per / 1e3, st.area_tex_px * per / 1e3,
+		st.tex_from_target * per, st.sources_new * per, st.clut_loads * per, st.gpu_draws * per, st.gpu_textured * per, st.gpu_blend * per,
+		st.gpu_ztest * per, st.gpu_one_barrier * per, st.gpu_full_barrier * per, st.gpu_feedback * per, st.gpu_area_px * per / 1e3,
+		st.gif_bytes[0] * per / 1024.0, st.gif_bytes[1] * per / 1024.0, st.gif_bytes[2] * per / 1024.0, st.gif_bytes[3] * per / 1024.0,
+		(st.gif_packets[0] + st.gif_packets[1] + st.gif_packets[2] + st.gif_packets[3]) * per);
+
+	auto amount = [&](const Amount& a, double unit) {
+		static char text[8][64];
+		static int next = 0;
+		char* t = text[next++ & 7];
+		std::snprintf(t, 64, "%.2f/%.2f/%.3f", a.calls * per, a.units * per / unit, a.ticks * ms);
+		return t;
+	};
+	n = std::snprintf(line, sizeof(line), "GS GPU textures: per_refresh (calls/thousands/ms) read_source=%s read_hash=%s read_target=%s "
+		"read_merged=%s upload_kb=%s hash_kb=%s formats=", amount(st.tex_kind[KindSource], 1e3), amount(st.tex_kind[KindHash], 1e3),
+		amount(st.tex_kind[KindTarget], 1e3), amount(st.tex_kind[KindMerged], 1e3), amount(st.upload, 1024.0),
+		amount(st.hash, 1024.0));
+	{
+		// The formats with the most time first (up to 16): psm in hex, "p" = indices for a palette on the GPU.
+		int order[128];
+		int count = 0;
+		for (int i = 0; i < 128; i++)
+			if (st.tex_format[i].calls)
+				order[count++] = i;
+		std::sort(order, order + count, [](int a, int b) { return st.tex_format[a].ticks > st.tex_format[b].ticks; });
+		for (int i = 0; i < count && i < 16 && n > 0 && n < static_cast<int>(sizeof(line)) - 64; i++)
+		{
+			const Amount& a = st.tex_format[order[i]];
+			n += std::snprintf(line + n, sizeof(line) - n, "%s%02x%s:%.2f/%.2f/%.3f", i ? "," : "", order[i] >> 1, (order[i] & 1) ? "p" : "",
+				a.calls * per, a.units * per / 1e3, a.ticks * ms);
+		}
+	}
+	ProbeLog("%s\n", line);
+
+	n = std::snprintf(line, sizeof(line), "GS GPU memory: per_refresh (calls/KB or kpx/ms) host_to_local=");
+	{
+		Amount all = {};
+		for (const Amount& a : st.write_format)
+		{
+			all.calls += a.calls;
+			all.units += a.units;
+			all.ticks += a.ticks;
+		}
+		n += std::snprintf(line + n, sizeof(line) - n, "%s local_to_local=%s local_to_host=%s clear_kpx=%s readbacks=%.2f/%.1f readback_ms=%.3f causes=",
+			amount(all, 1024.0), amount(st.move, 1024.0), amount(st.read_mem, 1024.0), amount(st.clear, 1e3), st.readback.calls * per,
+			st.readback.units * per / 1024.0, static_cast<double>(st.ticks[Readback]) * ms);
+		bool any = false;
+		for (int i = 0; i < Count && n > 0 && n < static_cast<int>(sizeof(line)) - 48; i++)
+			if (st.readback_cause[i])
+			{
+				n += std::snprintf(line + n, sizeof(line) - n, "%s%s:%.2f", any ? "," : "", kPartNames[i], st.readback_cause[i] * per);
+				any = true;
+			}
+		if (!any && n > 0 && n < static_cast<int>(sizeof(line)) - 8)
+			n += std::snprintf(line + n, sizeof(line) - n, "none");
+		n += (n > 0 && n < static_cast<int>(sizeof(line)) - 16) ? std::snprintf(line + n, sizeof(line) - n, " write_formats=") : 0;
+		any = false;
+		for (int i = 0; i < 64 && n > 0 && n < static_cast<int>(sizeof(line)) - 48; i++)
+			if (st.write_format[i].calls)
+			{
+				n += std::snprintf(line + n, sizeof(line) - n, "%s%02x:%.2f/%.1f", any ? "," : "", i, st.write_format[i].calls * per,
+					st.write_format[i].units * per / 1024.0);
+				any = true;
+			}
+	}
+	ProbeLog("%s\n", line);
+	clear(now);
+}
+
 void Host::OnPerformanceMetricsUpdated()
 {
 	// (AI-assisted) This callback runs on the GS thread, which owns these metrics.
@@ -418,6 +689,7 @@ void Host::OnPerformanceMetricsUpdated()
 	static Common::Timer::Value first_update = Common::Timer::GetCurrentValue();
 	static Common::Timer::Value last_log = 0;
 	const auto now = Common::Timer::GetCurrentValue();
+	ForjaTelemetryLive(now, first_update); // 233 in the app: only with the telemetry connected
 	// Forja SX2: keep the Vulkan pipeline cache on disk while playing (every 30 s, only when it changed),
 	// so closing the app from the PS button does not throw away the compiled effects.
 	static Common::Timer::Value last_cache_save = now;
@@ -469,7 +741,7 @@ void Host::OnPerformanceMetricsUpdated()
 		window.budget_ms = budget_ms;
 		// Compilation 80: the scene (game, menu, movie, load), the controllers, and whether a second part was at its limit too:
 		// Guitar Hero's EE at 99 % and GS at 93 % (2026-10-23) said only "EE".
-		window.scene = ForjaSession::ClassifyScene(g_orbis_fg_movie, PerformanceMetrics::GetFPS(), window.fps, draws_per_s);
+		window.scene = ForjaSession::ClassifyScene(g_orbis_fg_movie, PerformanceMetrics::GetFPS(), window.fps, draws_per_s, vu_usage);
 		window.pads = g_forja_pads.load(std::memory_order_relaxed);
 		double usages[] = {ee_usage, vu_usage, gs_usage, PerformanceMetrics::GetGPUUsage()};
 		std::sort(std::begin(usages), std::end(usages), std::greater<double>());
@@ -506,6 +778,46 @@ void Host::OnPerformanceMetricsUpdated()
 					 "GS idle per_refresh_ms=%.2f of GS_ms=%.2f\n",
 				ms[0] + ms[1] + ms[2], ms[0], ms[1], ms[2], PerformanceMetrics::GetCPUThreadAverageTime(), ms[3],
 				PerformanceMetrics::GetGSThreadAverageTime());
+		// 243 in the app: the EE's CPU time without what it does inside the limiter (pcsx2/VMManager.cpp: "Código listo" and the spin,
+		// which only fill time it would otherwise sleep), and how long it slept there, per PS2 refresh.
+		{
+			static unsigned long long last_lim[3] = {};
+			double lim[3] = {};
+			for (int i = 0; i < 3; i++)
+			{
+				const unsigned long long v = g_forja_ee_limiter_ticks[i];
+				lim[i] = refreshes > 0.0 && v >= last_lim[i] ? static_cast<double>(v - last_lim[i]) / 1600000.0 / refreshes : 0.0;
+				last_lim[i] = v;
+			}
+			const double ee_ms = PerformanceMetrics::GetCPUThreadAverageTime();
+			if (profile_interval > 0.0)
+				ProbeLog("EE without the limiter (243): per_refresh_ms EE_work=%.2f of EE_ms=%.2f; code_ahead=%.2f spin=%.2f sleep=%.2f\n",
+					std::max(0.0, ee_ms - lim[0] - lim[1]), ee_ms, lim[0], lim[1], lim[2]);
+		}
+		// 258 in the app, "Copia A/B" (261: the chain's DIRECTs; B from the copy through the VU thread with "Avisos a tiempo", A sent whole;
+		// 262: "Recorrido con anticipo", B with the prefetch; 264: "Recorrido rápido", B with the fast loop, A without): this window's side,
+		// with the VIF1 codes and the VU1 programs it ran (the windows differ in load), then the other side for the next.
+		{
+			static u64 s_ab_codes = 0, s_ab_progs = 0;
+			u64 st[8];
+			OrbisEEStats(st);
+			const u64 codes = g_forja_vif_inner_codes, progs = st[2];
+			const int ab = g_forja_copia_ab.load(std::memory_order_relaxed);
+			if (ab >= 0 && profile_interval > 0.0)
+			{
+				ProbeLog("VIF1 copy A/B (264): side=%c codes=%llu programs=%llu\n", ab ? 'B' : 'A',
+					static_cast<unsigned long long>(codes - s_ab_codes), static_cast<unsigned long long>(progs - s_ab_progs));
+				g_forja_copia_ab.store(ab ^ 1, std::memory_order_relaxed);
+			}
+			s_ab_codes = codes;
+			s_ab_progs = progs;
+		}
+		// 296 in the app, "Escrituras del IOP en línea" A/B: this window's side (B inline, A the call), then the other one.
+		if (g_forja_iop_inline_mode == 2 && profile_interval > 0.0)
+		{
+			ProbeLog("IOP stores A/B (296): side=%c\n", g_forja_iop_inline_on ? 'B' : 'A');
+			g_forja_iop_inline_on ^= 1;
+		}
 		// 154 in the app: the time inside the VideoOut flip call (ac_ps4_submit_flip: sceGnmSubmitAndFlipCommandBuffers, which returns
 		// once the GPU reaches the flip) per flip, in the GS thread (the old way) or in its own thread ("Flip en su propio hilo",
 		// ForjaFlipThread.h), and the GS thread's waits for room in that thread's queue.
@@ -540,6 +852,27 @@ void Host::OnPerformanceMetricsUpdated()
 						static_cast<unsigned long long>(d_reads), static_cast<double>(d_read_ns) / 1e6 / static_cast<double>(d_reads),
 						static_cast<double>(read_longest) / 1e6, static_cast<double>(d_read_ns) / 1e7 / profile_interval,
 						usb == 1 ? "on a USB drive" : usb == 0 ? "inside the PS4" : "?");
+			}
+			{
+				// 223 in the app, "Generado de una vez": generated frames presented once and held on screen by the flip thread.
+				static std::uint64_t last_holds = 0, last_hold_refreshes = 0, last_hold_ns = 0, last_hold_missed = 0;
+				const std::uint64_t holds = ForjaFlipThread::holds.load(std::memory_order_relaxed);
+				const std::uint64_t hold_refreshes = ForjaFlipThread::hold_refreshes.load(std::memory_order_relaxed);
+				const std::uint64_t hold_ns = ForjaFlipThread::hold_ns.load(std::memory_order_relaxed);
+				const std::uint64_t hold_missed = ForjaFlipThread::hold_missed.load(std::memory_order_relaxed);
+				const std::uint64_t d_holds = holds - last_holds, d_missed = hold_missed - last_hold_missed;
+				if ((d_holds > 0 || d_missed > 0) && profile_interval > 0.0)
+					ProbeLog("GS flip (223 in the app): %llu generated frames presented once and held %.2f refreshes each by the flip thread "
+							 "(%.1f ms before the next flip each); %llu not seen on screen in 200 ms; flip time not believed %llu times in all\n",
+						static_cast<unsigned long long>(d_holds),
+						d_holds ? static_cast<double>(hold_refreshes - last_hold_refreshes) / static_cast<double>(d_holds) : 0.0,
+						d_holds ? static_cast<double>(hold_ns - last_hold_ns) / 1e6 / static_cast<double>(d_holds) : 0.0,
+						static_cast<unsigned long long>(d_missed),
+						static_cast<unsigned long long>(ForjaFlipThread::hold_ptime_odd.load(std::memory_order_relaxed)));
+				last_holds = holds;
+				last_hold_refreshes = hold_refreshes;
+				last_hold_ns = hold_ns;
+				last_hold_missed = hold_missed;
 			}
 			if (d_flips > 0 && profile_interval > 0.0)
 				ProbeLog("GS flip (154 in the app): %llu flips, %.2f ms each inside the flip call (longest %.2f), %llu in its own thread; "
@@ -587,6 +920,8 @@ void Host::OnPerformanceMetricsUpdated()
 	PS4IPUProfile::LogInterval(profile_interval);
 	PS4EEEventProfile::LogInterval(profile_interval);
 	PS4GSProfile::LogInterval(profile_interval);
+	ForjaLogGsTime(profile_interval); // "GS en la gráfica" meter (marker vm-gs-grafica)
+	ForjaGsDumpMarker(); // and its GS dump (marker vm-gs-volcado)
 	PS4WorkerProfile::LogInterval(profile_interval);
 	ForjaLogFramePacing(); // compilation 65: ps4/core/GSRendererPS4.cpp
 	ProbeLog("Render configuration: internal_scale=%.2f aspect_mode=%u\n",

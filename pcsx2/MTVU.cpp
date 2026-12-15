@@ -4,6 +4,7 @@
 #include "Common.h"
 #if defined(PCSX2_PS4)
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
+#include "ForjaVU1Mano.h" // 235 in the app, "VU1 a mano"
 #endif
 #include "Gif_Unit.h"
 #include "MTVU.h"
@@ -12,6 +13,7 @@
 #include "VMManager.h"
 #include "Vif_Dynarec.h"
 #include "OrbisEEProf.h"
+#include "common/HostSys.h" // 250 in the app: GetCPUTicks
 #include "ps4/core/WorkerProfilePS4.h"
 
 #include <thread>
@@ -57,6 +59,16 @@ std::atomic<u64> g_forja_vu1_mac_left_out{0};
 std::atomic<u64> g_forja_vu1_flag_risk_progs{0}, g_forja_vu1_flag_missed{0};
 // 161 in the app: the dead flags a program's start showed read (the previous program's flag): kept at every jump from then on.
 std::atomic<int> g_forja_vu1_dead_flags_learned{0};
+// 283 in the app, "Estado en una sola copia" (microVU_Branch.inl, normJumpCompile): with "Banderas muertas", a JR/JALR hands the next
+// block one state instead of one per status instance; the jumps compiled that way (counted at compile time). Set by ps4/vm/main.cpp.
+std::atomic<bool> g_forja_vu1_status_one_copy{false};
+std::atomic<u64> g_forja_vu1_status_one_copy_jumps{0};
+// 284 in the app: the same at the other branch ends (microVU_Flags.inl, mVUsetupFlags), counted at compile time.
+std::atomic<u64> g_forja_vu1_status_one_copy_branches{0};
+// 286 in the app, "MAC en una sola copia" (microVU_Flags.inl mVUsetupFlags, microVU_Branch.inl normJumpCompile): the MAC flag's
+// instance index (xM) a branch hands on, always 0; the branch ends that moved one (counted at compile time). Set by ps4/vm/main.cpp.
+std::atomic<bool> g_forja_vu1_mac_one_copy{false};
+std::atomic<u64> g_forja_vu1_mac_one_copy_moves{0};
 // 161 in the app, "Ciclos en una sola cuenta" ([Forja] VU1CuentaCiclos, microVU_Compile.inl): read when VU1 code is compiled.
 std::atomic<bool> g_forja_vu1_one_count{false};
 // 162 in the app, "MAC justa en los saltos" ([Forja] VU1MacEnSaltos, microVU_Flags.inl): read when VU1 code is compiled.
@@ -322,7 +334,12 @@ enum MTVU_EVENT
 	MTVU_RESET,
 	MTVU_VIF1_TRAMO,     // 167 in the app, "VIF en tramos": a run of VIF1 codes (Vif_Dma.h)
 	MTVU_VIF_UNPACK_CHECK, // 175 in the app, "VIF sin copia": an unpack's copy and the address it came from (compared)
-	MTVU_VIF_UNPACK_PTR    // 175 in the app: an unpack read from the game's RAM
+	MTVU_VIF_UNPACK_PTR,   // 175 in the app: an unpack read from the game's RAM
+	MTVU_FORJA_CADENA,     // 249 in the app, "Cadena en bruto": a VIF1 DMA chain starts (its registers and the VIF1's, checked here)
+	MTVU_FORJA_CADENA_FIN, // 249 in the app: that chain ended (what the EE has then)
+	MTVU_FORJA_UPK_COPIA,  // 254 in the app, "UNPACK desde la copia": the chain's next UNPACKs, from its copy (255: two words, the second how many)
+	MTVU_FORJA_MPG_COPIA,  // 257 in the app, "MPG desde la copia": the chain's next MPG piece (address, bytes), from its copy
+	MTVU_FORJA_DIRECT_COPIA // 259 in the app, "DIRECT desde la copia": the chain's next DIRECT (its words; top bit: send it to the GS)
 };
 
 // Calls the vif unpack functions from the MTVU thread
@@ -370,6 +387,1393 @@ static void ForjaVif1TramoRun(const u32* d, u32 words, ForjaTramoState s, u32 pa
 	vifRegs.mode = s.mode;
 	vifRegs.mask = s.mask;
 }
+
+#if defined(PCSX2_PS4)
+// 249 in the app, "Cadena en bruto, modo comprobación" (Proyecto D, phase 2a; [Forja] VifCadenaEnBruto, set at the game's start by
+// ps4/vm/main.cpp; vm-vif-cadena-no turns it off). Proyecto D wants the whole VIF1 DMA chain walked by this thread, not the EE: in Shadow
+// of the Colossus the VIF1 is ~28 % of the EE's work and the game never looks at the VIF1 while a chain runs (the 247 and the 248). This
+// step changes nothing: at each chain's start the EE sends its DMA registers and the VIF1's (MTVU_FORJA_CADENA); this thread walks the
+// chain itself from the game's RAM (its tags, each tag's two words with TTE, its VIF1 codes) and checks every UNPACK, program start, MPG
+// and STROW/STCOL the EE sends the normal way against its own, each kind in its own order; at the chain's end (MTVU_FORJA_CADENA_FIN) it
+// checks the rest: nothing left over, the VIF1's registers, the tags and the DIRECTs the EE counted. A chain that goes wrong is reported
+// (stdout, "[cadena]") and dropped; the next one starts again. Data that differs with everything else the same is counted apart (the game
+// wrote it again before this thread read it: phase 2b would need it copied).
+std::atomic<int> g_forja_cadena_mode{0}; // 0 off, 1 check (main.cpp)
+u64 g_forja_cad_begin = 0, g_forja_cad_ok = 0, g_forja_cad_skip[8] = {}, g_forja_cad_bad[8] = {};
+u64 g_forja_cad_upk = 0, g_forja_cad_exec = 0, g_forja_cad_mpg = 0, g_forja_cad_rows = 0, g_forja_cad_codes = 0, g_forja_cad_tags = 0;
+u64 g_forja_cad_data_diff[2] = {}, g_forja_cad_spr_bytes = 0, g_forja_cad_ram_bytes = 0, g_forja_cad_other = 0, g_forja_cad_late_exec = 0;
+// 250 in the app, "Cadena copiada" (VifCadenaEnBruto = 2): the 249 read each chain from the RAM when this thread got to it, and in the game
+// most chains came out with a different tail. Now the EE copies the chain at its start (Vif1_Dma.cpp, ForjaCadCopy) and this thread reads
+// the VIF1's codes from that copy. The last chain this thread is done with goes in g_forja_cad_released (the EE reuses one of its three
+// buffers only after that; 251: the pieces 16-byte aligned, every other chain copied alone and left here). How late this thread gets
+// each chain's start and end (host ticks, from the EE's writing them); g_forja_cad_skip
+// slots 4-7 are the chains the EE couldn't copy (too big, too many tags, outside the RAM and the scratchpad, no buffer free).
+std::atomic<u32> g_forja_cad_released{0};
+u64 g_forja_cad_vu_waits = 0, g_forja_cad_vu_wait_ticks = 0; // 252 in the app: this thread waiting for the copy thread
+u64 g_forja_cad_vu_late = 0; // 253 in the app: chains dropped because the EE gave up on their copy
+// 254 in the app, "UNPACK desde la copia" (VifCadenaEnBruto = 3; vm-vif-unpack-copia-no leaves it at 2): this thread walks every chain from
+// its copy. First it checks the EE's unpacks against its own as before and the word after each one's data too (VifUnpack sends it: an
+// unpack may read it); after 65.536 the same in a row (go 1), once a chain's copy is done the EE sends a one-word marker in each unpack's
+// place (VU_Thread::VifUnpack: same place in the ring, so the same order with the programs, STROW/STCOL and MPG) and this thread unpacks
+// it from the copy with the state its walk has (what the 249-253 checked). Split unpacks still go the usual way (the EE's buffer has
+// another word after them). A difference after go: that chain's walk goes on without checking, no more chains (go 2).
+std::atomic<int> g_forja_upk_go{0};
+// 257 in the app, "Sin compartir líneas": the 256's symbols showed the EE's hot variables and this thread's in the same 64-byte cache
+// lines (g_forja_vif1_exec and g_forja_prog_copia next to g_forja_prog_run; the EE's FBRST and cycle skip next to the VU1's random pick):
+// each program made both cores pass the line back and forth, and the EE's work went up 0,7 ms. Each thread's group starts a line now.
+alignas(64) ForjaCadProgress* g_forja_upk_chain_prog = nullptr; // EE
+bool g_forja_upk_chain_on = false; // EE
+u64 g_forja_upk_copia = 0, g_forja_upk_ring = 0, g_forja_upk_split = 0; // EE: markers; unpacks sent in such chains (before the copy, split)
+alignas(64) u64 g_forja_upk_good = 0; // this thread (257: its own line)
+u64 g_forja_upk_after_bad[2] = {}, g_forja_upk_run = 0, g_forja_upk_lost = 0; // this thread
+static u32 s_upk_good = 0; // checked the same in a row
+// 255 in the app, "Marcas juntas": the 254's markers cost the EE a ring write each (~860.000 a second in Shadow of the Colossus' heavy
+// view). Now the EE only counts them; the count goes into the ring ahead of the next thing written there (ReserveSpace, in the same
+// room), before the EE waits for this thread (WaitVU), at the end of each VIF1 batch (EndKickBatch) and every 1.024. The order with the
+// programs, STROW/STCOL and MPG stays the ring's. EE only (not the VIF thread's, 195).
+// 257 in the app: the EE's count state (255-256) in lines of its own: pend (events counted), progs (programs among them), the FBRST the
+// last full program carried, the programs seen (one in 256 full), the bits (1 a program).
+struct alignas(64) ForjaEvEE
+{
+	u32 pend = 0, progs = 0, fbrst_sent = ~0u, prog_n = 0;
+	u32 bits[32] = {};
+};
+static ForjaEvEE s_ev;
+alignas(64) u64 g_forja_upk_marks = 0; // EE (257: the EE's counters, a line of their own)
+u64 g_forja_upk_flush = 0; // EE: count markers written (all), those written alone (ForjaUpkFlush)
+// 256 in the app, "Programas desde la copia" (VifCadenaEnBruto = 4): the programs the chain's MSCAL/MSCNT start go in the same count, one
+// bit each (1 a program, 0 an unpack, in the EE's order), and this thread takes their address, TOP and ITOP from its walk (what the
+// 249-255 checked: ~1,7 million a 5 s, none different). Only with the FBRST the last full one carried; one in 256 still goes full and is
+// checked. The EE's other parts of ExecuteVU (the MTVU GIF transfer, the cycle skip) stay. EE: the bits, the programs among them.
+bool g_forja_vif1_exec = false; // EE: Vif_Codes.cpp's vifExecQueue around vu1ExecMicro
+bool g_forja_vif1_mpg = false; // EE: Vif_Codes.cpp's _vifCode_MPG around WriteMicroMem (257)
+u64 g_forja_prog_copia = 0; // EE: programs sent as a bit
+u64 g_forja_mpg_copia = 0; // EE: MPG pieces sent as a marker (257)
+// 259 in the app, "DIRECT desde la copia" (VifCadenaEnBruto = 6): in a chain whose unpacks go as markers, each DIRECT goes as a marker
+// (2 words) and a VU1-style GS notice; this thread copies its bytes from the walk into PATH1's buffer and hands them to the GS thread as
+// it does a program's XGKICKs (the GS thread runs both through the same Transfer<3>). EE: the chain's DIRECTs go as markers (set at
+// the chain's start, p[24]), the DIRECT being sent has its marker; DIRECTs sent from the copy, sent whole with a marker.
+bool g_forja_direct_chain = false, g_forja_direct_marked = false, g_forja_direct_in_chain = false;
+u64 g_forja_direct_copia = 0, g_forja_direct_entero = 0;
+// 260 in the app: why the EE sent a chain's DIRECT whole: [0] HL, [1] its data not all in this piece, [2] the GIF busy or with something
+// queued, [3] the copy off; 261: [4] "Avisos a tiempo" (an A+D to SIGNAL, FINISH, LABEL or TRXDIR: the EE's GIF acts on it at once, as
+// before), [5] the A/B's side A, [6] an open packet's rest that couldn't go from the copy (the copy stops), [7] a GIF tag the EE couldn't
+// follow (split between two DIRECTs). EE only; its own line.
+alignas(64) u64 g_forja_direct_why[8] = {};
+// 258 in the app, "Copia A/B" (259 and 261: for the DIRECTs): -1 off (as the mode says); 1 side B (from the copy), 0 side A (sent whole).
+// ps4/vm/HostVM.cpp switches it at each Performance window; the EE reads it per DIRECT.
+alignas(64) std::atomic<int> g_forja_copia_ab{-1};
+// 264 in the app, "Recorrido rápido" ([Forja] VifRecorridoRapido, set by ps4/vm/main.cpp): 0 off, 1 on, 2 A/B (on while
+// g_forja_copia_ab is 1). The 262's "Recorrido con anticipo" (the copy prefetched ahead of the walk) lost 1,5 FPS by pairs and is gone:
+// the walk (~9,6 % of this thread, 142.000 codes a chain, ~34 ns a code) is mostly its own bookkeeping, not the copy's lines.
+alignas(64) std::atomic<int> g_forja_rapido{0};
+alignas(64) u64 g_forja_prog_run = 0; // this thread (257: its own line)
+// 290 in the app, "Recorrido en tandas" (VifRecorridoRapido = 3; 4: A/B through "Copia A/B", B with it): the fast loop (264) stopped
+// at every UNPACK or program start the VU thread asked for, so each one paid a CadWalkUntil call and the loop's place loaded and
+// stored again (~1,1 million a second in Shadow of the Colossus' heavy view; in the 288's samples the walk's way in and out were
+// about a third of it). Now, once it has what was asked for, it goes on through the piece (its data is all there) until a code it
+// leaves to CadStep or half a queue (128 UNPACKs, 32 programs), and the callers look at the queue before calling. Same steps, same order.
+alignas(64) std::atomic<int> g_forja_tandas{0}; // 0 off, 1 on, 2 A/B (main.cpp)
+u64 g_forja_tandas_ahead = 0; // this thread: UNPACKs and program starts queued past the one asked for
+u64 g_forja_prog_lost = 0, g_forja_prog_checked = 0; // this thread: run from the walk, without one, full ones checked
+u64 g_forja_mpg_run = 0, g_forja_mpg_lost = 0; // this thread: MPG pieces taken from the walk, without one (257)
+// 259 in the app: this thread's DIRECTs from the walk (sent to the GS, skipped as sent whole), without one or different, ending inside a
+// GIF packet, with an A+D to SIGNAL/FINISH/LABEL, and their bytes.
+u64 g_forja_direct_run = 0, g_forja_direct_skip = 0, g_forja_direct_lost = 0, g_forja_direct_partial = 0, g_forja_direct_ad = 0;
+u64 g_forja_direct_bytes = 0;
+// 261 in the app: this thread's PATH1 holds a DIRECT's GIF packet still open (the rest comes with the next DIRECT); a VU1 program starting
+// then would put its XGKICKs in the middle of it ("mixed": counted, and the copy stops).
+bool g_forja_direct_open_vu = false;
+u64 g_forja_direct_mixed = 0;
+u64 g_forja_rapido_codes = 0, g_forja_rapido_upk = 0, g_forja_rapido_exec = 0; // 264 in the app: this thread's codes taken by the fast loop
+u64 g_forja_cad_lag_sum[2] = {}, g_forja_cad_lag_n[2] = {}, g_forja_cad_lag_max[2] = {};
+
+namespace
+{
+	constexpr u32 kCadBeginWords = 28, kCadEndWords = 20; // 250 in the app: + the copy, the chain's number and the EE's ticks
+
+	struct CadSlice
+	{
+		const u8* p;
+		u32 bytes;
+		bool spr;
+	};
+	struct CadUpk
+	{
+		u32 addr, cmd, usn, sa, num, cycle, mode, mask, top, itop, words, ns;
+		CadSlice s[4];
+		u32 after; // 254 in the app: the word after the data (the next one read, or the copy's piece's word 2 at a piece's end)
+		bool at_end;
+	};
+	struct CadExec
+	{
+		u32 addr, top, itop;
+	};
+	struct CadRow
+	{
+		u32 w[4];
+		u32 col;
+	};
+	struct CadMpg
+	{
+		u32 addr, bytes, ns, done;
+		CadSlice s[4];
+	};
+	struct CadDirect // 259 in the app: a DIRECT's words and where its data is in the copy (up to 8 pieces)
+	{
+		u32 words, ns;
+		bool hl;
+		CadSlice s[8];
+	};
+
+	template <typename T, u32 N>
+	struct CadQ
+	{
+		T e[N];
+		u32 r = 0, w = 0;
+		bool empty() const { return r == w; }
+		bool full() const { return w - r >= N; }
+		u32 size() const { return w - r; }
+		T& push() { return e[(w++) % N]; }
+		T& front() { return e[r % N]; }
+		void pop() { r++; }
+		void clear() { r = w = 0; }
+	};
+
+	struct CadWalk
+	{
+		bool on = false; // a chain being checked
+		u32 index = 0; // chains begun this session
+		// The DMA: the next tag's address, the address stack, TTE/TIE, the chain's end seen, a tag's data still to come.
+		u32 tadr = 0, asr0 = 0, asr1 = 0, asp = 0, data_madr = 0, data_qwc = 0;
+		bool tte = false, tie = false, done = false, data_next = false;
+		// The DMA piece being read: its words left (a code's avail), from the scratchpad or not.
+		const u32* pw = nullptr;
+		u32 left = 0;
+		bool piece_spr = false;
+		// The VIF1's registers as its codes set them.
+		u32 cycle = 0, mode = 0, mask = 0, tops = 0, base = 0, ofst = 0, itops = 0, dbf = 0, top = 0, itop = 0;
+		// The code whose data is being read (0 none), the words it still takes.
+		u32 cmd = 0, need = 0, rowi = 0, rowbuf[4] = {};
+		CadUpk upk = {};
+		CadMpg mpg = {};
+		u32 direct_n = 0, direct_w = 0, tags = 0, codes = 0;
+		// 250 in the app: the chain read from the EE's copy (pieces: a word with its words | SPR << 31 | TTE << 30, a word with its tag's
+		// index, then its words), the copy's words left, the chain's tags.
+		bool copy = false;
+		const ForjaCadProgress* prog = nullptr; // 252 in the app: the copy thread's progress, the words read so far
+		u32 cpos = 0;
+		const u32* ph = nullptr; // 254 in the app: the copy's piece being read (its header)
+		bool handoff = false, nocheck = false; // 254 in the app: unpacks from this walk; a difference seen (walk on, checks off)
+		CadQ<CadUpk, 256> qu;
+		CadQ<CadExec, 64> qe;
+		CadQ<CadRow, 64> qr;
+		CadQ<CadMpg, 16> qm;
+		bool dq = false; // 259 in the app: this chain's DIRECTs queued (the EE sends a marker for each)
+		CadDirect dir = {};
+		CadQ<CadDirect, 64> qd;
+	};
+	CadWalk s_cw; // the VU thread's (Reset clears it with the thread idle)
+	// 250 in the app: reports by kind (g_forja_cad_bad's slots), 2 each in the first 1.000 chains (the menus took all 24 in the 249) and
+	// 4 each after; the changed data, 2 and 6.
+	u8 s_cad_rep[2][8] = {};
+	u32 s_cad_data_reports[2] = {};
+} // namespace
+
+static void CadReport(int slot, const char* what, const u32* want, const u32* got, int n)
+{
+	const int late = s_cw.index >= 1000 ? 1 : 0;
+	if (s_cad_rep[late][slot & 7] >= (late ? 4 : 2))
+		return;
+	s_cad_rep[late][slot & 7]++;
+	printf("[cadena] cadena %u (etiqueta %u, código %u%s): %s", s_cw.index, s_cw.tags, s_cw.codes, s_cw.copy ? ", copia" : "", what);
+	if (n > 0)
+	{
+		printf(" | la cadena:");
+		for (int i = 0; i < n; i++)
+			printf(" %x", want[i]);
+		printf(" | lo del EE:");
+		for (int i = 0; i < n; i++)
+			printf(" %x", got[i]);
+	}
+	if (s_cw.copy) // 250 in the app: where the walk was
+		printf(" | recorrido: copia leída hasta la palabra %u, pedazo con %u, orden %x faltan %u", s_cw.cpos, s_cw.left, s_cw.cmd, s_cw.need);
+	else
+		printf(" | recorrido: tadr=%x asp=%u fin=%u, pedazo con %u, orden %x faltan %u", s_cw.tadr, s_cw.asp, s_cw.done ? 1u : 0u, s_cw.left,
+			s_cw.cmd, s_cw.need);
+	printf("\n");
+	fflush(stdout);
+}
+
+// Drops the chain being checked: why (g_forja_cad_bad's slot), with what was expected and what came.
+static void CadBad(int why, const char* what, const u32* want = nullptr, const u32* got = nullptr, int n = 0)
+{
+	s_upk_good = 0; // 254 in the app
+	if (s_cw.handoff && why != 4 && why != 7) // 254 in the app: this walk gives the unpacks: it goes on, without checking
+	{
+		if (s_cw.nocheck)
+			return;
+		s_cw.nocheck = true;
+		g_forja_cad_bad[why & 7]++;
+		CadReport(why, what, want, got, n);
+		int one = 1;
+		if (g_forja_upk_go.compare_exchange_strong(one, 2))
+		{
+			printf("[cadena] UNPACK desde la copia: diferencia en la cadena %u, apagado para las que siguen\n", s_cw.index);
+			fflush(stdout);
+		}
+		return;
+	}
+	g_forja_cad_bad[why & 7]++;
+	CadReport(why, what, want, got, n);
+	s_cw.on = false;
+}
+
+// 250 in the app: this thread is done with chain s (the EE may reuse its copy's buffer), and how late it got an EE message (its ticks).
+static void CadRelease(u32 s)
+{
+	if (static_cast<s32>(s - g_forja_cad_released.load(std::memory_order_relaxed)) > 0)
+		g_forja_cad_released.store(s, std::memory_order_release);
+}
+static void CadLag(int k, const u32* t)
+{
+	const u64 t0 = static_cast<u64>(t[0]) | (static_cast<u64>(t[1]) << 32);
+	if (!t0)
+		return;
+	const u64 now = GetCPUTicks();
+	const u64 d = now > t0 ? now - t0 : 0;
+	g_forja_cad_lag_sum[k] += d;
+	g_forja_cad_lag_n[k]++;
+	if (d > g_forja_cad_lag_max[k])
+		g_forja_cad_lag_max[k] = d;
+}
+
+// The DMA's address map (dmaGetAddr): the scratchpad with the SPR bit, else the RAM; anything else, or past either's end, is nullptr.
+static const u8* CadMap(u32 addr, u32 bytes, bool& spr)
+{
+	if (addr & 0x80000000u)
+	{
+		const u32 a = addr & 0x3ff0u;
+		if (a + bytes > Ps2MemSize::Scratch)
+			return nullptr;
+		spr = true;
+		return &eeMem->Scratch[a];
+	}
+	const u32 a = addr & 0x1ffffff0u;
+	if (static_cast<u64>(a) + bytes > Ps2MemSize::ExposedRam)
+		return nullptr;
+	spr = false;
+	return &eeMem->Main[a];
+}
+
+// The next DMA piece (vif1SetupTransfer, hwDmacSrcChainWithStack): a tag's two upper words with TTE, then its data. False at the chain's
+// end or on an error (s_cw.on false then).
+// 252 in the app: waits until the copy thread has written up to word upto (true), or ended short of it (false, its state in st); gives up
+// after ~0,5 s (st 0).
+static bool CadCopyWait(u32 upto, u32& st)
+{
+	const ForjaCadProgress* pr = s_cw.prog;
+	st = 0;
+	if (pr->avail.load(std::memory_order_acquire) >= upto)
+		return true;
+	// 253: 0,1 s (the EE gives up at 50 ms past the chain's end); 254: 2 s in a chain whose unpacks may come from the walk
+	const u64 t0 = GetCPUTicks(), limit = s_cw.handoff ? GetTickFrequency() * 2 : GetTickFrequency() / 10;
+	bool ok = false;
+	for (;;)
+	{
+		st = pr->state.load(std::memory_order_acquire);
+		if (pr->avail.load(std::memory_order_acquire) >= upto)
+		{
+			ok = true;
+			break;
+		}
+		if (st != 0)
+			break;
+		if (pr->late.load(std::memory_order_acquire)) // 253: the EE gave up on this copy
+		{
+			st = 8;
+			break;
+		}
+		if (GetCPUTicks() - t0 > limit)
+			break;
+		__builtin_ia32_pause();
+	}
+	g_forja_cad_vu_waits++;
+	g_forja_cad_vu_wait_ticks += GetCPUTicks() - t0;
+	return ok;
+}
+
+static bool CadNextPiece()
+{
+	CadWalk& w = s_cw;
+	if (w.copy) // 250 in the app: the next piece of the EE's copy (the tags were walked there)
+	{
+		// 252 in the app: the copy thread may still be writing it.
+		u32 st = 0;
+		if (!CadCopyWait(w.cpos + 4, st))
+		{
+			if (st == 1) // the copy's end
+			{
+				w.tags = w.prog->tags;
+				return false;
+			}
+			if (st == 8) // 253: the EE gave up on this copy
+			{
+				g_forja_cad_vu_late++;
+				w.on = false;
+				return false;
+			}
+			if (st >= 4) // the copy thread couldn't copy it (too big, too many tags, outside the RAM)
+			{
+				g_forja_cad_skip[st & 7]++;
+				w.on = false;
+				return false;
+			}
+			CadBad(4, "la copia no llegó en 0,1 s", &w.cpos, &w.cpos, 1);
+			return false;
+		}
+		// 251 in the app: a quadword of header, the words padded to a quadword.
+		const u32* hp = w.prog->buf + w.cpos;
+		w.ph = hp; // 254 in the app
+		const u32 h = hp[0], words = h & 0x3fffffffu, padded = (words + 3) & ~3u;
+		if (!CadCopyWait(w.cpos + 4 + padded, st))
+		{
+			if (st == 8) // 253: the EE gave up on this copy
+			{
+				g_forja_cad_vu_late++;
+				w.on = false;
+				return false;
+			}
+			CadBad(4, "copia rota", &h, &w.cpos, 1);
+			return false;
+		}
+		w.tags = hp[1] + 1;
+		w.pw = hp + 4;
+		w.left = words;
+		w.piece_spr = (h >> 31) != 0;
+		w.cpos += 4 + padded;
+		return true;
+	}
+	for (;;)
+	{
+		if (w.data_next)
+		{
+			w.data_next = false;
+			if (w.data_qwc)
+			{
+				bool spr = false;
+				const u8* p = CadMap(w.data_madr, w.data_qwc * 16, spr);
+				if (!p)
+				{
+					const u32 a[2] = {w.data_madr, w.data_qwc};
+					CadBad(4, "datos fuera de la RAM y del scratchpad", a, a, 2);
+					return false;
+				}
+				w.pw = reinterpret_cast<const u32*>(p);
+				w.left = w.data_qwc * 4;
+				w.piece_spr = spr;
+				return true;
+			}
+		}
+		if (w.done)
+			return false;
+		if (++w.tags > 200000)
+		{
+			CadBad(4, "más de 200.000 etiquetas");
+			return false;
+		}
+		bool spr = false;
+		const u32* t = reinterpret_cast<const u32*>(CadMap(w.tadr, 16, spr));
+		if (!t)
+		{
+			CadBad(4, "etiqueta fuera de la RAM y del scratchpad", &w.tadr, &w.tadr, 1);
+			return false;
+		}
+		const u32 qwc = t[0] & 0xffff, id = (t[0] >> 28) & 7, irq = t[0] >> 31, addr = t[1];
+		u32 madr = addr; // REFE, REF, REFS: the ADDR field
+		switch (id)
+		{
+			case 0: // REFE
+				w.tadr += 16;
+				w.done = true;
+				break;
+			case 1: // CNT
+				madr = w.tadr + 16;
+				w.tadr = madr + qwc * 16;
+				break;
+			case 2: // NEXT
+				madr = w.tadr + 16;
+				w.tadr = addr;
+				break;
+			case 3: // REF
+			case 4: // REFS
+				w.tadr += 16;
+				break;
+			case 5: // CALL
+				madr = w.tadr + 16;
+				if (w.asp >= 2)
+				{
+					w.done = true; // the stack is full: the transfer ends
+					break;
+				}
+				(w.asp == 0 ? w.asr0 : w.asr1) = madr + qwc * 16;
+				w.asp++;
+				w.tadr = addr;
+				break;
+			case 6: // RET
+				madr = w.tadr + 16;
+				if (w.asp == 2)
+					w.tadr = w.asr1, w.asr1 = 0, w.asp--;
+				else if (w.asp == 1)
+					w.tadr = w.asr0, w.asr0 = 0, w.asp--;
+				else
+					w.done = true;
+				break;
+			default: // END
+				madr = w.tadr + 16;
+				w.done = true;
+				break;
+		}
+		if (w.tie && irq)
+			w.done = true;
+		w.data_next = true;
+		w.data_madr = madr;
+		w.data_qwc = qwc;
+		if (w.tte)
+		{
+			w.pw = t + 2;
+			w.left = 2;
+			w.piece_spr = spr;
+			return true;
+		}
+	}
+}
+
+static bool CadSlicesEqual(const CadSlice* s, u32 ns, const u8* data, u32 off, u32 bytes, u32* first_diff)
+{
+	u32 pos = 0, at = 0;
+	for (u32 i = 0; i < ns && bytes; i++)
+	{
+		const u32 len = s[i].bytes;
+		if (off >= pos + len)
+		{
+			pos += len;
+			continue;
+		}
+		const u32 start = off - pos;
+		const u32 n = std::min(len - start, bytes);
+		if (std::memcmp(s[i].p + start, data, n) != 0)
+		{
+			for (u32 k = 0; k < n; k++)
+				if (s[i].p[start + k] != data[k])
+				{
+					*first_diff = at + k;
+					break;
+				}
+			return false;
+		}
+		data += n;
+		bytes -= n;
+		off += n;
+		at += n;
+		pos += len;
+	}
+	*first_diff = at;
+	return bytes == 0;
+}
+
+// One VIF1 code, or one DMA piece's share of a code's data (vifTransferLoop and the handlers in Vif_Codes.cpp, Vif_Unpack.cpp).
+static void CadStep()
+{
+	CadWalk& w = s_cw;
+	if (w.cmd == 0)
+	{
+		const u32 code = w.pw[0];
+		const u32 avail = w.left; // vifpacketsize at this code
+		w.pw++;
+		w.left--;
+		w.codes++;
+		if (code >> 31)
+		{
+			CadBad(4, "código con el bit de interrupción", &code, &code, 1);
+			return;
+		}
+		const u32 c = code >> 24;
+		switch (c)
+		{
+			case 0x00: // NOP
+			case 0x06: // MSKPATH3
+			case 0x07: // MARK
+			case 0x10: // FLUSHE
+			case 0x11: // FLUSH
+			case 0x13: // FLUSHA
+				return;
+			case 0x01: w.cycle = code & 0xffff; return; // STCYCL
+			case 0x02: w.ofst = code & 0x3ff, w.dbf = 0, w.tops = w.base; return; // OFFSET
+			case 0x03: w.base = code & 0x3ff; return; // BASE
+			case 0x04: w.itops = code & 0x3ff; return; // ITOP
+			case 0x05: w.mode = code & 0x3; return; // STMOD
+			case 0x14: // MSCAL
+			case 0x15: // MSCALF
+			case 0x17: // MSCNT (vuExecMicro)
+			{
+				if (w.qe.full() && !w.nocheck) // 254: without checks, the starts just aren't kept
+				{
+					CadBad(7, "demasiados programas adelantados");
+					return;
+				}
+				w.itop = w.itops & 0x3ff;
+				w.top = w.tops & 0x3ff;
+				if (w.dbf)
+					w.tops = w.base, w.dbf = 0;
+				else
+					w.tops = w.base + w.ofst, w.dbf = 1;
+				if (w.qe.full())
+					return;
+				CadExec& e = w.qe.push();
+				e.addr = c == 0x17 ? 0xffffffffu : (code & 0x7ff);
+				e.top = w.top;
+				e.itop = w.itop;
+				return;
+			}
+			case 0x20: // STMASK
+				w.cmd = c, w.need = 1;
+				return;
+			case 0x30: // STROW
+			case 0x31: // STCOL
+				w.cmd = c, w.need = 4, w.rowi = 0;
+				return;
+			case 0x4a: // MPG
+			{
+				const u32 num = (code >> 16) & 0xff;
+				w.cmd = c;
+				w.need = num ? num * 2 : 512;
+				w.mpg.addr = static_cast<u16>(code << 3) & 0x3fff;
+				w.mpg.bytes = w.need * 4;
+				w.mpg.ns = 0;
+				w.mpg.done = 0;
+				return;
+			}
+			case 0x50: // DIRECT
+			case 0x51: // DIRECTHL
+			{
+				const u32 imm = code & 0xffff;
+				w.cmd = c;
+				w.need = imm ? imm * 4 : 65536 * 4;
+				w.direct_n++;
+				w.direct_w += w.need;
+				w.dir.words = w.need; // 259 in the app
+				w.dir.ns = 0;
+				w.dir.hl = c == 0x51;
+				return;
+			}
+			default:
+				break;
+		}
+		if (c >= 0x60 && c != 0x67 && c != 0x77 && c != 0x7b) // UNPACK (vifUnpackSetup)
+		{
+			const u32 words = ForjaUnpackWords(code, w.cycle);
+			if (nVifT[c & 0x0f] == 0 || words == 0)
+			{
+				const u32 a[2] = {code, w.cycle};
+				CadBad(4, "UNPACK sin datos", a, a, 2);
+				return;
+			}
+			CadUpk& u = w.upk;
+			u32 addr = code;
+			if ((addr >> 15) & 1)
+				addr += w.tops;
+			u.addr = (addr << 4) & 0x3ff0;
+			u.cmd = c;
+			u.usn = (code >> 14) & 1;
+			u.sa = 4 - ((avail - 1) & 0x3);
+			u.num = ((code >> 16) & 0xff) ? ((code >> 16) & 0xff) : 256;
+			u.cycle = w.cycle;
+			u.mode = w.mode;
+			u.mask = w.mask;
+			u.top = w.top;
+			u.itop = w.itop;
+			u.words = words;
+			u.ns = 0;
+			w.cmd = c;
+			w.need = words;
+			return;
+		}
+		CadBad(4, "código desconocido", &code, &code, 1);
+		return;
+	}
+	const u32 take = std::min(w.need, w.left);
+	const u32* d = w.pw;
+	w.pw += take;
+	w.left -= take;
+	w.need -= take;
+	switch (w.cmd)
+	{
+		case 0x20:
+			w.mask = d[0];
+			break;
+		case 0x30:
+		case 0x31:
+			for (u32 i = 0; i < take; i++)
+				w.rowbuf[w.rowi++] = d[i];
+			break;
+		case 0x4a:
+			if (w.mpg.ns == 4)
+			{
+				CadBad(4, "MPG en más de 4 pedazos");
+				return;
+			}
+			w.mpg.s[w.mpg.ns++] = {reinterpret_cast<const u8*>(d), take * 4, w.piece_spr};
+			break;
+		case 0x50:
+		case 0x51:
+			if (w.dq) // 259 in the app: where its data is (more than 8 pieces: counted, not sent)
+			{
+				if (w.dir.ns < 8)
+					w.dir.s[w.dir.ns] = {reinterpret_cast<const u8*>(d), take * 4, w.piece_spr};
+				w.dir.ns++;
+			}
+			break;
+		default:
+			if (w.upk.ns == 4)
+			{
+				CadBad(4, "UNPACK en más de 4 pedazos");
+				return;
+			}
+			w.upk.s[w.upk.ns++] = {reinterpret_cast<const u8*>(d), take * 4, w.piece_spr};
+			break;
+	}
+	if (w.need)
+		return;
+	switch (w.cmd)
+	{
+		case 0x30:
+		case 0x31:
+		{
+			if (w.qr.full())
+			{
+				if (w.nocheck) // 254
+					break;
+				CadBad(7, "demasiados STROW/STCOL adelantados");
+				return;
+			}
+			CadRow& r = w.qr.push();
+			std::memcpy(r.w, w.rowbuf, 16);
+			r.col = w.cmd == 0x31;
+			break;
+		}
+		case 0x4a:
+			if (w.qm.full())
+			{
+				if (w.nocheck) // 254
+					break;
+				CadBad(7, "demasiados MPG adelantados");
+				return;
+			}
+			w.qm.push() = w.mpg;
+			break;
+		case 0x20:
+			break;
+		case 0x50:
+		case 0x51:
+			if (w.dq) // 259 in the app
+			{
+				if (w.qd.full())
+				{
+					if (w.nocheck)
+						break;
+					CadBad(7, "demasiados DIRECT adelantados");
+					return;
+				}
+				w.qd.push() = w.dir;
+			}
+			break;
+		default:
+			if (w.qu.full())
+			{
+				CadBad(7, "demasiados UNPACK adelantados");
+				return;
+			}
+			w.upk.at_end = w.left == 0; // 254 in the app: the word after the data
+			w.upk.after = (w.left || !w.copy) ? w.pw[0] : w.ph[2];
+			w.qu.push() = w.upk;
+			break;
+	}
+	w.cmd = 0;
+}
+
+// 264 in the app, "Recorrido rápido" ([Forja] VifRecorridoRapido): CadStep's own steps for the codes that come most (the ones that only
+// set a register or do nothing, the programs' starts, and the UNPACKs whose data is all in this piece), in one loop with the walk's place
+// and registers in registers (CadStep keeps them in s_cw, re-read around every word it reads). Starts at a code (w.cmd 0); anything else
+// (a code with data across pieces, STMASK, STROW/STCOL, MPG, DIRECT, a code CadStep reports, a full queue) is left to CadStep, untouched.
+// True when it queued what the caller waits for (want 0 an UNPACK, 1 a program).
+static bool CadFastRun(CadWalk& w, int want, bool batch)
+{
+	const u32* pw = w.pw;
+	u32 left = w.left, codes = w.codes;
+	u32 cycle = w.cycle, mode = w.mode, tops = w.tops, base = w.base, ofst = w.ofst, itops = w.itops, dbf = w.dbf, top = w.top,
+		itop = w.itop;
+	const u32 mask = w.mask;
+	const bool spr = w.piece_spr;
+	u32 n = 0, nu = 0, ne = 0, ahead = 0;
+	bool got = false;
+	while (left)
+	{
+		const u32 code = pw[0];
+		const u32 c = code >> 24; // the interrupt bit makes it 0x80 or more: CadStep's
+		if (c < 0x14)
+		{
+			switch (c)
+			{
+				case 0x00: // NOP
+				case 0x06: // MSKPATH3
+				case 0x07: // MARK
+				case 0x10: // FLUSHE
+				case 0x11: // FLUSH
+				case 0x13: // FLUSHA
+					break;
+				case 0x01: cycle = code & 0xffff; break; // STCYCL
+				case 0x02: ofst = code & 0x3ff, dbf = 0, tops = base; break; // OFFSET
+				case 0x03: base = code & 0x3ff; break; // BASE
+				case 0x04: itops = code & 0x3ff; break; // ITOP
+				case 0x05: mode = code & 0x3; break; // STMOD
+				default: // 0x08-0x0f, 0x12: CadStep's "código desconocido"
+					goto out;
+			}
+			pw++, left--, codes++, n++;
+			continue;
+		}
+		if (c == 0x14 || c == 0x15 || c == 0x17) // MSCAL, MSCALF, MSCNT (vuExecMicro)
+		{
+			if (w.qe.full())
+				break; // CadStep's: reported, or the start not kept
+			itop = itops & 0x3ff;
+			top = tops & 0x3ff;
+			if (dbf)
+				tops = base, dbf = 0;
+			else
+				tops = base + ofst, dbf = 1;
+			CadExec& e = w.qe.push();
+			e.addr = c == 0x17 ? 0xffffffffu : (code & 0x7ff);
+			e.top = top;
+			e.itop = itop;
+			pw++, left--, codes++, n++, ne++;
+			if (got)
+				ahead++;
+			else if (want == 1)
+			{
+				got = true;
+				if (!batch)
+					break;
+			}
+			if (got && (w.qe.size() >= 32 || w.qu.size() >= 128)) // 290: half a queue ahead is enough
+				break;
+			continue;
+		}
+		if (c < 0x60 || c >= 0x80 || c == 0x67 || c == 0x77 || c == 0x7b)
+			break;
+		// UNPACK (vifUnpackSetup), its data all in this piece and room in the queue
+		const u32 words = ForjaUnpackWords(code, cycle);
+		if (nVifT[c & 0x0f] == 0 || words == 0 || words > left - 1 || w.qu.full())
+			break;
+		CadUpk& u = w.qu.push();
+		u32 addr = code;
+		if ((addr >> 15) & 1)
+			addr += tops;
+		u.addr = (addr << 4) & 0x3ff0;
+		u.cmd = c;
+		u.usn = (code >> 14) & 1;
+		u.sa = 4 - ((left - 1) & 0x3); // left at the code: vifpacketsize
+		u.num = ((code >> 16) & 0xff) ? ((code >> 16) & 0xff) : 256;
+		u.cycle = cycle;
+		u.mode = mode;
+		u.mask = mask;
+		u.top = top;
+		u.itop = itop;
+		u.words = words;
+		u.ns = 1;
+		u.s[0] = {reinterpret_cast<const u8*>(pw + 1), words * 4, spr};
+		pw += 1 + words;
+		left -= 1 + words;
+		codes++, n++, nu++;
+		u.at_end = left == 0; // 254 in the app: the word after the data
+		u.after = (left || !w.copy) ? pw[0] : w.ph[2];
+		if (got)
+			ahead++;
+		else if (want == 0)
+		{
+			got = true;
+			if (!batch)
+				break;
+		}
+		if (got && (w.qu.size() >= 128 || w.qe.size() >= 32)) // 290
+			break;
+	}
+out:
+	w.pw = pw;
+	w.left = left;
+	w.codes = codes;
+	w.cycle = cycle;
+	w.mode = mode;
+	w.tops = tops;
+	w.base = base;
+	w.ofst = ofst;
+	w.itops = itops;
+	w.dbf = dbf;
+	w.top = top;
+	w.itop = itop;
+	g_forja_rapido_codes += n;
+	g_forja_rapido_upk += nu;
+	g_forja_rapido_exec += ne;
+	g_forja_tandas_ahead += ahead; // 290
+	return got;
+}
+
+// Walks until an event of the kind asked for is waiting (0 UNPACK, 1 program, 2 STROW/STCOL, 3 MPG, 4 DIRECT; -1 to the chain's end).
+static void CadWalkUntil(int want)
+{
+	CadWalk& w = s_cw;
+	// 264 in the app: "Recorrido rápido" on (1), or on this A/B side (2 while "Copia A/B" says B).
+	const int fr = g_forja_rapido.load(std::memory_order_relaxed);
+	const bool fast = fr == 1 || (fr == 2 && g_forja_copia_ab.load(std::memory_order_relaxed) == 1);
+	// 290 in the app: "Recorrido en tandas" on (1), or on this A/B side (2 while "Copia A/B" says B); only with the fast loop.
+	const int tb = g_forja_tandas.load(std::memory_order_relaxed);
+	const bool batch = fast && (tb == 1 || (tb == 2 && g_forja_copia_ab.load(std::memory_order_relaxed) == 1));
+	for (;;)
+	{
+		if ((want == 0 && !w.qu.empty()) || (want == 1 && !w.qe.empty()) || (want == 2 && !w.qr.empty()) || (want == 3 && !w.qm.empty()) ||
+			(want == 4 && !w.qd.empty()))
+			return;
+		if (!w.on)
+			return;
+		if (w.left == 0)
+		{
+			if (!CadNextPiece())
+				return;
+			continue;
+		}
+		if (fast && w.cmd == 0)
+		{
+			if (CadFastRun(w, want, batch))
+				return;
+			if (w.left == 0)
+				continue;
+		}
+		CadStep();
+	}
+}
+
+static void ForjaCadenaBegin(const u32* p)
+{
+	CadWalk& w = s_cw;
+	g_forja_cad_begin++;
+	CadLag(0, p + 26); // 250 in the app
+	if (w.on)
+		CadBad(7, "otra cadena empezó antes del fin de esta");
+	w.copy = false;
+	// 254 in the app: once go isn't 0 the EE may send this chain's unpacks as markers (it read go at the chain's start, after this thread
+	// set it): a difference then doesn't stop the walk (the unpacks need it), it only stops the checks.
+	w.handoff = g_forja_upk_go.load(std::memory_order_acquire) != 0;
+	w.nocheck = false;
+	w.ph = nullptr;
+	CadRelease(p[20] - 1); // 250 in the app: the chains before this one are done with
+	w.index++;
+	if (p[19])
+	{
+		g_forja_cad_skip[p[19] == 1 ? 0 : p[19] == 3 ? 2 : 3]++;
+		return;
+	}
+	const u32 chcr = p[3];
+	const bool chain = ((chcr >> 2) & 3) == 1;
+	if (p[2] && chain)
+	{
+		g_forja_cad_skip[1]++; // starts with a tag's data left: not walked yet
+		return;
+	}
+	if (p[21] >= 4) // 250 in the app: the EE couldn't copy it (4 too big, 5 too many tags, 6 outside the RAM, 7 no buffer free)
+	{
+		g_forja_cad_skip[p[21] & 7]++;
+		return;
+	}
+	if (p[21] == 3) // 251 in the app: copied alone (the copy's own cost measured), not checked here
+		return;
+	w.tadr = p[0];
+	w.asr0 = p[4];
+	w.asr1 = p[5];
+	w.asp = (chcr >> 4) & 3;
+	w.tte = (chcr >> 6) & 1;
+	w.tie = (chcr >> 7) & 1;
+	w.data_next = p[2] != 0; // normal mode: one piece
+	w.data_madr = p[1];
+	w.data_qwc = p[2];
+	w.done = !chain;
+	w.pw = nullptr;
+	w.left = 0;
+	w.cycle = p[6] & 0xffff;
+	w.mode = p[7];
+	w.mask = p[8];
+	w.tops = p[9];
+	w.base = p[10];
+	w.ofst = p[11];
+	w.itops = p[12] & 0x3ff;
+	w.dbf = p[13];
+	w.top = p[14];
+	w.itop = p[15];
+	w.cmd = w.need = w.rowi = 0;
+	w.direct_n = w.direct_w = w.tags = w.codes = 0;
+	if (p[21] == 1) // 250 in the app: read from the copy (252: the copy thread's, as it's written)
+	{
+		w.copy = true;
+		w.prog = reinterpret_cast<const ForjaCadProgress*>(static_cast<uptr>(p[22]) | (static_cast<uptr>(p[23]) << 32));
+		w.cpos = 0;
+		w.done = true;
+		w.data_next = false;
+	}
+	w.qu.clear();
+	w.qe.clear();
+	w.qr.clear();
+	w.qm.clear();
+	w.qd.clear(); // 259 in the app: and the DIRECTs, queued when the EE says it sends a marker for each
+	w.dq = w.copy && p[24] != 0;
+	if (p[16]) // a program the VIF1 queued before this chain: its start comes first
+	{
+		CadExec& e = w.qe.push();
+		e.addr = p[17];
+		e.top = p[14];
+		e.itop = p[15];
+	}
+	w.on = true;
+}
+
+static void ForjaCadenaEndCheck(const u32* p)
+{
+	CadWalk& w = s_cw;
+	if (!w.on)
+		return;
+	CadWalkUntil(-1);
+	if (!w.on)
+		return;
+	if (w.nocheck) // 254 in the app: walked to the end for the unpacks, not checked
+	{
+		w.on = false;
+		return;
+	}
+	if (!w.qu.empty() || !w.qr.empty() || !w.qm.empty())
+	{
+		const u32 a[3] = {w.qu.size(), w.qr.size(), w.qm.size()};
+		const u32 b[3] = {0, 0, 0};
+		CadBad(5, "a la cadena le quedan UNPACK/STROW/MPG que el EE no mandó", a, b, 3);
+		return;
+	}
+	if (w.qe.size() > 1 || (w.qe.size() == 1) != (p[0] != 0))
+	{
+		const u32 a[1] = {w.qe.size()};
+		CadBad(5, "programas que quedan contra el programa en cola del EE", a, p, 1);
+		return;
+	}
+	if (w.qe.size() == 1)
+	{
+		const CadExec& e = w.qe.front();
+		const u32 a[3] = {e.addr, e.top, e.itop};
+		if (a[0] != p[1] || a[1] != p[2] || a[2] != p[3])
+		{
+			CadBad(1, "el programa que queda en cola", a, p + 1, 3);
+			return;
+		}
+		g_forja_cad_late_exec++;
+	}
+	const u32 a[12] = {w.cycle, w.mode, w.mask, w.tops, w.base, w.ofst, w.itops, w.dbf, w.cmd, w.tags, w.direct_n, w.direct_w};
+	u32 b[12];
+	for (int i = 0; i < 12; i++)
+		b[i] = p[4 + i];
+	b[0] &= 0xffff;
+	b[8] &= 0x7f;
+	if (std::memcmp(a, b, sizeof(a)) != 0)
+	{
+		CadBad(6, "al final: STCYCL MODE MASK TOPS BASE OFST ITOPS DBF orden etiquetas DIRECT palabras", a, b, 12);
+		return;
+	}
+	g_forja_cad_ok++;
+	g_forja_cad_codes += w.codes;
+	g_forja_cad_tags += w.tags;
+	w.on = false;
+}
+
+// 250 in the app: the check, then the chain's copy goes back to the EE (this thread doesn't read it after this).
+static void ForjaCadenaEnd(const u32* p)
+{
+	CadLag(1, p + 17);
+	ForjaCadenaEndCheck(p);
+	s_cw.on = false;
+	s_cw.copy = false;
+	s_cw.handoff = s_cw.nocheck = false; // 254 in the app
+	CadRelease(p[16]);
+}
+
+static void ForjaCadenaUnpack(const vifStruct& vif, const VIFregisters& regs, const u8* data, u32 size)
+{
+	CadWalk& w = s_cw;
+	CadWalkUntil(0);
+	if (!w.on)
+		return;
+	const u32 got[12] = {vif.tag.addr, static_cast<u32>(vif.cmd) & 0x7f, vif.usn, vif.start_aligned, static_cast<u32>(vif.cl), regs.num,
+		static_cast<u32>(regs.cycle.cl) | (static_cast<u32>(regs.cycle.wl) << 8), regs.mode, regs.mask, regs.top, regs.itop, size};
+	if (w.qu.empty())
+	{
+		CadBad(5, "un UNPACK del EE que la cadena no tiene (dirección orden usn alineado cl num STCYCL MODE MASK TOP ITOP tamaño)", got, got, 12);
+		return;
+	}
+	const CadUpk u = w.qu.front();
+	w.qu.pop();
+	const u32 want[12] = {u.addr, u.cmd, u.usn, u.sa, 0, u.num, u.cycle, u.mode, u.mask, u.top, u.itop, u.words * 4 + 4};
+	if (std::memcmp(want, got, sizeof(want)) != 0)
+	{
+		CadBad(0, "UNPACK (dirección orden usn alineado cl num STCYCL MODE MASK TOP ITOP tamaño)", want, got, 12);
+		return;
+	}
+	g_forja_cad_upk++;
+	bool spr = false;
+	for (u32 i = 0; i < u.ns; i++)
+	{
+		spr |= u.s[i].spr;
+		(u.s[i].spr ? g_forja_cad_spr_bytes : g_forja_cad_ram_bytes) += u.s[i].bytes;
+	}
+	u32 at = 0;
+	if (!CadSlicesEqual(u.s, u.ns, data, 0, u.words * 4, &at))
+	{
+		s_upk_good = 0; // 254 in the app
+		g_forja_cad_data_diff[spr ? 1 : 0]++;
+		const int late = w.index >= 1000 ? 1 : 0; // 250 in the app
+		if (s_cad_data_reports[late] < (late ? 6u : 2u))
+		{
+			s_cad_data_reports[late]++;
+			printf("[cadena] cadena %u%s: los datos de un UNPACK cambiaron (byte %u de %u, %s, a VU %04x orden %02x)\n", w.index,
+				w.copy ? " (copia)" : "", at, u.words * 4, spr ? "scratchpad" : "RAM", u.addr, u.cmd);
+			fflush(stdout);
+		}
+	}
+	else if (u.ns == 1 && size == u.words * 4 + 4) // 254 in the app: the word after the data too (split ones: the EE's buffer's word)
+	{
+		u32 ee_after;
+		std::memcpy(&ee_after, data + u.words * 4, 4);
+		if (ee_after != u.after)
+		{
+			s_upk_good = 0;
+			const u64 nb = ++g_forja_upk_after_bad[u.at_end ? 1 : 0];
+			if (nb <= 3)
+			{
+				printf("[cadena] cadena %u: la palabra después de un UNPACK (%s, orden %02x, %u palabras, a VU %04x): copia %08x, EE %08x\n",
+					w.index, u.at_end ? "al final del pedazo" : "dentro del pedazo", u.cmd, u.words, u.addr, u.after, ee_after);
+				fflush(stdout);
+			}
+		}
+		else
+		{
+			g_forja_upk_good++;
+			if (++s_upk_good >= 65536 && g_forja_cadena_mode.load(std::memory_order_relaxed) >= 3)
+			{
+				int zero = 0;
+				if (g_forja_upk_go.compare_exchange_strong(zero, 1))
+				{
+					printf("[cadena] UNPACK desde la copia: 65.536 seguidos iguales (con la palabra de después) en la cadena %u: prendido\n", w.index);
+					fflush(stdout);
+				}
+			}
+		}
+	}
+}
+
+static void ForjaCadenaExec(u32 addr, u32 top, u32 itop)
+{
+	CadWalk& w = s_cw;
+	CadWalkUntil(1);
+	if (!w.on)
+		return;
+	const u32 got[3] = {addr, top, itop};
+	if (w.qe.empty())
+	{
+		CadBad(5, "un programa del EE que la cadena no tiene (dirección TOP ITOP)", got, got, 3);
+		return;
+	}
+	const CadExec e = w.qe.front();
+	w.qe.pop();
+	const u32 want[3] = {e.addr, e.top, e.itop};
+	if (std::memcmp(want, got, sizeof(want)) != 0)
+	{
+		CadBad(1, "programa (dirección TOP ITOP)", want, got, 3);
+		return;
+	}
+	g_forja_cad_exec++;
+	if (w.handoff) // 256 in the app: a full one in a walk whose programs may go as bits
+		g_forja_prog_checked++;
+}
+
+static void ForjaCadenaMicro(u32 addr, const u8* data, u32 size)
+{
+	CadWalk& w = s_cw;
+	CadWalkUntil(3);
+	if (!w.on)
+		return;
+	const u32 got[2] = {addr, size};
+	if (w.qm.empty())
+	{
+		CadBad(5, "un MPG del EE que la cadena no tiene (dirección bytes)", got, got, 2);
+		return;
+	}
+	CadMpg& m = w.qm.front();
+	const u32 want[2] = {(m.addr + m.done) & 0x3fff, std::min(size, m.bytes - m.done)};
+	if (want[0] != got[0] || want[1] != got[1])
+	{
+		CadBad(2, "MPG (dirección bytes)", want, got, 2);
+		return;
+	}
+	u32 at = 0;
+	if (!CadSlicesEqual(m.s, m.ns, data, m.done, size, &at))
+	{
+		bool spr = false;
+		for (u32 i = 0; i < m.ns; i++)
+			spr |= m.s[i].spr;
+		g_forja_cad_data_diff[spr ? 1 : 0]++;
+	}
+	m.done += size;
+	if (m.done == m.bytes)
+	{
+		w.qm.pop();
+		g_forja_cad_mpg++;
+	}
+}
+
+static void ForjaCadenaRow(u32 col, const u32* data)
+{
+	CadWalk& w = s_cw;
+	CadWalkUntil(2);
+	if (!w.on)
+		return;
+	if (w.qr.empty())
+	{
+		CadBad(5, "un STROW/STCOL del EE que la cadena no tiene", data, data, 4);
+		return;
+	}
+	const CadRow r = w.qr.front();
+	w.qr.pop();
+	if (r.col != col || std::memcmp(r.w, data, 16) != 0)
+	{
+		const u32 a[5] = {r.col, r.w[0], r.w[1], r.w[2], r.w[3]};
+		const u32 b[5] = {col, data[0], data[1], data[2], data[3]};
+		CadBad(3, "STROW/STCOL (columna fila)", a, b, 5);
+		return;
+	}
+	g_forja_cad_rows++;
+}
+
+// 254 in the app, "UNPACK desde la copia": an unpack the walk has, run as MTVU_VIF_UNPACK runs the EE's (the same state: the 249-253
+// checked each field against the EE's, and the data and the word after it against what the EE sent).
+static void CadUpkRun(const CadUpk& u)
+{
+	alignas(16) static u8 s_tmp[4096 + 32];
+	vifStruct& vif = vu1Thread.vif;
+	VIFregisters& regs = vu1Thread.vifRegs;
+	vif.tag.addr = u.addr;
+	vif.tag.size = u.words;
+	vif.tag.cmd = u.cmd;
+	vif.cmd = static_cast<int>(u.cmd);
+	vif.pass = 1;
+	vif.cl = 0;
+	vif.usn = static_cast<u8>(u.usn);
+	vif.start_aligned = static_cast<u8>(u.sa);
+	regs.cycle.cl = static_cast<u8>(u.cycle & 0xff);
+	regs.cycle.wl = static_cast<u8>(u.cycle >> 8);
+	regs.mode = u.mode;
+	regs.num = u.num;
+	regs.mask = u.mask;
+	regs.top = u.top;
+	regs.itop = u.itop;
+	const u8* data = u.s[0].p;
+	if (u.at_end) // the word after the data isn't the copy's next one: the piece's word 2
+	{
+		const u32 bytes = u.words * 4;
+		std::memcpy(s_tmp, data, bytes);
+		std::memcpy(s_tmp + bytes, &u.after, 4);
+		data = s_tmp;
+	}
+	MTVU_Unpack(const_cast<u8*>(data), regs);
+}
+
+// 254 in the app: the EE's marker for the chain's next UNPACK.
+// 257 in the app: bytes off..off+bytes of a code's data, from its slices (as CadSlicesEqual reads them).
+static bool CadSlicesCopy(const CadSlice* s, u32 ns, u8* out, u32 off, u32 bytes)
+{
+	u32 pos = 0;
+	for (u32 i = 0; i < ns && bytes; i++)
+	{
+		const u32 len = s[i].bytes;
+		if (off >= pos + len)
+		{
+			pos += len;
+			continue;
+		}
+		const u32 start = off - pos;
+		const u32 n = std::min(len - start, bytes);
+		std::memcpy(out, s[i].p + start, n);
+		out += n;
+		bytes -= n;
+		off += n;
+		pos += len;
+	}
+	return bytes == 0;
+}
+
+// 257 in the app, "MPG desde la copia": the chain's next MPG piece from the walk, checked against the EE's address and bytes (false: no
+// walk or another piece; go 2 as for an unpack).
+static bool ForjaCadenaMicroCopia(u32 addr, u8* out, u32 size)
+{
+	CadWalk& w = s_cw;
+	w.handoff = true;
+	if (w.on)
+		CadWalkUntil(3);
+	bool ok = w.on && w.copy && !w.qm.empty() && size <= 0x4000;
+	if (ok)
+	{
+		CadMpg& m = w.qm.front();
+		ok = ((m.addr + m.done) & 0x3fff) == addr && std::min(size, m.bytes - m.done) == size && CadSlicesCopy(m.s, m.ns, out, m.done, size);
+		if (ok)
+		{
+			m.done += size;
+			if (m.done == m.bytes)
+				w.qm.pop();
+			g_forja_mpg_run++;
+			return true;
+		}
+	}
+	if (++g_forja_mpg_lost <= 4)
+	{
+		printf("[cadena] cadena %u: un MPG desde la copia sin recorrido o distinto (dirección %x bytes %u en=%u cola=%u)\n", w.index, addr, size,
+			w.on ? 1u : 0u, w.qm.size());
+		fflush(stdout);
+	}
+	int one = 1;
+	g_forja_upk_go.compare_exchange_strong(one, 2);
+	return false;
+}
+
+// 259 in the app, "DIRECT desde la copia": the chain's next DIRECT from the walk. h: its words, top bit set if the EE sends it from here
+// (else the EE sent it whole and it's only taken off the queue). Sent: its bytes go into PATH1's buffer, its GIF packets are read as a
+// program's XGKICKs are, and its packet goes to the GS thread (one, for the EE's one notice). None or different: go 2 (the EE stops).
+static void ForjaCadenaDirectCopia(u32 h)
+{
+	CadWalk& w = s_cw;
+	const bool send = (h >> 31) != 0;
+	const u32 words = h & 0x7fffffffu;
+	w.handoff = true;
+	if (w.on)
+		CadWalkUntil(4);
+	bool ok = w.on && w.copy && w.dq && !w.qd.empty();
+	CadDirect d = {};
+	if (ok)
+	{
+		d = w.qd.front();
+		w.qd.pop();
+		ok = d.words == words && d.ns <= 8;
+	}
+	if (!ok)
+	{
+		if (++g_forja_direct_lost <= 4)
+		{
+			printf("[cadena] cadena %u: un DIRECT desde la copia sin recorrido o distinto (palabras %u, recorrido %u, pedazos %u, en=%u cola=%u, %s)\n",
+				w.index, words, d.words, d.ns, w.on ? 1u : 0u, w.qd.size(), send ? "para mandar" : "mandado entero");
+			fflush(stdout);
+		}
+		int one = 1;
+		g_forja_upk_go.compare_exchange_strong(one, 2);
+		if (!send)
+			return;
+		d.ns = 0; // nothing to send: an empty packet keeps the GS thread's count right
+	}
+	if (!send)
+	{
+		g_forja_direct_skip++;
+		return;
+	}
+	Gif_Path& p1 = gifUnit.gifPath[GIF_PATH_1];
+	const u32 before = vu1Thread.mtvuInterrupts.load(std::memory_order_relaxed);
+	u32 bytes = 0;
+	for (u32 i = 0; i < d.ns; i++)
+	{
+		p1.CopyGSPacketData(const_cast<u8*>(d.s[i].p), d.s[i].bytes);
+		bytes += d.s[i].bytes;
+	}
+	// Every GIF packet in it (ExecuteGSPacketMTVU stops at each EOP); one that doesn't end here is counted (it waits for more data,
+	// as a program's would).
+	for (u32 guard = 0; p1.curOffset < p1.curSize && guard < 65536; guard++)
+	{
+		const u32 at = p1.curOffset;
+		p1.ExecuteGSPacketMTVU();
+		if (p1.curOffset == at)
+		{
+			g_forja_direct_partial++;
+			break;
+		}
+	}
+	// 261 in the app: the packet still open (a tag's data or the packet's EOP still to come with the next DIRECT).
+	g_forja_direct_open_vu = p1.curOffset < p1.curSize || !p1.gifTag.tag.EOP;
+	p1.FinishGSPacketMTVU();
+	vu1Thread.semaXGkick.Post(); // Tell MTGS a path1 packet is complete
+	const u32 after = vu1Thread.mtvuInterrupts.load(std::memory_order_relaxed);
+	if (after & ~before & (VU_Thread::InterruptFlagSignal | VU_Thread::InterruptFlagFinish | VU_Thread::InterruptFlagLabel))
+		g_forja_direct_ad++;
+	g_forja_direct_run++;
+	g_forja_direct_bytes += bytes;
+}
+
+// 256 in the app, "Programas desde la copia": the chain's next program from the walk (false: none; go 2 as for an unpack).
+static bool ForjaCadenaExecCopia(CadExec& out)
+{
+	CadWalk& w = s_cw;
+	w.handoff = true;
+	if (w.on && w.qe.empty()) // 290: one already queued needs no call
+		CadWalkUntil(1);
+	if (!w.on || w.qe.empty())
+	{
+		if (++g_forja_prog_lost <= 4)
+		{
+			printf("[cadena] cadena %u: un programa desde la copia sin recorrido (en=%u cola=%u)\n", w.index, w.on ? 1u : 0u, w.qe.size());
+			fflush(stdout);
+		}
+		int one = 1;
+		g_forja_upk_go.compare_exchange_strong(one, 2);
+		return false;
+	}
+	out = w.qe.front();
+	w.qe.pop();
+	g_forja_prog_run++;
+	return true;
+}
+
+static void ForjaCadenaUpkCopia()
+{
+	CadWalk& w = s_cw;
+	w.handoff = true;
+	if (w.on && w.qu.empty()) // 290
+		CadWalkUntil(0);
+	if (!w.on || !w.copy || w.qu.empty() || w.qu.front().ns != 1 || w.qu.front().words > 1024)
+	{
+		if (++g_forja_upk_lost <= 4)
+		{
+			printf("[cadena] cadena %u: un UNPACK desde la copia sin recorrido (en=%u copia=%u cola=%u)\n", w.index, w.on ? 1u : 0u,
+				w.copy ? 1u : 0u, w.qu.size());
+			fflush(stdout);
+		}
+		int one = 1;
+		g_forja_upk_go.compare_exchange_strong(one, 2);
+		if (w.on && !w.qu.empty())
+			w.qu.pop();
+		return;
+	}
+	CadUpkRun(w.qu.front()); // 290: from the queue itself, not a copy (CadUpkRun doesn't touch the queues)
+	w.qu.pop();
+	g_forja_upk_run++;
+}
+#endif
 
 // Called on Saving/Loading states...
 bool SaveStateBase::mtvuFreeze()
@@ -461,6 +1865,15 @@ void VU_Thread::Reset()
 	m_cached_read_pos = 0; // vk-285-84
 	m_defer_kicks = false;
 	m_kick_pending = false;
+	MTGS::s_forja_mtvu_pending = 0; // 248 in the app: the GS notices held for the old programs go with them
+	s_cw.on = false; // 249 in the app: the chain being checked goes with the ring
+	s_cw.handoff = s_cw.nocheck = false; // 254 in the app
+	g_forja_upk_chain_prog = nullptr;
+	g_forja_upk_chain_on = false;
+	s_ev.pend = 0; // 255 in the app
+	s_ev.progs = 0; // 256 in the app
+	std::memset(s_ev.bits, 0, sizeof(s_ev.bits));
+	s_ev.fbrst_sent = ~0u;
 	m_orbis_batch = g_orbis_mtvu_batch.load(std::memory_order_relaxed) != 0; // vk-285-90
 	m_orbis_ring_limit = OrbisRingLimitWords(buffer_size);
 	std::memset(&vif, 0, sizeof(vif));
@@ -479,52 +1892,9 @@ void VU_Thread::ExecuteRingBuffer()
 #if defined(PCSX2_PS4_VM_BOOT)
 	PS4ThreadAffinity::PinCurrentThread("VU1", 3);
 #endif
-
-	for (;;)
-	{
-		{
-			PS4_WORKER_SCOPE(VUIdle);
-			const unsigned long long t0 = __builtin_ia32_rdtsc(); // eerec-281
-			g_orbis_vu_waiting.store(1, std::memory_order_relaxed); // vk-285-29
-#if defined(PCSX2_PS4_VM_BOOT)
-			PS4ThreadCPUMetrics::Sample(PS4ThreadCPUMetrics::Role::VU1);
-			// Forja SX2: a game's profile can move the VU1 (the L3+R3 menu's Núcleos row).
-			PS4ThreadAffinity::RepinIfPlanChanged("VU1", 3);
-#endif
-			if (g_orbis_mtvu_spin.load(std::memory_order_relaxed)) // vk-285-84
-				semaEvent.WaitForWorkWithSpin();
-			else
-				semaEvent.WaitForWork();
-			g_orbis_vu_waiting.store(0, std::memory_order_relaxed);
-			g_orbis_vu_idle_ticks += __builtin_ia32_rdtsc() - t0;
-			OrbisCpuSample(2); // eerec-285
-			OrbisVUProfStart(); // vk-285-29
-		}
-		if (m_shutdown_flag.load(std::memory_order_acquire))
-			break;
-
-		while (m_ato_read_pos.load(std::memory_order_relaxed) != GetWritePos())
-		{
-			u32 tag = Read();
-#if defined(PCSX2_PS4_VM_BOOT)
-			// (AI-assisted) Avoid a clock check for every VU command in a busy ring.
-			if ((++cpu_sample_commands & 255) == 0)
-			{
-				PS4ThreadCPUMetrics::Sample(PS4ThreadCPUMetrics::Role::VU1);
-				// Forja SX2: in heavy scenes the ring never empties, so the check above the wait is not reached for minutes:
-				// with Plan B picked in play the VU1 stayed on core 3, where the GS had just moved (2026-10-16, Tales).
-				PS4ThreadAffinity::RepinIfPlanChanged("VU1", 3);
-			}
-#endif
-			switch (tag)
-			{
-				case MTVU_VU_EXECUTE:
-				{
-					VU1.cycle = 0;
-					s32 addr = Read();
-					vifRegs.top = Read();
-					vifRegs.itop = Read();
-					vuFBRST = Read();
+	// 256 in the app, "Programas desde la copia": a program's run (MTVU_VU_EXECUTE's, with VU1.cycle, TOP, ITOP and vuFBRST set), also for
+	// the programs a count marker brings from the walk. hist_pos: the ring position the history shows.
+	const auto forja_run_exec = [&](s32 addr, s32 hist_pos) {
 					if (addr != -1)
 						VU1.VI[REG_TPC].UL = addr & 0x7FF;
 					// vk-285-80: the lighting program's count, checked before it runs.
@@ -554,17 +1924,31 @@ void VU_Thread::ExecuteRingBuffer()
 							}
 						}
 					}
-					OrbisHist(1, addr == -1 ? 0xffffu : static_cast<u32>(addr & 0x7ff) * 8, vifRegs.top & 0x3ff, static_cast<u32>(m_read_pos - 5), 0);
+					OrbisHist(1, addr == -1 ? 0xffffu : static_cast<u32>(addr & 0x7ff) * 8, vifRegs.top & 0x3ff, static_cast<u32>(hist_pos), 0);
 					// vk-285-82: the state each run starts from, for the long-run log after it.
 					const u32 orbis_start_tpc = (VU1.VI[REG_TPC].UL & 0x7ff) * 8;
 					const u16 orbis_start_vi3 = VU1.VI[3].US[0], orbis_start_vi4 = VU1.VI[4].US[0];
 					const u32 orbis_start_q0 = reinterpret_cast<const u32*>(VU1.Mem)[0];
 					CpuVU1->SetStartPC(VU1.VI[REG_TPC].UL << 3);
 #if defined(PCSX2_PS4_VM_BOOT)
+					// 261 in the app: a program with a DIRECT's GIF packet still open in PATH1 (on the PS2 its XGKICK would wait for the rest):
+					// counted, told once, and the copy stops for what's left of the game (the EE then sends every DIRECT whole).
+					if (g_forja_direct_open_vu) [[unlikely]]
+					{
+						g_forja_direct_open_vu = false;
+						if (++g_forja_direct_mixed <= 4)
+						{
+							printf("[cadena] un programa del VU1 con un paquete de un DIRECT abierto (%llu): se apaga la copia\n",
+								static_cast<unsigned long long>(g_forja_direct_mixed));
+							fflush(stdout);
+						}
+						int one = 1;
+						g_forja_upk_go.compare_exchange_strong(one, 2);
+					}
 					// 208 in the app: the clock read on one run in 8, picked at random (a fixed one in 8 could keep landing on the same program
 					// in a repeating list), its time counted 8 times. Two rdtsc a run were ~1-2 % of the VU1 thread at Shadow of the Colossus'
 					// ~280,000 runs a second (the 207's samples: the instructions right after each rdtsc). The runs and cycles stay exact.
-					static u32 s_forja_vu1_pick = 0x2545f491u; // the VU thread only
+					alignas(64) static u32 s_forja_vu1_pick = 0x2545f491u; // the VU thread only (257: a line of its own)
 					s_forja_vu1_pick = s_forja_vu1_pick * 1664525u + 1013904223u;
 					const bool forja_timed = (s_forja_vu1_pick >> 29) == 0;
 					const u64 forja_t0 = forja_timed ? __builtin_ia32_rdtsc() : 0;
@@ -574,6 +1958,12 @@ void VU_Thread::ExecuteRingBuffer()
 					const u32 forja_program = (orbis_start_tpc / 8) & 2047;
 					if ((g_forja_vu1_skip[forja_program >> 5].load(std::memory_order_relaxed) >> (forja_program & 31)) & 1)
 						g_forja_vu1_skipped_runs.fetch_add(1, std::memory_order_relaxed);
+					// 235 in the app, "VU1 a mano" ([Forja] VU1AMano; ForjaVU1Mano.cpp): Shadow of the Colossus's program 0x05b0 by hand, or
+					// compared with microVU. It checks the code at the addresses the run goes through; false: microVU as always.
+					else if (forja_program == (0x5b0 / 8) && g_forja_vu1_mano.load(std::memory_order_relaxed) != 0 &&
+							 ForjaVU1Mano(vu1RunCycles, vifRegs.top))
+					{
+					}
 					else
 #endif
 					{
@@ -663,6 +2053,81 @@ void VU_Thread::ExecuteRingBuffer()
 						g_orbis_vu1_dump_request.store(0, std::memory_order_relaxed);
 						OrbisVU1Dump();
 					}
+	};
+
+	for (;;)
+	{
+		{
+			PS4_WORKER_SCOPE(VUIdle);
+			const unsigned long long t0 = __builtin_ia32_rdtsc(); // eerec-281
+			g_orbis_vu_waiting.store(1, std::memory_order_relaxed); // vk-285-29
+#if defined(PCSX2_PS4_VM_BOOT)
+			PS4ThreadCPUMetrics::Sample(PS4ThreadCPUMetrics::Role::VU1);
+			// Forja SX2: a game's profile can move the VU1 (the L3+R3 menu's Núcleos row).
+			PS4ThreadAffinity::RepinIfPlanChanged("VU1", 3);
+#endif
+			if (g_orbis_mtvu_spin.load(std::memory_order_relaxed)) // vk-285-84
+				semaEvent.WaitForWorkWithSpin();
+			else
+				semaEvent.WaitForWork();
+			g_orbis_vu_waiting.store(0, std::memory_order_relaxed);
+			g_orbis_vu_idle_ticks += __builtin_ia32_rdtsc() - t0;
+			OrbisCpuSample(2); // eerec-285
+			OrbisVUProfStart(); // vk-285-29
+		}
+		if (m_shutdown_flag.load(std::memory_order_acquire))
+			break;
+
+		while (m_ato_read_pos.load(std::memory_order_relaxed) != GetWritePos())
+		{
+			u32 tag = Read();
+#if defined(PCSX2_PS4_VM_BOOT)
+			// (AI-assisted) Avoid a clock check for every VU command in a busy ring.
+			if ((++cpu_sample_commands & 255) == 0)
+			{
+				PS4ThreadCPUMetrics::Sample(PS4ThreadCPUMetrics::Role::VU1);
+				// Forja SX2: in heavy scenes the ring never empties, so the check above the wait is not reached for minutes:
+				// with Plan B picked in play the VU1 stayed on core 3, where the GS had just moved (2026-10-16, Tales).
+				PS4ThreadAffinity::RepinIfPlanChanged("VU1", 3);
+			}
+#endif
+			switch (tag)
+			{
+				case MTVU_VU_EXECUTE:
+				{
+					VU1.cycle = 0;
+					s32 addr = Read();
+					vifRegs.top = Read();
+					vifRegs.itop = Read();
+					vuFBRST = Read();
+					if (s_cw.on) // 249 in the app, "Cadena en bruto" (check)
+						ForjaCadenaExec(static_cast<u32>(addr), vifRegs.top, vifRegs.itop);
+					forja_run_exec(addr, m_read_pos - 5); // 256 in the app: the run (forja_run_exec, at the top), shared with the programs from the copy
+					break;
+				}
+				case MTVU_FORJA_MPG_COPIA: // 257 in the app, "MPG desde la copia": as MTVU_VU_WRITE_MICRO, the bytes from the walk
+				{
+					const u32 vu_micro_addr = Read();
+					const u32 size = Read();
+					OrbisHist(4, vu_micro_addr, size, 0, 0);
+					alignas(16) static u8 s_mpg[0x4000];
+					if (!ForjaCadenaMicroCopia(vu_micro_addr, s_mpg, size) || vu_micro_addr + size > 0x4000)
+						break;
+					g_forja_mpg_total++;
+					if (g_forja_vu1_ahorro.load(std::memory_order_relaxed) && std::memcmp(&VU1.Micro[vu_micro_addr], s_mpg, size) == 0)
+					{
+						g_forja_mpg_same++;
+						break;
+					}
+					CpuVU1->Clear(vu_micro_addr, size);
+					std::memcpy(&VU1.Micro[vu_micro_addr], s_mpg, size);
+					break;
+				}
+				case MTVU_FORJA_DIRECT_COPIA: // 259 in the app, "DIRECT desde la copia"
+				{
+					const u32 h = Read();
+					OrbisHist(5, h, 0, 0, 0);
+					ForjaCadenaDirectCopia(h);
 					break;
 				}
 				case MTVU_VU_WRITE_MICRO:
@@ -670,6 +2135,8 @@ void VU_Thread::ExecuteRingBuffer()
 					u32 vu_micro_addr = Read();
 					u32 size = Read();
 					OrbisHist(4, vu_micro_addr, size, 0, 0); // vk-285-80
+					if (s_cw.on) // 249 in the app
+						ForjaCadenaMicro(vu_micro_addr, reinterpret_cast<const u8*>(&buffer[m_read_pos]), size);
 					// 152 in the app ("Ahorro del VU1"): God of War II uploads microcode ~3,400 times a second (vm-eediag, 2026-11-20). Each
 					// Clear empties the quick table and the pipeline state, and the next runs search the programs again (bcmp, mVUcompileJIT).
 					// Bytes equal to what is there change nothing: the translated programs stay right, as if no upload had come.
@@ -690,21 +2157,28 @@ void VU_Thread::ExecuteRingBuffer()
 					u32 vu_data_addr = Read();
 					u32 size = Read();
 					OrbisHist(3, vu_data_addr >> 4, size, 0, 0); // vk-285-80
+					g_forja_cad_other += s_cw.on; // 249 in the app: not from the VIF1 (counted)
 					Read(&VU1.Mem[vu_data_addr], size);
 					break;
 				}
 				case MTVU_VU_WRITE_VIREGS:
 					OrbisHist(5, 0, 0, 0, 0); // vk-285-80
+					g_forja_cad_other += s_cw.on; // 249 in the app
 					Read(&VU1.VI, size_u32(32));
 					break;
 				case MTVU_VU_WRITE_VFREGS:
 					OrbisHist(5, 1, 0, 0, 0); // vk-285-80
+					g_forja_cad_other += s_cw.on; // 249 in the app
 					Read(&VU1.VF, size_u32(4*32));
 					break;
 				case MTVU_VIF_WRITE_COL:
+					if (s_cw.on) // 249 in the app
+						ForjaCadenaRow(1, &buffer[m_read_pos]);
 					Read(&vif.MaskCol, sizeof(vif.MaskCol));
 					break;
 				case MTVU_VIF_WRITE_ROW:
+					if (s_cw.on) // 249 in the app
+						ForjaCadenaRow(0, &buffer[m_read_pos]);
 					Read(&vif.MaskRow, sizeof(vif.MaskRow));
 					break;
 				case MTVU_VIF_UNPACK:
@@ -714,12 +2188,16 @@ void VU_Thread::ExecuteRingBuffer()
 					ReadRegs(&vifRegs);
 					u32 size = Read();
 					OrbisHist(2, (vif.tag.addr >> 4) & 0x3ff, vif.tag.cmd & 0xff, vifRegs.num, size); // vk-285-80
+					if (s_cw.on) // 249 in the app
+						ForjaCadenaUnpack(vif, vifRegs, reinterpret_cast<const u8*>(&buffer[m_read_pos]), size);
 					MTVU_Unpack(&buffer[m_read_pos], vifRegs);
 					m_read_pos += size_u32(size);
 					break;
 				}
 				case MTVU_VIF1_TRAMO: // 167 in the app, "VIF en tramos"
 				{
+					if (s_cw.on) // 249 in the app: another way of the VIF1's (main.cpp leaves the check off with it)
+						CadBad(7, "llegó un tramo del VIF");
 					const u32 words = Read();
 					ForjaTramoState s;
 					s.cycle = Read();
@@ -734,6 +2212,8 @@ void VU_Thread::ExecuteRingBuffer()
 				}
 				case MTVU_VIF_UNPACK_PTR: // 175 in the app, "VIF sin copia": straight from the game's RAM
 				{
+					if (s_cw.on) // 249 in the app
+						CadBad(7, "llegó un UNPACK sin copia");
 					u32 vif_copy_size = static_cast<u32>((uptr)&vif.StructEnd - (uptr)&vif.tag);
 					Read(&vif.tag, vif_copy_size);
 					ReadRegs(&vifRegs);
@@ -746,6 +2226,8 @@ void VU_Thread::ExecuteRingBuffer()
 				}
 				case MTVU_VIF_UNPACK_CHECK: // 175 in the app: the copy against the game's RAM now, then the copy unpacked
 				{
+					if (s_cw.on) // 249 in the app
+						CadBad(7, "llegó un UNPACK sin copia comprobado");
 					u32 vif_copy_size = static_cast<u32>((uptr)&vif.StructEnd - (uptr)&vif.tag);
 					Read(&vif.tag, vif_copy_size);
 					ReadRegs(&vifRegs);
@@ -759,6 +2241,42 @@ void VU_Thread::ExecuteRingBuffer()
 					// The unpack's own bytes: VifUnpack is given 4 more (the word after them, which an unpack may read).
 					ForjaVifNoCopyChecked(reinterpret_cast<const u8*>(copy), live, size >= 4 ? size - 4 : size, sampled);
 					MTVU_Unpack(const_cast<u32*>(copy), vifRegs);
+					break;
+				}
+				case MTVU_FORJA_CADENA: // 249 in the app, "Cadena en bruto" (check)
+					ForjaCadenaBegin(&buffer[m_read_pos]);
+					m_read_pos += kCadBeginWords;
+					break;
+				case MTVU_FORJA_CADENA_FIN: // 249 in the app
+					ForjaCadenaEnd(&buffer[m_read_pos]);
+					m_read_pos += kCadEndWords;
+					break;
+				case MTVU_FORJA_UPK_COPIA: // 254 in the app, "UNPACK desde la copia" (255: how many, in one marker)
+				{
+					// 256 in the app: the top bit says the programs' bits follow (1 a program, 0 an unpack); copied before the walk runs.
+					// 258: bit 30 (without bits) says the last one is a program, sent right away.
+					const u32 h = Read();
+					const u32 n = std::min<u32>(h & 0x3fffffffu, 1024u);
+					u32 bits[32];
+					const u32 nb = (h >> 31) ? (n + 31) >> 5 : 0;
+					const u32 last_prog = (!(h >> 31) && ((h >> 30) & 1) && n) ? n - 1 : ~0u;
+					for (u32 i = 0; i < nb; i++)
+						bits[i] = Read();
+					for (u32 i = 0; i < n; i++)
+					{
+						if (i == last_prog || (nb && ((bits[i >> 5] >> (i & 31)) & 1)))
+						{
+							CadExec e;
+							if (!ForjaCadenaExecCopia(e))
+								continue;
+							VU1.cycle = 0;
+							vifRegs.top = e.top;
+							vifRegs.itop = e.itop;
+							forja_run_exec(static_cast<s32>(e.addr), m_read_pos);
+						}
+						else
+							ForjaCadenaUpkCopia();
+					}
 					break;
 				}
 				case MTVU_NULL_PACKET:
@@ -799,6 +2317,7 @@ __ri void VU_Thread::WaitOnSize(s32 size)
 		if (readPos <= m_write_pos || readPos > m_write_pos + size + _4kb)
 			return;
 	}
+	MTGS::ForjaFlushMtvuIf(2); // 248 in the app: before waiting for the VU thread (it may wait for the GS thread)
 	struct OrbisRingTimer { unsigned long long t0 = __builtin_ia32_rdtsc(); ~OrbisRingTimer() { g_orbis_ee_vuring_ticks += __builtin_ia32_rdtsc() - t0; } } orbis_ring_timer; // eerec-281
 	OrbisEEWaitScope orbis_wait; // vk-285-8
 	for (;;)
@@ -847,6 +2366,7 @@ void VU_Thread::OrbisWaitLapStart(s32 null_pos)
 	if (readPos != 0 && readPos <= null_pos) [[likely]]
 		return;
 	m_orbis_lap_waits++;
+	MTGS::ForjaFlushMtvuIf(2); // 248 in the app
 	struct OrbisRingTimer { unsigned long long t0 = __builtin_ia32_rdtsc(); ~OrbisRingTimer() { g_orbis_ee_vuring_ticks += __builtin_ia32_rdtsc() - t0; } } orbis_ring_timer;
 	OrbisEEWaitScope orbis_wait;
 	do
@@ -887,6 +2407,22 @@ void VU_Thread::ReserveSpace(s32 size)
 #if defined(PCSX2_PS4)
 	if (!ForjaVifT::OnThread() && ForjaVifT::Pending()) // 195 in the app: the EE writes the ring only after the VIF thread's queue
 		ForjaVifT::FullDrain(6);
+	if (s_ev.pend && !ForjaVifT::OnThread()) // 255 in the app: the markers counted so far go first, in the same room
+	{
+		const u32 n = s_ev.pend, nb = s_ev.progs ? (n + 31) >> 5 : 0; // 256: and the programs' bits
+		s_ev.pend = 0;
+		s_ev.progs = 0;
+		g_forja_upk_marks++;
+		ReserveSpace(size + 2 + static_cast<s32>(nb));
+		Write(MTVU_FORJA_UPK_COPIA);
+		Write(n | (nb ? 0x80000000u : 0u));
+		for (u32 i = 0; i < nb; i++)
+		{
+			Write(s_ev.bits[i]);
+			s_ev.bits[i] = 0;
+		}
+		return;
+	}
 #endif
 	pxAssert(m_write_pos < buffer_size);
 	pxAssert(size < buffer_size);
@@ -1140,11 +2676,21 @@ bool VU_Thread::BeginKickBatch()
 
 void VU_Thread::OrbisVsyncRefresh()
 {
+#if defined(PCSX2_PS4)
+	if (s_ev.pend) // 257 in the app: what a frame left counted goes now
+		ForjaUpkFlush();
+#endif
 	m_orbis_batch = g_orbis_mtvu_batch.load(std::memory_order_relaxed) != 0;
 }
 
 void VU_Thread::EndKickBatch(bool was_deferring)
 {
+#if defined(PCSX2_PS4)
+	// 255 in the app: the batch's last markers, with its kick. 258: always again (the 257 sent them only when this thread waited for work
+	// or 256 were counted: the VU thread started later and the EE's work went up; reading this thread's waiting flag was ~1 % of the EE).
+	if (s_ev.pend)
+		ForjaUpkFlush();
+#endif
 	m_defer_kicks = was_deferring;
 	if (!was_deferring)
 		FlushKick();
@@ -1161,8 +2707,11 @@ void VU_Thread::WaitVU()
 #if defined(PCSX2_PS4)
 	if (!ForjaVifT::OnThread() && ForjaVifT::Pending()) // 195 in the app: the VU1 isn't done while the VIF thread has work queued
 		ForjaVifT::FullDrain(7);
+	if (s_ev.pend) // 255 in the app: the VU1 isn't done while markers are only counted
+		ForjaUpkFlush();
 #endif
 	FlushKick(); // vk-285-84: WaitForEmpty takes a spinning or sleeping thread as done
+	MTGS::ForjaFlushMtvuIf(2); // 248 in the app: the VU thread may be waiting for the GS thread to read its packets
 	const unsigned long long t0 = __builtin_ia32_rdtsc(); // eerec-281
 	OrbisEEWaitScope orbis_wait; // vk-285-8
 	semaEvent.WaitForEmpty();
@@ -1170,13 +2719,14 @@ void VU_Thread::WaitVU()
 }
 
 // Forja SX2 (compilation 135): the cycle skip in sixteenths of a VU1 program's cycles, -1 when the row's quarters rule (ExecuteVU).
-std::atomic<int> g_forja_skip16{-1};
+alignas(64) std::atomic<int> g_forja_skip16{-1}; // 257 in the app: a line of its own (the EE reads it at each program)
 
 #if defined(PCSX2_PS4)
 // 195 in the app, "VIF en su hilo": a VU1 program started by the VIF thread. Only the ring; the EE's parts of ExecuteVU go to the EE's
 // next event (ForjaVifT::ApplyPending): the MTVU GIF transfer, and the cycle skip's cycles (Instant VU1 is on: no busy time).
 void VU_Thread::ForjaExecuteVUFromVifThread(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 {
+	s_ev.fbrst_sent = ~0u; // 256 in the app: its FBRST isn't tracked
 	ReserveSpace(5);
 	{
 		const s32 wp = m_write_pos;
@@ -1207,6 +2757,25 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 {
 	MTVU_LOG("MTVU - ExecuteVU!");
 	Get_MTVUChanges(); // Clear any pending interrupts
+#if defined(PCSX2_PS4)
+	// 256 in the app, "Programas desde la copia": in a chain whose unpacks already go as markers, a program the VIF1 starts goes from the copy.
+	// 258: right away, as the last of the count (2 words: the unpacks counted before it and the program), not as a bit sent later: the 256
+	// and 257 started the VU1's programs later and the EE's work went up with it. g_forja_copia_ab 0: whole (the 255's way).
+	if (g_forja_vif1_exec && g_forja_upk_chain_on && fbrst == s_ev.fbrst_sent && (++s_ev.prog_n & 255) != 0 &&
+		g_forja_cadena_mode.load(std::memory_order_relaxed) >= 4 && !ForjaVifT::OnThread()) // 259: no A/B (the 258's tied)
+	{
+		const u32 n = s_ev.pend + 1;
+		s_ev.pend = 0; // so ReserveSpace doesn't put them in front again
+		ReserveSpace(2);
+		Write(MTVU_FORJA_UPK_COPIA);
+		Write(n | 0x40000000u); // bit 30: the last one is a program
+		CommitWritePos();
+		g_forja_upk_marks++;
+		g_forja_prog_copia++;
+	}
+	else
+#endif
+	{
 	ReserveSpace(5);
 	{
 		// vk-285-90: written through a local pointer; m_write_pos (which the stores might alias, as far as the
@@ -1221,6 +2790,10 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 		m_write_pos = wp + 5;
 	}
 	CommitWritePos();
+#if defined(PCSX2_PS4)
+	s_ev.fbrst_sent = fbrst; // 256 in the app: this thread's vuFBRST now
+#endif
+	}
 	// vk-285-90: the kick (a locked add on the semaphore state, which also waits for this thread's pending
 	// stores to reach the cache) before the MTGS packet, so the ring stores just written drain with it and
 	// the MTGS ring's stores drain in the background. The data packets before it (unpacks, memory and
@@ -1260,6 +2833,33 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* data, u32 size, int nocopy)
 {
 	MTVU_LOG("MTVU - VifUnpack!");
+#if defined(PCSX2_PS4)
+	// 254 in the app, "UNPACK desde la copia": in a chain the VU thread walks, once its copy is done, a marker in the unpack's place (not a
+	// split one: data in nVif's buffer, with another word after it than the copy's).
+	if (const ForjaCadProgress* const pr = g_forja_upk_chain_prog)
+	{
+		// 255 in the app: from the chain's start, not only once its copy is done (state 0, being copied: this thread's walk waits for the
+		// copy, up to 2 s; in the 254 it waited ~100 times a session). A copy that fails after (state 4-6: none in the 250-254) is lost.
+		if (nocopy == 0 && data != nVif[1].buffer && (g_forja_upk_chain_on || pr->state.load(std::memory_order_acquire) <= 1))
+		{
+			g_forja_upk_chain_on = true;
+			g_forja_upk_copia++;
+			if (ForjaVifT::OnThread()) // 255: counted only on the EE
+			{
+				ReserveSpace(2);
+				Write(MTVU_FORJA_UPK_COPIA);
+				Write(1u);
+				CommitWritePos();
+				OrbisDataKick();
+				return;
+			}
+			if (++s_ev.pend >= 1024)
+				ForjaUpkFlush();
+			return;
+		}
+		(data == nVif[1].buffer ? g_forja_upk_split : g_forja_upk_ring)++;
+	}
+#endif
 	const u32 vif_copy_size = (u32)((uptr)&_vif.StructEnd - (uptr)&_vif.tag);
 	const bool with_data = nocopy != 2; // 175 in the app (176: 3 is a sampled check, of a page already used)
 	const s32 words = 1 + size_u32(vif_copy_size) + size_u32(sizeof(VIFregistersMTVU)) + 1 + (with_data ? size_u32(size) : 0) +
@@ -1359,9 +2959,212 @@ void VU_Thread::Vif1TramoEnd(u32 words, const ForjaTramoState& s, u32 packet, u3
 	m_orbis_unpacks += unpacks;
 }
 
+#if defined(PCSX2_PS4)
+// 261 in the app: the GIF's walk over the DIRECTs sent from the copy (EE only). left: the bytes of an open tag's data still to come; eop:
+// the last tag's EOP (true between packets); ad_open: that open tag has A+D registers in the part still to come; open: a packet left open
+// for the next DIRECT. A whole line of its own: the first build put it next to the VU thread's s_forja_vu1_pick (written every run).
+struct alignas(64) ForjaGifWalk
+{
+	u32 left = 0;
+	bool eop = true, ad_open = false, open = false;
+};
+ForjaGifWalk g_forja_gw; // not static: the compiler split the static one into its fields (one landed next to s_forja_vu1_pick again)
+
+// 261 in the app: a DIRECT's bytes walked as the GIF would, from where g left off. aviso: an A+D to SIGNAL (0x60), FINISH (0x61), LABEL
+// (0x62) or TRXDIR (0x53), or A+D's the walk can't read (still to come); odd: a tag header split between two DIRECTs, or more than 512
+// tags. Only the tags' headers and the A+D's register bytes are read.
+static void ForjaDirectWalk(const u8* p, u32 bytes, ForjaGifWalk& g, bool& aviso, bool& odd)
+{
+	u32 off = 0;
+	if (g.left)
+	{
+		const u32 n = std::min(g.left, bytes);
+		g.left -= n;
+		off = n;
+		if (g.ad_open)
+			aviso = true;
+	}
+	for (u32 tags = 0; off < bytes; tags++)
+	{
+		if (tags >= 512 || off + 16 > bytes)
+		{
+			odd = true;
+			g.open = true;
+			return;
+		}
+		u64 lo, hi;
+		std::memcpy(&lo, p + off, sizeof(lo));
+		std::memcpy(&hi, p + off + 8, sizeof(hi));
+		const u32 nloop = static_cast<u32>(lo & 0x7fff);
+		const u32 flg = static_cast<u32>((lo >> 58) & 3);
+		const u32 nregs = ((static_cast<u32>(lo >> 60) - 1) & 0xf) + 1;
+		const u32 len = flg == 0 ? nregs * nloop * 16 : flg == 1 ? ((nregs * nloop + 1) >> 1) * 16 : nloop * 16;
+		off += 16;
+		g.eop = ((lo >> 15) & 1) != 0;
+		g.ad_open = false;
+		const u32 have = std::min(len, bytes - off); // its data in this DIRECT
+		if (flg == 0 && nloop)
+		{
+			u32 admask = 0;
+			for (u32 k = 0; k < nregs; k++)
+				if (((hi >> (4 * k)) & 0xf) == 0xe)
+					admask |= 1u << k;
+			if (admask)
+			{
+				for (u32 q = 0, k = 0; q * 16 < have; q++, k = (k + 1 == nregs) ? 0 : k + 1)
+				{
+					if ((admask >> k) & 1)
+					{
+						const u8 r = p[off + q * 16 + 8];
+						if (r == 0x60 || r == 0x61 || r == 0x62 || r == 0x53)
+							aviso = true;
+					}
+				}
+				g.ad_open = have < len;
+			}
+		}
+		if (have < len)
+		{
+			g.left = len - have;
+			g.open = true;
+			return;
+		}
+		off += len;
+	}
+	g.open = g.left != 0 || !g.eop;
+}
+
+// 259 in the app, "DIRECT desde la copia" (Vif_Codes.cpp's _vifCode_Direct, its first data): in a chain whose DIRECTs go as markers, this
+// one's marker. Sent from the copy (true: the caller takes its data as done) when it's a DIRECT (not HL) whole in this piece, the copy still
+// good, the GIF idle with nothing queued (the MTVU notice then takes the fast way, as a program's does), the A/B's side B and (261, "Avisos
+// a tiempo") no A+D to SIGNAL, FINISH, LABEL or TRXDIR: those go whole, so the EE's GIF acts on them right away (from the copy they reached
+// the EE when the VU thread got there, 12-18 ms late: the frame's FINISH too, and Shadow lost ~0,9 FPS in the 259's side B). A packet left
+// open goes on from the copy with the next DIRECT (the GIF waits for it on the PS2 too); a program starting in between is counted on the VU
+// thread ("mixed"). The 260's rule (open ones whole) sent the big uploads whole and lost the EE's gain: gone.
+int VU_Thread::ForjaDirect(bool hl, u32 words, u32 avail, const u8* data)
+{
+	if (ForjaVifT::OnThread())
+		return 0;
+	const bool cont = g_forja_gw.open; // this DIRECT brings the rest of a packet sent from the copy
+	int why = -1;
+	if (hl)
+		why = 0;
+	else if (avail < words)
+		why = 1;
+	else if (!cont && (gifUnit.stat.APATH != 0 || gifUnit.stat.PSE || gifUnit.stat.DIR || gifUnit.stat.P1Q || gifUnit.stat.P2Q ||
+						  gifUnit.stat.P3Q || gifUnit.gsSIGNAL.queued || !gifUnit.gifPath[GIF_PATH_2].isDone() ||
+						  !gifUnit.gifPath[GIF_PATH_3].isDone()))
+		why = 2;
+	else if (g_forja_upk_go.load(std::memory_order_relaxed) != 1)
+		why = 3;
+	else if (!cont && g_forja_copia_ab.load(std::memory_order_relaxed) == 0)
+		why = 5;
+	if (why < 0)
+	{
+		ForjaGifWalk g = g_forja_gw;
+		bool aviso = false, odd = false;
+		ForjaDirectWalk(data, words * 4, g, aviso, odd);
+		if (!cont && (aviso || odd))
+			why = aviso ? 4 : 7;
+		else
+		{
+			if (odd)
+			{
+				g_forja_direct_why[7]++;
+				g = {}; // lost track: taken as closed
+			}
+			g_forja_gw = g;
+		}
+	}
+	if (why >= 0 && cont)
+	{
+		// The rest of a packet sent from the copy can't go from the copy: counted, told once, and the copy stops.
+		if (++g_forja_direct_why[6] <= 4)
+		{
+			printf("[cadena] el resto de un paquete de un DIRECT desde la copia va entero (razón %d): se apaga la copia\n", why);
+			fflush(stdout);
+		}
+		int one = 1;
+		g_forja_upk_go.compare_exchange_strong(one, 2);
+	}
+	const bool send = why < 0;
+	ReserveSpace(2);
+	Write(MTVU_FORJA_DIRECT_COPIA);
+	Write(words | (send ? 0x80000000u : 0u));
+	CommitWritePos();
+	if (!send)
+	{
+		g_forja_gw = {};
+		OrbisDataKick();
+		g_forja_direct_entero++;
+		g_forja_direct_why[why]++;
+		return 0;
+	}
+	KickAfterWrite();
+	gifUnit.TransferGSPacketData(GIF_TRANS_MTVU, NULL, 0); // the GS thread's notice: the packet this thread hands over for it
+	g_forja_direct_copia++;
+	return 1;
+}
+
+// 261 in the app (Vif1_Dma.cpp, at a chain's end): the GIF walk starts over. A packet still open there (its rest never came from the copy)
+// is counted with the rests that went whole, and the copy stops.
+void ForjaDirectChainEnd()
+{
+	if (g_forja_gw.open)
+	{
+		if (++g_forja_direct_why[6] <= 4)
+		{
+			printf("[cadena] una cadena termina con un paquete de un DIRECT abierto: se apaga la copia\n");
+			fflush(stdout);
+		}
+		int one = 1;
+		g_forja_upk_go.compare_exchange_strong(one, 2);
+	}
+	g_forja_gw = {};
+}
+
+// 255 in the app, "Marcas juntas": the counted markers written alone (2 words), committed, with a kick (deferred in a VIF1 batch).
+void VU_Thread::ForjaUpkFlush()
+{
+	if (!s_ev.pend || ForjaVifT::OnThread())
+		return;
+	const u32 n = s_ev.pend, nb = s_ev.progs ? (n + 31) >> 5 : 0; // 256: and the programs' bits
+	s_ev.pend = 0;
+	s_ev.progs = 0;
+	ReserveSpace(2 + static_cast<s32>(nb));
+	Write(MTVU_FORJA_UPK_COPIA);
+	Write(n | (nb ? 0x80000000u : 0u));
+	for (u32 i = 0; i < nb; i++)
+	{
+		Write(s_ev.bits[i]);
+		s_ev.bits[i] = 0;
+	}
+	CommitWritePos();
+	OrbisDataKick();
+	g_forja_upk_marks++;
+	g_forja_upk_flush++;
+}
+#endif
+
 void VU_Thread::WriteMicroMem(u32 vu_micro_addr, const void* data, u32 size)
 {
 	MTVU_LOG("MTVU - WriteMicroMem!");
+#if defined(PCSX2_PS4)
+	// 257 in the app, "MPG desde la copia" (VifCadenaEnBruto = 5): in a chain whose unpacks go as markers, an MPG piece the VIF1 sends goes
+	// as its address and bytes (~1 MB a chain the EE no longer copies into the ring); this thread takes the bytes from its walk.
+	if (g_forja_vif1_mpg && g_forja_upk_chain_on && size && g_forja_cadena_mode.load(std::memory_order_relaxed) >= 5 &&
+		!ForjaVifT::OnThread()) // 259: no A/B (the 258's tied)
+	{
+		ReserveSpace(3);
+		Write(MTVU_FORJA_MPG_COPIA);
+		Write(vu_micro_addr);
+		Write(size);
+		CommitWritePos();
+		OrbisDataKick();
+		g_forja_mpg_copia++;
+		return;
+	}
+#endif
 	ReserveSpace(3 + size_u32(size));
 	Write(MTVU_VU_WRITE_MICRO);
 	Write(vu_micro_addr);
@@ -1419,6 +3222,17 @@ void VU_Thread::WriteRow(vifStruct& _vif)
 	ReserveSpace(1 + size_u32(sizeof(_vif.MaskRow)));
 	Write(MTVU_VIF_WRITE_ROW);
 	Write(&_vif.MaskRow, sizeof(_vif.MaskRow));
+	CommitWritePos();
+	OrbisDataKick(); // vk-285-90
+}
+
+// 249 in the app, "Cadena en bruto" (check): a VIF1 chain's start (28 words since the 250) or end (20), from the EE (Vif1_Dma.cpp).
+void VU_Thread::ForjaCadenaWrite(bool end, const u32* words)
+{
+	const u32 n = end ? kCadEndWords : kCadBeginWords;
+	ReserveSpace(1 + static_cast<s32>(n));
+	Write(end ? MTVU_FORJA_CADENA_FIN : MTVU_FORJA_CADENA);
+	Write(words, n * 4);
 	CommitWritePos();
 	OrbisDataKick(); // vk-285-90
 }

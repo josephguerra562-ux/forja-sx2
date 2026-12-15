@@ -10,6 +10,7 @@
 #include "GS/Renderers/Common/GSRenderer.h"
 #include "common/AlignedMalloc.h"
 #include "common/Console.h"
+#include "ForjaGsTime.h" // "GS en la grafica" meter
 
 GSClut::GSClut(GSLocalMemory* mem)
 	: m_mem(mem)
@@ -218,6 +219,8 @@ bool GSClut::WriteTest(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 
 void GSClut::Write(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 {
+	ForjaGsTime::Scope forja_clut(ForjaGsTime::Clut); // "GS en la grafica" meter: a palette load
+	ForjaGsTime::NoteClutLoad();
 	m_write.TEX0 = TEX0;
 	m_write.TEXCLUT = TEXCLUT;
 	m_read.dirty = true;
@@ -316,6 +319,7 @@ void GSClut::WriteCLUT_NULL(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT
 #if 0
 void GSClut::Read(const GIFRegTEX0& TEX0)
 {
+	ForjaGsTime::Scope forja_clut(ForjaGsTime::Clut); // the meter
 	if(m_read.IsDirty(TEX0))
 	{
 		m_read.TEX0 = TEX0;
@@ -363,6 +367,7 @@ void GSClut::Read(const GIFRegTEX0& TEX0)
 
 void GSClut::Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA)
 {
+	ForjaGsTime::Scope forja_clut(ForjaGsTime::Clut); // the meter
 	if (m_read.IsDirty(TEX0, TEXA))
 	{
 		m_read.TEX0 = TEX0;

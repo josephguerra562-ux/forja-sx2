@@ -378,8 +378,25 @@ void normBranchCompile(microVU& mVU, u32 branchPC)
 #include <atomic>
 extern std::atomic<bool> g_forja_vu_jump_inline; // microVU.cpp
 
+// 283 in the app, "Estado en una sola copia" (with "Banderas muertas", 153; /data/ForjaSX2/vm-vu1-estado-copias turns it off). At a
+// JR/JALR whose status flag isn't kept exact, the next block is looked up with this block's status instance (xS, in flagInfo) in
+// its state, and that state needs an exact match (needExactMatch isn't 0): the same target was compiled once per instance. Shadow's
+// 282 (2026-12-13): its vertex loops 36 -> 118 blocks, the VU1's code 1.03 -> 1.59 MB, 17.3 FPS against 20.0. A block entered
+// without an exact status flag knows only its latest instance (mVUsetFlags: xStatus[(xS - 1) & 3] = 0, the others -1), so moving
+// that one into instance 0 and handing on xS = 1 gives the target the same flag with one state for every jump.
+extern std::atomic<bool> g_forja_vu1_status_one_copy; // pcsx2/MTVU.cpp
+extern std::atomic<u64> g_forja_vu1_status_one_copy_jumps;
 void normJumpCompile(mV, microFlagCycles& mFC, bool isEvilJump)
 {
+	if (mVU.index && doSFlagInsts && !(mVUregs.needExactMatch & 1) && g_forja_vu1_status_one_copy.load(std::memory_order_relaxed))
+	{
+		const uint last = static_cast<uint>((((mVUregs.flagInfo >> 2) & 3) - 1) & 3);
+		if (last != 0)
+			xMOV(gprF0, getFlagReg(last));
+		mVUregs.flagInfo = static_cast<u8>((mVUregs.flagInfo & ~0x0c) | (1 << 2));
+		g_forja_vu1_status_one_copy_jumps.fetch_add(1, std::memory_order_relaxed);
+	}
+	ForjaMacOneCopy(mVU); // 286 in the app (microVU_Flags.inl): xM = 0 in the state the target is looked up with
 	memcpy(&mVUpBlock->pStateEnd, &mVUregs, sizeof(microRegInfo));
 	mVUsetupBranch(mVU, mFC);
 	mVUbackupRegs(mVU);

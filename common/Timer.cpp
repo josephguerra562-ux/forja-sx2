@@ -63,12 +63,23 @@ namespace Common
 		return static_cast<Value>(ns * s_counter_frequency);
 	}
 #else
+#if defined(PCSX2_PS4)
+} // namespace Common
+extern "C" uint64_t ps4_monotonic_ns(void); // ps4/runtime/ps4_runtime.cpp (258 in the app, "Reloj sin choques")
+namespace Common
+{
+	Timer::Value Timer::GetCurrentValue()
+	{
+		return static_cast<Value>(ps4_monotonic_ns()); // the same nanoseconds, without the seconds-and-nanoseconds round trip
+	}
+#else
 	Timer::Value Timer::GetCurrentValue()
 	{
 		struct timespec tv;
 		clock_gettime(CLOCK_MONOTONIC, &tv);
 		return ((Value)tv.tv_nsec + (Value)tv.tv_sec * 1000000000);
 	}
+#endif
 
 	double Timer::ConvertValueToNanoseconds(Timer::Value value)
 	{

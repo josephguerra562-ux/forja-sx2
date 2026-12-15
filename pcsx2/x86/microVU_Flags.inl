@@ -268,9 +268,52 @@ __fi void mVUsetFlags(mV, microFlagCycles& mFC, int forja_mac_skip = 0)
 #define shuffleMac     ((bMac[3] << 6) | (bMac[2] << 4) | (bMac[1] << 2) | bMac[0])
 #define shuffleClip    ((bClip[3] << 6) | (bClip[2] << 4) | (bClip[1] << 2) | bClip[0])
 
+// 284 in the app: "Estado en una sola copia" (the 283's, microVU_Branch.inl normJumpCompile) at every branch, not only at a JR/JALR.
+// The 283 (2026-12-13) took the VU1's code from 2,752 to 2,481 blocks, but Shadow's vertex loops stayed at 112-118 blocks for 30 PC:
+// their conditional back edge isn't asked for an exact status flag either (its flag pass meets the way out's JR, dead), so it handed
+// its xS on and every turn of the loop came back under another state. Here every branch end whose status flag isn't exact hands on
+// xS = 1 with the latest instance moved into instance 0: the next block knows only that one (mVUsetFlags). Idempotent after
+// normJumpCompile's (xS is 1 already). Same switch and marker (vm-vu1-estado-copias).
+#include <atomic>
+extern std::atomic<bool> g_forja_vu1_status_one_copy; // pcsx2/MTVU.cpp
+extern std::atomic<u64> g_forja_vu1_status_one_copy_branches;
+// 286 in the app, "MAC en una sola copia" (with "Estado en una sola copia"; /data/ForjaSX2/vm-vu1-mac-copias turns it off). A branch
+// always hands on its MAC instance index (xM, flagInfo bits 4-5), and the next block's state needs an exact match, so each xM gives
+// another copy of it (PCSX2's own "Might help with number of blocks" note). But a block always starts writing the MAC flag at instance 0
+// (mVUsetFlags: xM = 0) and reads the handed-on xM only in getLastFlagInst, for a program end without an exact MAC flag: "the latest
+// instance is xM - 1". With an exact MAC flag (the shuffle below puts it in order and getLastFlagInst says 3) xM is just dropped; without
+// it, the latest instance is copied into instance 3 first, so getLastFlagInst finds it with xM = 0. Before the 286 (VU1BanderasMuertas
+// = 3 for Shadow) the dead MAC flag would multiply the blocks as the dead status flag did in the 282.
+extern std::atomic<bool> g_forja_vu1_mac_one_copy; // pcsx2/MTVU.cpp
+extern std::atomic<u64> g_forja_vu1_mac_one_copy_moves;
+static __fi void ForjaMacOneCopy(microVU& mVU)
+{
+	if (!mVU.index || !doMFlagInsts || !g_forja_vu1_mac_one_copy.load(std::memory_order_relaxed))
+		return;
+	const uint xm = (mVUregs.flagInfo >> 4) & 3;
+	if (xm == 0)
+		return;
+	if (!__Mac && ((xm - 1) & 3) != 3)
+	{
+		xMOV(gprT1, ptr32[&mVU.macFlag[(xm - 1) & 3]]);
+		xMOV(ptr32[&mVU.macFlag[3]], gprT1);
+		g_forja_vu1_mac_one_copy_moves.fetch_add(1, std::memory_order_relaxed);
+	}
+	mVUregs.flagInfo = static_cast<u8>(mVUregs.flagInfo & ~0x30);
+}
 // Recompiles Code for Proper Flags on Block Linkings
 __fi void mVUsetupFlags(mV, microFlagCycles& mFC)
 {
+	ForjaMacOneCopy(mVU); // 286 in the app
+	if (mVU.index && doSFlagInsts && !__Status && g_forja_vu1_status_one_copy.load(std::memory_order_relaxed) &&
+		((mVUregs.flagInfo >> 2) & 3) != 1)
+	{
+		const uint last = static_cast<uint>((((mVUregs.flagInfo >> 2) & 3) - 1) & 3);
+		if (last != 0)
+			xMOV(gprF0, getFlagReg(last));
+		mVUregs.flagInfo = static_cast<u8>((mVUregs.flagInfo & ~0x0c) | (1 << 2));
+		g_forja_vu1_status_one_copy_branches.fetch_add(1, std::memory_order_relaxed);
+	}
 
 	if (mVUregs.flagInfo & 1)
 	{

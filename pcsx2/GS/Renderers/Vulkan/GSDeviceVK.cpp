@@ -6,6 +6,7 @@
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
 #include "ps4/core/GSProfilePS4.h"
+#include "ForjaGsTime.h" // "GS en la grafica" meter
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
@@ -44,6 +45,15 @@
 #include <unistd.h> // (AI-assisted) access() for the PS4 flip marker
 #include "ps4/core/ForjaFlipThread.h" // 155 in the app, "Flip sin candado"
 extern bool g_orbis_fg_wanted, g_orbis_fg_gave_up; // 156 in the app: below in this file; frame generation keeps the GPU-side flip
+// 221 in the app, "Cuadros generados sin candado" ([Forja] FGSinCandado; ps4/vm/main.cpp): frame generation's presents and the game's
+// go out through the flip thread too (the 155's "Flip sin candado"). Shadow of the Colossus' 180 (2026-11-22): with frame generation
+// on, the GPU-side flip held the bridge's lock for the GPU's time and the GS spent 21 % of its time at the end of each frame.
+extern bool g_forja_fg_free_flip;
+extern bool g_forja_fg_deep; // 222 in the app: six display images ahead while frame generation flips from the flip thread
+#if defined(PCSX2_PS4_VM_BOOT)
+// 280 in the app: set by the GS compute shadow (the risky line, ps4/vm/ForjaPgsSombra.cpp) when it starts; ps4/vm/main.cpp.
+extern "C" int g_forja_gs_shadow_on;
+#endif
 #endif
 
 // vk-285-36, vk-285-38: the GS thread's time in Vulkan calls, by kind (VKOrbisTiming.h), printed
@@ -56,6 +66,11 @@ extern bool g_orbis_fg_wanted, g_orbis_fg_gave_up; // 156 in the app: below in t
 // Forja SX2: frame generation (AMD FSR3 frame interpolation), ported from PS5SX2.
 #include "ps4/core/framegen/ps5_framegen.h"
 #include "ps4/core/framegen/OrbisFrameGenPacing.h"
+#include "ps4/core/framegen/ForjaFrameGenV2.h" // 229 in the app, "Generación v2"
+#include <cstring>
+#include <memory>
+#include <thread> // 229 in the app: the dump's file is written on a thread of its own
+#include <vector>
 #include "VMManager.h" // compilation 127: the disc's serial, for the game's list of effects
 #include <cctype>
 #include <sys/stat.h>
@@ -1085,8 +1100,18 @@ bool GSDeviceVK::CreateAllocator()
 	return true;
 }
 
+// 232 in the app: frames were generated in this game (OrbisFrameGenRecord): more command buffers in the round.
+std::atomic<bool> g_forja_more_command_buffers{false};
+
 bool GSDeviceVK::CreateCommandBuffers()
 {
+#if defined(PCSX2_PS4)
+	// 232 in the app: PCSX2's 3 in the round until frames are generated (ActivateCommandBuffer); vm-vk-5-colas: 5 from the start.
+	m_num_command_buffers = access("/data/ForjaSX2/vm-vk-5-colas", F_OK) == 0 ? static_cast<u32>(NUM_COMMAND_BUFFERS) : 3u;
+	g_forja_more_command_buffers.store(false, std::memory_order_relaxed);
+	printf("Command buffers (232 in the app): %u in the round, room for %u\n", m_num_command_buffers, static_cast<u32>(NUM_COMMAND_BUFFERS));
+	fflush(stdout);
+#endif
 	VkResult res;
 
 	uint32_t frame_index = 0;
@@ -1283,13 +1308,13 @@ void GSDeviceVK::WaitForFenceCounter(u64 fence_counter)
 		return;
 
 	// Find the first command buffer which covers this counter value.
-	u32 index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
+	u32 index = (m_current_frame + 1) % m_num_command_buffers;
 	while (index != m_current_frame)
 	{
 		if (m_frame_resources[index].fence_counter >= fence_counter)
 			break;
 
-		index = (index + 1) % NUM_COMMAND_BUFFERS;
+		index = (index + 1) % m_num_command_buffers;
 	}
 
 	pxAssert(index != m_current_frame);
@@ -1340,8 +1365,8 @@ bool GSDeviceVK::SetGPUPipelineStatisticsEnabled(bool enabled)
 
 void GSDeviceVK::ScanForCommandBufferCompletion()
 {
-	for (u32 check_index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS; check_index != m_current_frame;
-	     check_index = (check_index + 1) % NUM_COMMAND_BUFFERS)
+	for (u32 check_index = (m_current_frame + 1) % m_num_command_buffers; check_index != m_current_frame;
+	     check_index = (check_index + 1) % m_num_command_buffers)
 	{
 		FrameResources& resources = m_frame_resources[check_index];
 		if (resources.fence_counter <= m_completed_fence_counter)
@@ -1743,7 +1768,7 @@ namespace
 		bool on = false, overflow = false;
 		OrbisGpMeta meta[ORBIS_GP_MAX];
 	};
-	OrbisGpFrame s_gp_frame[3]; // GSDeviceVK::NUM_COMMAND_BUFFERS (checked in OrbisGpBegin)
+	OrbisGpFrame s_gp_frame[GSDeviceVK::NUM_COMMAND_BUFFERS]; // 232 in the app: as many as there is room for
 	u64 s_gp_ts[ORBIS_GP_MAX];
 	VkQueryPool s_gp_pool = VK_NULL_HANDLE;
 	bool s_gp_want = false, s_gp_pool_failed = false;
@@ -2361,7 +2386,7 @@ void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 	// Clean up any resources for command buffers between the last known completed buffer and this
 	// now-completed command buffer. If we use >2 buffers, this may be more than one buffer.
 	const u64 now_completed_counter = m_frame_resources[index].fence_counter;
-	u32 cleanup_index = (m_current_frame + 1) % NUM_COMMAND_BUFFERS;
+	u32 cleanup_index = (m_current_frame + 1) % m_num_command_buffers;
 	while (cleanup_index != m_current_frame)
 	{
 		FrameResources& resources = m_frame_resources[cleanup_index];
@@ -2371,7 +2396,7 @@ void GSDeviceVK::WaitForCommandBufferCompletion(u32 index)
 		if (resources.fence_counter > m_completed_fence_counter)
 			CommandBufferCompleted(cleanup_index);
 
-		cleanup_index = (cleanup_index + 1) % NUM_COMMAND_BUFFERS;
+		cleanup_index = (cleanup_index + 1) % m_num_command_buffers;
 	}
 
 	m_completed_fence_counter = now_completed_counter;
@@ -2583,6 +2608,18 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 	if (present_swap_chain && present_swap_chain->IsVideoOut())
 	{
 #if defined(PCSX2_PS4)
+		// 222 in the app: while frame generation flips from the flip thread (221), the frames may go six display images ahead of
+		// the screen instead of four, so the game's next frame does not wait for the generated ones to show (VulkanVideoOut.h).
+		{
+			const bool deep = g_forja_fg_deep && g_orbis_fg_wanted && !g_orbis_fg_gave_up &&
+				ForjaFlipThread::wanted.load(std::memory_order_relaxed) == 2;
+			const std::uint32_t depth = deep ? PS4Port::VulkanVideoOut::ImageCount : PS4Port::VulkanVideoOut::BaseDepth;
+			if (PS4Port::g_forja_videoout_depth.exchange(depth, std::memory_order_relaxed) != depth)
+			{
+				printf("[fg] display images frames may take ahead of the screen: %u (222 in the app)\n", depth);
+				fflush(stdout);
+			}
+		}
 		// Forja SX2: GPU-side flip. The flip is queued behind the submission above, so neither this thread nor the next
 		// frame's BeginPresent waits for the GPU to finish this frame (at 4x that wait was ~6 ms a frame on a PS4 Pro).
 		// Forja SX2 (155 in the app, "Flip sin candado", ForjaFlipThread::wanted 2): the flip thread waits for this submission's fence
@@ -2590,12 +2627,29 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// 156 in the app: not while frame generation is on (its pacing presents generated frames between the game's: the GPU-side
 		// flip, as before).
 		if (m_ps4_gpu_flip_next && ForjaFlipThread::wanted.load(std::memory_order_relaxed) == 2 &&
-			!(g_orbis_fg_wanted && !g_orbis_fg_gave_up)) // frame generation that gave up for this game (Dragon Ball BT4) is off
+			(!(g_orbis_fg_wanted && !g_orbis_fg_gave_up) || g_forja_fg_free_flip)) // frame generation that gave up for this game
+			// (Dragon Ball BT4) is off; 221: with FGSinCandado, frame generation flips from the thread too
 		{
 			if (present_swap_chain->PresentCurrentImageAfterFence(resources.fence))
 			{
 				m_ps4_gpu_flip_next = false;
 				m_ps4_defer_next_flip = false;
+				// 234 in the app: the flips from the thread count for the hang guard below too. On 2026-12-03 a session made its first
+				// flips on the GPU (the guard written) and the rest from the thread (frame generation without the flip lock): the 300 never
+				// came, the game was closed from the PS4's menu, and the next start wrote vm-cpu-flip (the menu then skipped rows).
+#if defined(PCSX2_PS4_VM_BOOT)
+				if (m_ps4_gpu_flip_guard && g_forja_gs_shadow_on) // 280: a hang now is the shadow's test's (below, the GPU-side flip)
+				{
+					m_ps4_gpu_flips_ok = 299;
+					Console.WriteLn("PS4 GS: the GS compute shadow is on, so the flip's hang guard goes now (280)");
+				}
+#endif
+				if (m_ps4_gpu_flip_guard && ++m_ps4_gpu_flips_ok >= 300)
+				{
+					unlink("/data/ForjaSX2/flip-gpu-en-prueba");
+					m_ps4_gpu_flip_guard = false;
+					Console.WriteLn("PS4 GS: 300 flips done (the flip thread's count too, 234), hang guard cleared");
+				}
 				return;
 			}
 			// The flip thread could not take it: the GPU-side flip below, as before.
@@ -2616,7 +2670,16 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 						m_ps4_gpu_flip_guard = true;
 					}
 				}
-				if (++m_ps4_gpu_flips_ok == 300 && m_ps4_gpu_flip_guard)
+#if defined(PCSX2_PS4_VM_BOOT)
+				// 280 in the app: with the GS compute shadow on (the risky line), a hang is its GPU test's (267 to 275 hung the GPU): the
+				// guard goes at once, so it does not turn the GPU-side flip off for the next session (the guardian does the same, 277).
+				if (m_ps4_gpu_flip_guard && g_forja_gs_shadow_on)
+				{
+					m_ps4_gpu_flips_ok = 299;
+					Console.WriteLn("PS4 GS: the GS compute shadow is on, so the flip's hang guard goes now (280)");
+				}
+#endif
+				if (++m_ps4_gpu_flips_ok >= 300 && m_ps4_gpu_flip_guard) // 234: >= (the flip thread's flips count too)
 				{
 					unlink("/data/ForjaSX2/flip-gpu-en-prueba");
 					m_ps4_gpu_flip_guard = false;
@@ -2722,14 +2785,14 @@ bool GSDeviceVK::PS4CompleteDeferredFlip(u64 timeout_ns)
 
 // (AI-assisted) For the MTGS loop before it sleeps: a non-blocking check, since the EE may be
 // waiting for this thread to go idle (WaitGS).
-void PS4GSPollDeferredFlip()
+void PS4GSPollDeferredFlip(bool paused)
 {
 	if (!g_gs_device || g_gs_device->GetRenderAPI() != RenderAPI::Vulkan)
 		return;
 	GSDeviceVK* const dev = GSDeviceVK::GetInstance();
 	if (dev->PS4HasDeferredFlip())
 	{
-		const bool ok = dev->PS4CompleteDeferredFlip(0);
+		const bool ok = dev->PS4CompleteDeferredFlip(paused ? 100000000ull : 0); // 280: paused, its frame's GPU time (MTGS.cpp)
 		if (!ok)
 		{
 			extern void ProbeLog(const char* format, ...);
@@ -2791,15 +2854,38 @@ void GSDeviceVK::CommandBufferCompleted(u32 index)
 	}
 }
 
+// Forja SX2 (232 in the app): "Más colas de comandos" while frames are generated. The GS reuses a command buffer only once the GPU has done
+// it and the flip thread has shown what it presented (ActivateCommandBuffer, WaitVideoOutFlipsUsing). With 3 and frame generation (two
+// presents a frame, the generated one held 2-3 refreshes on screen by the flip thread, the 223), the GS caught up with the one still on
+// screen: Shadow of the Colossus' GS spent 22 / 26 / 40 % of its time in the end of frame at 1x / 2x / 3x (14.7 / 21.4 / 33.2 ms a frame,
+// about the GPU's time for the frame plus the generation's), against 1 % without generated frames, and its frames went 4 -> 5-6
+// refreshes at 2x-3x (herramientas/simulaciones/costo_resolucion.py; simular_costo_2x3x.py: with 4-5 buffers, 4 refreshes at 1x-3x
+// in Fluido and in "Sí"). The round goes 3 -> 5 the first time frames are generated in a game and never back down (a smaller round
+// would lose track of the buffers still in flight); a game without frame generation keeps PCSX2's 3. vm-vk-3-colas keeps 3 always,
+// vm-vk-5-colas makes it 5 from the start for every game.
+
 void GSDeviceVK::MoveToNextCommandBuffer()
 {
-	ActivateCommandBuffer((m_current_frame + 1) % NUM_COMMAND_BUFFERS);
+	ActivateCommandBuffer((m_current_frame + 1) % m_num_command_buffers);
 	InvalidateCachedState();
 	SetInitialState(m_current_command_buffer);
 }
 
 void GSDeviceVK::ActivateCommandBuffer(u32 index)
 {
+	// 232 in the app: the round grows to 5 once frames are generated (see MoveToNextCommandBuffer); the next indexes take it.
+#if defined(PCSX2_PS4)
+	if (m_num_command_buffers < NUM_COMMAND_BUFFERS && g_forja_more_command_buffers.load(std::memory_order_relaxed))
+	{
+		static const bool keep_three = access("/data/ForjaSX2/vm-vk-3-colas", F_OK) == 0;
+		if (!keep_three)
+		{
+			m_num_command_buffers = NUM_COMMAND_BUFFERS;
+			printf("Command buffers (232 in the app): %u in the round now (frame generation)\n", m_num_command_buffers);
+			fflush(stdout);
+		}
+	}
+#endif
 	FrameResources& resources = m_frame_resources[index];
 
 	// Wait for the GPU to finish with all resources for this command buffer.
@@ -4326,15 +4412,17 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 	m_ps4_async_flip = access("/data/ForjaSX2/vm-sync-flip", F_OK) != 0;
 	m_ps4_defer_next_flip = m_ps4_flip_deferred = false;
 	// Forja SX2: flip-gpu-en-prueba still here means the GPU-side flips of the last session never got through their first
-	// 300 frames (a GPU hang or a crash): vm-cpu-flip is written, so the CPU flip stays on until it is deleted.
+	// 300 frames (a GPU hang, a crash or a close from the PS4's menu). 280 in the app: the CPU flip for this session only. It
+	// wrote vm-cpu-flip, which stayed for good and out of sight: written at the 259's start (2026-12-06), every test up to the
+	// 279 ran with the CPU flip and the L3+R3 menu one press behind. vm-cpu-flip is now only a person's choice.
+	bool cpu_flip_this_session = false;
 	if (access("/data/ForjaSX2/flip-gpu-en-prueba", F_OK) == 0)
 	{
 		unlink("/data/ForjaSX2/flip-gpu-en-prueba");
-		if (std::FILE* marker = std::fopen("/data/ForjaSX2/vm-cpu-flip", "w"))
-			std::fclose(marker);
-		Console.Warning("PS4 GS: the last GPU-side flips did not get through their first seconds; vm-cpu-flip written");
+		cpu_flip_this_session = true;
+		Console.Warning("PS4 GS: the last GPU-side flips did not get through their first seconds; the CPU flip for this session only (280)");
 	}
-	m_ps4_gpu_flip = m_ps4_async_flip && access("/data/ForjaSX2/vm-cpu-flip", F_OK) != 0;
+	m_ps4_gpu_flip = m_ps4_async_flip && !cpu_flip_this_session && access("/data/ForjaSX2/vm-cpu-flip", F_OK) != 0;
 	m_ps4_gpu_flip_next = m_ps4_gpu_flip_guard = false;
 	m_ps4_gpu_flips_ok = 0;
 	Console.WriteLn("PS4 GS: VideoOut flip %s (vm-cpu-flip: CPU flip once the frame completes; vm-sync-flip: GPU wait per frame)",
@@ -4803,6 +4891,16 @@ bool g_orbis_fg_fluid = false; // Forja SX2 (compilation 40): main.cpp, [Forja] 
 bool g_orbis_fg_movie = false; // Forja SX2 (compilation 66): main.cpp, a movie playing (no pauses for the speed)
 bool g_orbis_fg_held = false; // Forja 1.06: main.cpp, a PAL game's movie on a 59.94 Hz TV (OrbisFrameGenPacing.h, SetHeld)
 bool g_orbis_fg_gave_up = false; // Forja 1.06: off for this game, it cost speed (OrbisFrameGenPacing.h, GaveUp; main.cpp reads it)
+bool g_forja_fg_free_flip = false; // 221 in the app: main.cpp, [Forja] FGSinCandado (above, at the flip)
+bool g_forja_fg_deep = false; // 222 in the app: main.cpp, with FGSinCandado unless vm-fg-4-imagenes (above, at the flip)
+// 229 in the app, "Generación v2" (ps4/core/framegen/ForjaFrameGenV2.h): main.cpp, [Forja] FGPase (1: the 136 pass; L3+R3 > Imagen >
+// "Cuadros generados") and vm-fg-pase-viejo. Read at every game frame: the row changes it during the game.
+// 231 in the app: the pass, 1 the 136's, 2 v2, 3 "Mezcla" (the two frames mixed, no optical flow).
+std::atomic<int> g_forja_fg_pass{3};
+// 228 in the app, "Generación primero": main.cpp's CPU automático says whether it can still go down (and keeps the CPU from going up
+// while frame generation is on); a pause of the generated frames (the game slow while they were made) asks it for a step down.
+std::atomic<bool> g_forja_fg_cpu_can_lower{false};
+std::atomic<bool> g_forja_fg_lower_request{false};
 std::atomic<unsigned> g_orbis_fg_restart{0}; // Forja 1.06: main.cpp, a new game or frame generation changed in the menu (NewGame)
 // Compilation 136: "Cuadros generados con margen" ([Forja] FGConMargen, main.cpp) and the load it reads: the median of the last 7 vsyncs'
 // EE work against the vsync's time, in thousandths (main.cpp, ForjaSkipInstantVsync, from VMManager::Internal::Throttle).
@@ -4841,6 +4939,32 @@ namespace
 		u64 fluid_frames = 0;     // game frames since fluid_tight last changed (it holds 120 at least)
 		u64 stat_fluid_held = 0;  // game frames paced as "Sí" for that reason
 		double stat_vsyncs = 0.0;
+		// 229 in the app, "Generación v2"
+		u32 v2_flags = 0;        // vm-fg-ver-decisiones: the generated frames show the decisions in colour
+		VkFormat frame_format = VK_FORMAT_UNDEFINED; // the frames' (the swapchain's), for the dump
+		int v2_pass_logged = -1; // the pass the log last named (1: the 136's, 2: v2)
+		// 229 in the app: vm-fg-volcado, three game frames in a row (their pictures, the optical flow and the generated frames) every
+		// 20 s while generating, 12 a game, to /data/ForjaSX2/logs/fg-volcado-<serial>-NN.bin, for the bench on the PC
+		// (herramientas/fg_volcado.py).
+		struct Dump
+		{
+			bool wanted = false;
+			VkBuffer buffer = VK_NULL_HANDLE;
+			VmaAllocation allocation = VK_NULL_HANDLE;
+			u8* map = nullptr;
+			u32 captured = 0;    // frames copied into the buffer (3: waiting for the GPU)
+			u32 made_mask = 0;   // which of them had a generated frame
+			u64 fence = 0;       // the command buffer of the last copy
+			u32 w = 0, h = 0, fw = 0, fh = 0;
+			VkFormat format = VK_FORMAT_UNDEFINED;
+			std::chrono::steady_clock::time_point next{};
+			u32 count = 0;       // dumps written in this game
+			std::string serial;  // the game the count is for (the files are named after it)
+			// 231 in the app: the file is written straight from the buffer (mapped) on a thread of its own, which says here when it is
+			// done; the buffer is freed then. The 229 copied the ~50 MB to the heap first: +48 MB of its 512 at every dump (Downhill
+			// Domination 368 -> 416 MB each time, and the summary took it for a heap that grows 21 MB a minute).
+			std::shared_ptr<std::atomic<bool>> written;
+		} dump;
 	};
 
 	OrbisFrameGenState s_orbis_fg;
@@ -5005,6 +5129,17 @@ void GSDeviceVK::OrbisFrameGenRelease()
 		s.output->Destroy(false);
 	s.output.reset();
 
+	if (s.dump.buffer) // 229 in the app: a dump under way (the GPU is idle: WaitForGPUIdle above)
+	{
+		while (s.dump.written && !s.dump.written->load(std::memory_order_acquire)) // 231: its file being written from the buffer
+			std::this_thread::sleep_for(std::chrono::milliseconds(5));
+		s.dump.written.reset();
+		vmaDestroyBuffer(GetAllocator(), s.dump.buffer, s.dump.allocation);
+		s.dump.buffer = VK_NULL_HANDLE;
+		s.dump.allocation = VK_NULL_HANDLE;
+		s.dump.map = nullptr;
+		s.dump.captured = 0;
+	}
 	printf("[fg] released: %llu game frames, %llu generated\n", static_cast<unsigned long long>(s.fg->frames()),
 		static_cast<unsigned long long>(s.fg->interpolated()));
 	fflush(stdout);
@@ -5053,10 +5188,17 @@ namespace
 				printf("[fg] not generating yet: %u of %u frames since the start or a load\n", p.WarmFrames(), orbis_fg::Pacing::kWindow);
 				break;
 			case orbis_fg::State::Unsteady: // vk-285-135
-				printf("[fg] not generating: the game's frames aren't of one length (%u of the last %u alike; %u to start, %u to go on), "
-					   "so the game's own frames are shown\n",
-					p.SteadyFrames(), orbis_fg::Pacing::kWindow, orbis_fg::Pacing::kSteadyStart, orbis_fg::Pacing::kSteadyKeep);
+			{
+				// 229 in the app: and the pairs of one sum (a 3-4-3-4 cadence counts as steady), with the window's intervals.
+				char last[64] = {};
+				for (u32 i = 0, at = 0; i < orbis_fg::Pacing::kWindow && at + 4 < sizeof(last); i++)
+					at += std::snprintf(last + at, sizeof(last) - at, i ? " %u" : "%u", p.Interval(i));
+				printf("[fg] not generating: the game's frames aren't of one length (%u of the last %u alike; %u to start, %u to go on; "
+					   "%u pairs of one sum, %u to start, %u to go on; the last: %s), so the game's own frames are shown\n",
+					p.SteadyFrames(), orbis_fg::Pacing::kWindow, orbis_fg::Pacing::kSteadyStart, orbis_fg::Pacing::kSteadyKeep,
+					p.PeriodicPairs(), orbis_fg::Pacing::kPairStart, orbis_fg::Pacing::kPairKeep, last);
 				break;
+			}
 			case orbis_fg::State::NotNominal:
 				printf("[fg] not generating: the frame limiter isn't at normal speed (turbo, slow motion, the fast boot) or a video "
 					   "is being captured\n");
@@ -5087,6 +5229,16 @@ namespace
 					   "%.0f%%)\n",
 					p.PauseSeconds(), p.SlowSpeed(), p.PauseFloor());
 				s.logged_state = static_cast<int>(orbis_fg::State::Paused);
+				if (p.CpuLowerAtPause()) // 228 in the app: the CPU automático goes down a step now
+				{
+					g_forja_fg_lower_request.store(true, std::memory_order_relaxed);
+					printf("[fg] generation first (228 in the app): the CPU automático is asked for a step down\n");
+				}
+				break;
+			case orbis_fg::Event::ResumedCpuLower: // 228 in the app
+				printf("[fg] the pause is over: %.0f%% without generated frames against %.0f%% with them, but the CPU automático could go "
+					   "down (228 in the app): not counted, generating again at the lower CPU\n",
+					p.NoFgSpeed(), p.SlowSpeed());
 				break;
 			case orbis_fg::Event::ResumedCostly:
 				printf("[fg] the pause is over: %.0f%% without generated frames against %.0f%% with them, so they cost speed here; "
@@ -5108,6 +5260,140 @@ namespace
 				break;
 		}
 		fflush(stdout);
+	}
+}
+
+namespace
+{
+	// 229 in the app: vm-fg-volcado. The file: "FGV2" and its version (1), the picture's width and height, its Vulkan format, the flow's
+	// width and height, how many frames (3) and which had a generated frame (bits), then for each frame its picture (4 bytes a pixel),
+	// the optical flow (2 x int16 a block: this frame against the one before) and the generated frame (R8G8B8A8; zeros if none).
+	constexpr u32 kDumpFrames = 3;
+
+	void OrbisFrameGenDumpFree(GSDeviceVK& dev, OrbisFrameGenState& s)
+	{
+		if (s.dump.buffer)
+			vmaDestroyBuffer(dev.GetAllocator(), s.dump.buffer, s.dump.allocation);
+		s.dump.buffer = VK_NULL_HANDLE;
+		s.dump.allocation = VK_NULL_HANDLE;
+		s.dump.map = nullptr;
+		s.dump.captured = 0;
+		s.dump.made_mask = 0;
+	}
+
+	// After the interpolator recorded this frame (its images in GENERAL, the barrier for transfer reads included): its copies.
+	void OrbisFrameGenDumpCapture(GSDeviceVK& dev, OrbisFrameGenState& s, VkCommandBuffer cmd, bool made, bool reset)
+	{
+		OrbisFrameGenState::Dump& d = s.dump;
+		if (!d.wanted || !s.fg || d.captured >= kDumpFrames) // 231: kDumpFrames + 1 while its file is being written
+			return;
+		const auto now = std::chrono::steady_clock::now();
+		if (d.captured == 0)
+		{
+			// The files are named after the game (fg-volcado-<serial>-NN.bin): another game doesn't write over them.
+			std::string serial = VMManager::GetDiscSerial();
+			for (char& c : serial)
+				c = (std::isalnum(static_cast<unsigned char>(c)) || c == '-') ? c : '_';
+			if (serial.empty())
+				serial = "sin-disco";
+			if (serial != d.serial)
+			{
+				d.serial = serial;
+				d.count = 0;
+			}
+			if (d.count >= 12)
+				return;
+		}
+		if (d.captured == 0)
+		{
+			if (now < d.next || reset || !made)
+				return;
+			d.w = s.fg->width();
+			d.h = s.fg->height();
+			d.fw = s.fg->flow_width();
+			d.fh = s.fg->flow_height();
+			d.format = s.frame_format;
+			const VkDeviceSize per = VkDeviceSize{d.w} * d.h * 4 * 2 + VkDeviceSize{d.fw} * d.fh * 4;
+			const VkBufferCreateInfo bci = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, nullptr, 0, per * kDumpFrames, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				VK_SHARING_MODE_EXCLUSIVE};
+			const VmaAllocationCreateInfo aci = {VMA_ALLOCATION_CREATE_MAPPED_BIT, VMA_MEMORY_USAGE_GPU_TO_CPU, 0, 0};
+			VmaAllocationInfo ai{};
+			if (vmaCreateBuffer(dev.GetAllocator(), &bci, &aci, &d.buffer, &d.allocation, &ai) != VK_SUCCESS || !ai.pMappedData)
+			{
+				printf("[fg] dump (229): no memory for %.0f MB; not dumping in this game\n", per * kDumpFrames / 1048576.0);
+				fflush(stdout);
+				d.buffer = VK_NULL_HANDLE;
+				d.wanted = false;
+				return;
+			}
+			d.map = static_cast<u8*>(ai.pMappedData);
+			std::memset(d.map, 0, static_cast<size_t>(per * kDumpFrames));
+		}
+		else if (reset)
+		{
+			OrbisFrameGenDumpFree(dev, s); // not three frames in a row: another try in a moment
+			d.next = now + std::chrono::seconds(2);
+			return;
+		}
+		const VkDeviceSize pic = VkDeviceSize{d.w} * d.h * 4;
+		const VkDeviceSize flow = VkDeviceSize{d.fw} * d.fh * 4;
+		const VkDeviceSize base = (pic * 2 + flow) * d.captured;
+		const auto copy = [&](VkImage image, u32 w, u32 h, VkDeviceSize offset) {
+			VkBufferImageCopy region{};
+			region.bufferOffset = offset;
+			region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+			region.imageExtent = {w, h, 1};
+			vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_GENERAL, d.buffer, 1, &region);
+		};
+		copy(s.fg->frame_image(), d.w, d.h, base);
+		copy(s.fg->flow_image(), d.fw, d.fh, base + pic);
+		if (made)
+		{
+			copy(s.fg->output_image(), d.w, d.h, base + pic + flow);
+			d.made_mask |= 1u << d.captured;
+		}
+		d.captured++;
+		if (d.captured == kDumpFrames)
+			d.fence = dev.GetCurrentFenceCounter();
+	}
+
+	// Once the GPU is past the last copy: the file, written on a thread of its own (~50 MB) straight from the buffer (231 in the app:
+	// no copy on the heap), and the buffer freed once that thread is done.
+	void OrbisFrameGenDumpPoll(GSDeviceVK& dev, OrbisFrameGenState& s)
+	{
+		OrbisFrameGenState::Dump& d = s.dump;
+		if (d.captured == kDumpFrames + 1) // its file being written
+		{
+			if (d.written && d.written->load(std::memory_order_acquire))
+			{
+				d.written.reset();
+				OrbisFrameGenDumpFree(dev, s);
+				d.next = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+			}
+			return;
+		}
+		if (d.captured != kDumpFrames || dev.GetCompletedFenceCounter() < d.fence)
+			return;
+		const VkDeviceSize per = VkDeviceSize{d.w} * d.h * 8 + VkDeviceSize{d.fw} * d.fh * 4;
+		vmaInvalidateAllocation(dev.GetAllocator(), d.allocation, 0, VK_WHOLE_SIZE);
+		const u32 header[9] = {0x32564746u /* "FGV2" */, 1u, d.w, d.h, static_cast<u32>(d.format), d.fw, d.fh, kDumpFrames, d.made_mask};
+		const u32 n = d.count++;
+		char path[128];
+		std::snprintf(path, sizeof(path), "/data/ForjaSX2/logs/fg-volcado-%s-%02u.bin", d.serial.c_str(), n);
+		printf("[fg] dump (229): %s, %ux%u, 3 game frames%s\n", path, header[2], header[3], d.count >= 12 ? " (the last of this game)" : "");
+		fflush(stdout);
+		d.captured = kDumpFrames + 1;
+		d.written = std::make_shared<std::atomic<bool>>(false);
+		std::thread([written = d.written, data = static_cast<const u8*>(d.map), size = static_cast<size_t>(per * kDumpFrames),
+						path = std::string(path), header]() {
+			if (FILE* f = std::fopen(path.c_str(), "wb"))
+			{
+				std::fwrite(header, sizeof(header), 1, f);
+				std::fwrite(data, 1, size, f);
+				std::fclose(f);
+			}
+			written->store(true, std::memory_order_release);
+		}).detach();
 	}
 }
 
@@ -5138,6 +5424,24 @@ bool GSDeviceVK::OrbisFrameGenEnsure(u32 w, u32 h, VkFormat format)
 			}
 			s.fg->set_interpolate_module(module);
 			printf("[fg] interpolation: Forja's pass (PS4)\n");
+			// 229 in the app: "Generación v2" (ForjaFrameGenV2.h), made beside the 136 pass; [Forja] FGPase picks one each frame.
+			ps5::framegen::interpolator::v2_modules v2;
+			v2.blocks = g_vulkan_shader_cache->GetComputeShader(forja_fg_v2::kBlocksShader);
+			v2.splat = g_vulkan_shader_cache->GetComputeShader(forja_fg_v2::kSplatShader);
+			v2.cells = g_vulkan_shader_cache->GetComputeShader(forja_fg_v2::kCellsShader);
+			v2.color = g_vulkan_shader_cache->GetComputeShader(forja_fg_v2::kColorShader);
+			v2.blend = g_vulkan_shader_cache->GetComputeShader(forja_fg_v2::kBlendShader); // 231 in the app
+			if (!v2.blocks || !v2.splat || !v2.cells || !v2.color || !v2.blend)
+				printf("[fg] v2 (229): a pass did not compile (blocks %d, project %d, cells %d, colour %d, blend %d); the 136 pass only\n",
+					v2.blocks ? 1 : 0, v2.splat ? 1 : 0, v2.cells ? 1 : 0, v2.color ? 1 : 0, v2.blend ? 1 : 0);
+			s.fg->set_v2_modules(v2); // create() takes them over (and destroys them if one is missing)
+			s.v2_flags = access("/data/ForjaSX2/vm-fg-ver-decisiones", F_OK) == 0 ? forja_fg_v2::kFlagDebug : 0u;
+			s.dump.wanted = access("/data/ForjaSX2/vm-fg-volcado", F_OK) == 0;
+			// 230 in the app: the first dump a minute in, not at the first generated frame (the 229's was God of War II's black intro).
+			s.dump.next = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+			if (s.v2_flags || s.dump.wanted)
+				printf("[fg] v2 (229):%s%s\n", s.v2_flags ? " vm-fg-ver-decisiones (the decisions in colour)" : "",
+					s.dump.wanted ? " vm-fg-volcado (three frames every 20 s from a minute in, 12 a game, to logs/fg-volcado-<serial>-NN.bin)" : "");
 		}
 		else
 			printf("[fg] interpolation: PS5SX2's pass (fg-fsr3-original)\n");
@@ -5176,8 +5480,10 @@ bool GSDeviceVK::OrbisFrameGenEnsure(u32 w, u32 h, VkFormat format)
 
 		s.prepared = false;
 		s.reset_next = true;
-		printf("[fg] ready for %ux%u in %.0f ms; the display at %.2f Hz\n", w, h,
-			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), s.hz);
+		s.frame_format = format; // 229 in the app: for the dump
+		printf("[fg] ready for %ux%u in %.0f ms; the display at %.2f Hz; v2 (229) %s\n", w, h,
+			std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), s.hz,
+			s.fg->v2_ready() ? "ready" : "not available");
 		fflush(stdout);
 	}
 
@@ -5224,6 +5530,11 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	// Fluido makes a costlier picture and takes time from the game's drawing. With it chosen, it is paced as "Sí" while the last 12 vsyncs'
 	// mean use is over 0.92 or the limiter's delay over 0.5 of a vsync (back to Fluido under 0.85 and no delay), each state held 120 game
 	// frames at least so it does not flap.
+	// 230 in the app: with "Generado de una vez" (223) too, as until the 228. The 229 left it out there (in the 228 this rule turned
+	// generation on and off: "Sí" asked for a steady rate the heavy views never have), and Shadow of the Colossus at 3x (2026-11-30) went
+	// from 14.7 game + 14.7 generated frames a second at 97-100 % (the 228: "Sí" held the generated frame 2 of 4 refreshes) to 10.3 + 10.3
+	// at 85 % and gave up (Fluido held it 3 refreshes and the game's frame 1: the GS thread waited ~35 % of its time in the driver's
+	// submit, the frames went 4 -> 5 vsyncs). The on and off is the 229's other change's to fix: "Sí" takes the 3-4-3-4 cadence as steady.
 	if (g_orbis_fg_fluid)
 	{
 		const unsigned load = g_forja_vsync_load.load(std::memory_order_relaxed);
@@ -5246,6 +5557,7 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	s.pacing.SetFluid(g_orbis_fg_fluid && !s.fluid_tight);
 	s.pacing.SetMovie(g_orbis_fg_movie); // compilation 66
 	s.pacing.SetHeld(g_orbis_fg_held); // Forja 1.06
+	s.pacing.SetCpuCanLower(g_forja_fg_cpu_can_lower.load(std::memory_order_relaxed)); // 228 in the app
 	if (const unsigned restart = g_orbis_fg_restart.load(std::memory_order_relaxed); restart != s.restart) // Forja 1.06
 	{
 		s.restart = restart;
@@ -5256,6 +5568,8 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	OrbisFrameGenLogState(s, now, ps2_hz);
 	g_orbis_fg_engaged = decision.engaged;
 	g_orbis_fg_gave_up = s.pacing.GaveUp(); // Forja 1.06
+
+	OrbisFrameGenDumpPoll(*this, s); // 229 in the app: vm-fg-volcado, the file once the GPU is done
 
 	// A status line every 10 s, generating or not.
 	if (s.stat_start == std::chrono::steady_clock::time_point{})
@@ -5291,6 +5605,13 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 		if (s.stat_fluid_held > 0) // compilation 139
 			printf("[fg] %.1f game frames a second paced as \"Si\" instead of Fluido: the last vsyncs had no room (Fluido con margen)\n",
 				s.stat_fluid_held / secs);
+		// 229 in the app: what the v2 passes decided over these 10 s.
+		if (ps5::framegen::interpolator::v2_stats v2s; s.fg && s.fg->take_v2_stats(v2s))
+			printf("[fg] v2 (229): %u frames, %.1f%% of the blocks unexplained, %.1f%% of the cells covered in the new frame (%.1f%% of them "
+				   "not confirmed by the frame before), %.1f%% only in the new frame, noise floor %.3f, %u shown as the game's own frame (a cut "
+				   "or a turn the flow can't reach)\n",
+				v2s.frames, v2s.unexplained * 100.0, v2s.holes * 100.0, v2s.holes > 0.0 ? v2s.holes_unconfirmed / v2s.holes * 100.0 : 0.0,
+				v2s.only_new * 100.0, v2s.noise, v2s.repeated);
 		s.stat_frames = s.stat_engaged = s.stat_made = s.stat_presents = s.stat_counted = s.stat_held = s.stat_tight = 0;
 		s.stat_fluid_held = 0;
 		s.stat_vsyncs = 0.0;
@@ -5386,8 +5707,21 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	}
 
 	fg.set_generated(1);
-	const bool made = fg.record(cmd, decision.reset || s.reset_next);
+	// 229 in the app: "Generación v2" or the 136 pass, for this frame (the row of L3+R3 > Imagen changes it during the game).
+	fg.set_mode(static_cast<u32>(g_forja_fg_pass.load(std::memory_order_relaxed)), s.v2_flags);
+	if (const int pass = fg.blend_active() ? 3 : fg.v2_active() ? 2 : 1; pass != s.v2_pass_logged)
+	{
+		printf("[fg] interpolation pass: %s\n", pass == 3 ? "blend (231 in the app: the two frames mixed, no optical flow)" :
+												 pass == 2 ? "v2 (229 in the app: blocks, projection to the moment made, cells, colour)" :
+												 fg.v2_ready() ? "the 136's (FGPase = 1 or vm-fg-pase-viejo)" : "the 136's (v2 not available)");
+		fflush(stdout);
+		s.v2_pass_logged = pass;
+	}
+	g_forja_more_command_buffers.store(true, std::memory_order_relaxed); // 232 in the app: frames are generated in this game
+	const bool fg_reset = decision.reset || s.reset_next;
+	const bool made = fg.record(cmd, fg_reset);
 	s.reset_next = false;
+	OrbisFrameGenDumpCapture(*this, s, cmd, made, fg_reset); // 229 in the app: vm-fg-volcado
 
 	if (made)
 	{
@@ -5405,7 +5739,9 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	{
 		const u32 free_images = m_swap_chain->FreeVideoOutImages();
 		const u32 room = free_images > 1 ? free_images - 1 : 0;
-		if (presents > room)
+		// 223 in the app: presented once and held by the flip thread, the generated frame needs one image whatever its refreshes.
+		const bool held = ForjaFlipThread::hold_mode.load(std::memory_order_relaxed) && room >= 1;
+		if (!held && presents > room)
 		{
 			s.stat_held += presents - room;
 			presents = room;
@@ -7471,7 +7807,7 @@ void GSDeviceVK::RenderBlankFrame()
 	m_swap_chain->GetCurrentTexture()->TransitionToLayout(cmdbuffer,
 		m_swap_chain->IsVideoOut() ? GSTextureVK::Layout::General : GSTextureVK::Layout::PresentSrc);
 	SubmitCommandBuffer(m_swap_chain.get());
-	ActivateCommandBuffer((m_current_frame + 1) % NUM_COMMAND_BUFFERS);
+	ActivateCommandBuffer((m_current_frame + 1) % m_num_command_buffers);
 }
 
 bool GSDeviceVK::DoCAS(
@@ -9155,6 +9491,10 @@ GSTextureVK* GSDeviceVK::SetupPrimitiveTrackingDATE(GSHWDrawConfig& config)
 void GSDeviceVK::RenderHW(GSHWDrawConfig& config)
 {
 	PS4_GS_SCOPE(VKRender);
+	// "GS en la grafica" meter: recording the draw, and what a compute GS would have to order (barriers, feedback; ztst 2-3 = a depth test)
+	ForjaGsTime::Scope forja_vk(ForjaGsTime::Vulkan);
+	ForjaGsTime::NoteGpuDraw(config.tex != nullptr, config.blend.enable, config.depth.ztst >= 2, config.require_one_barrier,
+		config.require_full_barrier, config.IsFeedbackLoopRT(config.ps), config.drawarea.width(), config.drawarea.height());
 #if defined(PCSX2_PS4)
 	// (AI-assisted) Flip the previous frame soon after the GPU finishes it, polling every 8th draw.
 	if (m_ps4_flip_deferred && (++m_ps4_flip_polls & 7) == 0)

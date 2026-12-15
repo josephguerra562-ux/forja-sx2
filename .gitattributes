@@ -22,3 +22,7 @@ CMakeLists.txt text eol=lf
 ps4/vm/assets/efectos/*.bin binary
 # Compilation 137: and the lists of code ("Código listo de fábrica").
 ps4/vm/assets/codigo/*.bin binary
+
+# Forja SX2 (288): prebuilt Mesa pieces (ps4/toolchain/mesa) go byte for byte; their patches keep LF.
+*.a binary
+*.patch text eol=lf

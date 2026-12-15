@@ -287,13 +287,22 @@ bool PS4Port::VulkanVideoOut::WaitForFlip(OrbisKernelUseconds timeout)
 	return true;
 }
 
+std::atomic<std::uint32_t> PS4Port::g_forja_videoout_depth{PS4Port::VulkanVideoOut::BaseDepth};
+
+std::uint32_t PS4Port::VulkanVideoOut::Depth()
+{
+	return std::clamp<std::uint32_t>(g_forja_videoout_depth.load(std::memory_order_relaxed), BaseDepth, ImageCount);
+}
+
 // Forja SX2: frame n draws into image n % ImageCount, last shown by frame n - ImageCount, which stays on screen until the flip
 // of frame n - ImageCount + 1 is. Flip arguments are 1-based frame numbers, so that flip's is n - ImageCount + 2.
+// 222 in the app: it waits for n - Depth() + 2, which is never earlier (Depth() <= ImageCount), so the image is off screen too.
 bool PS4Port::VulkanVideoOut::WaitNextImageOffScreen(OrbisKernelUseconds timeout)
 {
-	if (m_frame_count < ImageCount)
+	const std::uint32_t depth = Depth();
+	if (m_frame_count < depth)
 		return true;
-	const std::int64_t needed = static_cast<std::int64_t>(m_frame_count - ImageCount + 2);
+	const std::int64_t needed = static_cast<std::int64_t>(m_frame_count - depth + 2);
 	constexpr OrbisKernelUseconds slice = 2000;
 	OrbisKernelUseconds waited = 0;
 	for (;;)
@@ -414,7 +423,8 @@ std::uint32_t PS4Port::VulkanVideoOut::FreeImages()
 		SyncPendingFlips();
 		in_flight = m_pending_flips;
 	}
-	return in_flight + 1 >= ImageCount ? 0u : static_cast<std::uint32_t>(ImageCount - 1 - in_flight);
+	const std::uint32_t depth = Depth(); // 222 in the app
+	return in_flight + 1 >= depth ? 0u : static_cast<std::uint32_t>(depth - 1 - in_flight);
 }
 
 bool PS4Port::VulkanVideoOut::Acquire()
@@ -430,7 +440,7 @@ bool PS4Port::VulkanVideoOut::Acquire()
 	}
 	// (AI-assisted) With triple buffering, wait only when all pipelined buffers
 	// are in flight (pending >= ImageCount - 1), decoupling rendering from VSync.
-	else if (!WaitPendingAtMost(ImageCount - 2, 5000000))
+	else if (!WaitPendingAtMost(Depth() - 2, 5000000)) // 222 in the app: Depth(), four unless frame generation runs ahead
 		return false;
 
 	m_flip_pending = (m_pending_flips > 0);
@@ -517,7 +527,9 @@ bool PS4Port::VulkanVideoOut::PresentAfterFence(VkFence fence)
 		return false;
 	}
 	const std::int64_t arg = static_cast<std::int64_t>(m_frame_count + 1);
-	if (!QueueFlip(m_current_index, arg, fence))
+	// 223 in the app: a generated frame presented once keeps the refreshes its pacing gave it (ForjaFlipThread::next_hold).
+	const std::uint32_t hold = std::clamp<std::uint32_t>(ForjaFlipThread::next_hold.exchange(1, std::memory_order_relaxed), 1u, 8u);
+	if (!QueueFlip(m_current_index, arg, fence, hold))
 		return false;
 	if (m_gpu_flip_count++ < 3)
 		Log("VideoOut: flip %llu: buffer=%u (from the CPU in its own thread, once the frame is done)", static_cast<unsigned long long>(arg),
@@ -537,11 +549,24 @@ void PS4Port::VulkanVideoOut::WaitFlipsUsingFence(VkFence fence)
 	bool used = m_flip_busy && m_flip_busy_fence == fence;
 	for (std::uint32_t i = m_flip_head; !used && i != m_flip_tail; i++)
 		used = m_flip_jobs[i % FlipQueueSize].fence == fence;
-	if (used)
+	if (used && ForjaFlipThread::hold_mode.load(std::memory_order_relaxed))
+	{
+		// 223 in the app: while a generated frame is held on screen the next flip waits in the queue, but its fence has been waited
+		// already (the flip thread forgets it then), so the GS goes on as soon as no flip still to go refers to this fence.
+		m_flip_idle.wait(lock, [this, fence] {
+			if (m_flip_busy && m_flip_busy_fence == fence)
+				return false;
+			for (std::uint32_t i = m_flip_head; i != m_flip_tail; i++)
+				if (m_flip_jobs[i % FlipQueueSize].fence == fence)
+					return false;
+			return true;
+		});
+	}
+	else if (used)
 		m_flip_idle.wait(lock, [this] { return m_flip_head == m_flip_tail && !m_flip_busy; });
 }
 
-bool PS4Port::VulkanVideoOut::QueueFlip(std::uint32_t buffer, std::int64_t arg, VkFence fence)
+bool PS4Port::VulkanVideoOut::QueueFlip(std::uint32_t buffer, std::int64_t arg, VkFence fence, std::uint32_t hold)
 {
 	std::unique_lock lock(m_flip_mutex);
 	if (!m_flip_thread.joinable())
@@ -565,7 +590,7 @@ bool PS4Port::VulkanVideoOut::QueueFlip(std::uint32_t buffer, std::int64_t arg, 
 		ForjaFlipThread::room_waits.fetch_add(1, std::memory_order_relaxed);
 		ForjaFlipThread::room_wait_ns.fetch_add(ForjaFlipNowNs() - t0, std::memory_order_relaxed);
 	}
-	m_flip_jobs[m_flip_tail % FlipQueueSize] = FlipJob{buffer, arg, fence};
+	m_flip_jobs[m_flip_tail % FlipQueueSize] = FlipJob{buffer, arg, fence, hold};
 	m_flip_tail++;
 	const std::uint32_t depth = m_flip_tail - m_flip_head;
 	std::uint32_t old = ForjaFlipThread::queue_max.load(std::memory_order_relaxed);
@@ -583,6 +608,9 @@ bool PS4Port::VulkanVideoOut::QueueFlip(std::uint32_t buffer, std::int64_t arg, 
 void PS4Port::VulkanVideoOut::FlipThreadMain()
 {
 	PS4ThreadAffinity::PinCurrentThreadToHelpers("GS flip");
+	std::int64_t held_arg = 0; // 223 in the app: the last flip that has to stay on screen more than one refresh
+	std::uint32_t held_for = 1;
+	std::uint64_t held_flipped_ns = 0;
 	std::unique_lock lock(m_flip_mutex);
 	for (;;)
 	{
@@ -591,6 +619,7 @@ void PS4Port::VulkanVideoOut::FlipThreadMain()
 			break; // stop, and nothing left to flip
 		const FlipJob job = m_flip_jobs[m_flip_head % FlipQueueSize];
 		m_flip_busy = true;
+		PS4ThreadAffinity::RepinHelperIfPlanChanged("GS flip"); // 226 in the app: a plan change in the game moves this thread too
 		m_flip_busy_fence = job.fence;
 		lock.unlock();
 		if (!m_flip_refused.load(std::memory_order_acquire))
@@ -601,10 +630,27 @@ void PS4Port::VulkanVideoOut::FlipThreadMain()
 				// 155 in the app, "Flip sin candado": the frame's fence (the bridge only takes its lock for an instant at each poll), then
 				// the CPU flip (no lock of the bridge). 2 s is a GPU hang: no flip, and the session goes back to the GS thread's flips.
 				const VkResult wait = m_dispatch.WaitForFences(m_device, 1, &job.fence, VK_TRUE, 2000000000ull);
+				const std::uint64_t t_hold = ForjaFlipNowNs();
+				if (wait == VK_SUCCESS && held_for > 1)
+				{
+					// 223 in the app: the image is done; the GS may reuse the fence while this flip waits for the held one.
+					{
+						std::lock_guard forget(m_flip_mutex);
+						m_flip_busy_fence = VK_NULL_HANDLE;
+						m_flip_jobs[m_flip_head % FlipQueueSize].fence = VK_NULL_HANDLE;
+					}
+					m_flip_idle.notify_all();
+					WaitHeldFlip(held_arg, held_for, held_flipped_ns);
+				}
+				held_arg = job.arg;
+				held_for = job.hold;
+				const std::uint64_t t_flip = ForjaFlipNowNs();
+				held_flipped_ns = t_flip;
 				const int result = wait == VK_SUCCESS ?
 				                       sceVideoOutSubmitFlip(m_handle, static_cast<int>(job.buffer), ORBIS_VIDEO_OUT_FLIP_VSYNC, job.arg) :
 				                       -1;
-				ForjaFlipThread::Record(ForjaFlipNowNs() - t0, true);
+				// The meter's "inside the flip call": the fence wait and the flip, without the 223's hold.
+				ForjaFlipThread::Record(ForjaFlipNowNs() - t0 - (t_flip - t_hold), true);
 				if (result != 0)
 				{
 					Log("VideoOut: flip from its own thread failed: fence %d, flip %#x, buffer=%u frame=%lld; the GS thread flips from the next "
@@ -614,6 +660,7 @@ void PS4Port::VulkanVideoOut::FlipThreadMain()
 			}
 			else
 			{
+				held_for = 1; // 223 in the app: a GPU-side flip is not held
 				const int result = ac_ps4_submit_flip(m_handle, job.buffer, ORBIS_VIDEO_OUT_FLIP_VSYNC, job.arg);
 				ForjaFlipThread::Record(ForjaFlipNowNs() - t0, true);
 				if (result != 0)
@@ -630,6 +677,60 @@ void PS4Port::VulkanVideoOut::FlipThreadMain()
 		m_flip_busy_fence = VK_NULL_HANDLE;
 		m_flip_idle.notify_all();
 	}
+}
+
+// 223 in the app: the flip `arg` has to stay on screen `hold` refreshes. Once it shows (flipArg, polled every millisecond, at most
+// 200 ms), wait until a quarter of a refresh into its last refresh, counted from when it showed (the flip status's ptime): the
+// next flip (VSYNC) then shows at the refresh after it. If the next frame came late, there is nothing left to wait.
+void PS4Port::VulkanVideoOut::WaitHeldFlip(std::int64_t arg, std::uint32_t hold, std::uint64_t flipped_ns)
+{
+	const std::uint64_t start = ForjaFlipNowNs();
+	bool shown = false;
+	std::uint64_t shown_ptime = 0;
+	int polls = 0;
+	for (int i = 0; i < 200; i++, polls++)
+	{
+		OrbisVideoOutFlipStatus status{};
+		if (sceVideoOutGetFlipStatus(m_handle, &status) != 0)
+			break;
+		if (status.flipArg >= arg)
+		{
+			shown = true;
+			shown_ptime = status.ptime;
+			break;
+		}
+		sceKernelUsleep(1000);
+	}
+	if (!shown)
+	{
+		ForjaFlipThread::hold_missed.fetch_add(1, std::memory_order_relaxed);
+		return;
+	}
+	// ptime and sceKernelGetProcessTime are microseconds of the process. It is believed only when it fits: not before the flip was
+	// sent, and about now if it showed while polling. Otherwise the hold counts from now (it can only last a little longer).
+	const std::uint64_t now_us = sceKernelGetProcessTime();
+	const std::uint64_t since_sent = (ForjaFlipNowNs() - flipped_ns) / 1000;
+	std::uint64_t since = 0;
+	if (shown_ptime != 0 && shown_ptime <= now_us)
+	{
+		const std::uint64_t by_ptime = now_us - shown_ptime;
+		if (by_ptime <= since_sent + 1000 && (polls == 0 || by_ptime <= 3000))
+			since = by_ptime;
+		else
+			ForjaFlipThread::hold_ptime_odd.fetch_add(1, std::memory_order_relaxed);
+	}
+	const int millihz = g_output_millihz.load(std::memory_order_relaxed);
+	const std::uint64_t period = millihz > 1000 ? 1000000000ull / static_cast<std::uint64_t>(millihz) : 16683ull;
+	const std::uint64_t target = (hold - 1) * period + period / 4;
+	if (since < target)
+	{
+		const std::uint64_t until = now_us + (target - since);
+		for (std::uint64_t t = now_us; t < until; t = sceKernelGetProcessTime())
+			sceKernelUsleep(static_cast<std::uint32_t>(std::min<std::uint64_t>(until - t, 2000)));
+	}
+	ForjaFlipThread::holds.fetch_add(1, std::memory_order_relaxed);
+	ForjaFlipThread::hold_refreshes.fetch_add(hold, std::memory_order_relaxed);
+	ForjaFlipThread::hold_ns.fetch_add(ForjaFlipNowNs() - start, std::memory_order_relaxed);
 }
 
 void PS4Port::VulkanVideoOut::DrainFlipThread()

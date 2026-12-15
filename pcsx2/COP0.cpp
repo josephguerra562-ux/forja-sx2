@@ -5,6 +5,7 @@
 #include "COP0.h"
 #include "VUmicro.h" // vk-285-102: VPU_STAT for ERET
 #include "OrbisEEHle.h" // vk-285-102
+#include "OrbisEESema.h" // 241 in the app
 #include <atomic>
 
 // 205 in the app, "Eventos sin prisa" ([Forja] EventosSinPrisa; ps4/vm/main.cpp sets the mode; vm-eventos-con-prisa turns it off).
@@ -712,6 +713,7 @@ cpuRegs.PERF.n.pccr, cpuRegs.PERF.n.pcr0, cpuRegs.PERF.n.pcr1, _Imm_ & 0x3F);*/
 		}
 		cpuUpdateOperationMode();
 #if !defined(PCSX2_PS4_CORE_PROBE)
+		ForjaSemaEret(); // 241 in the app: the check or the learning of a WaitSema/SignalSema that went to the kernel (OrbisEESema.h)
 		OrbisTidEret(); // PS5 port (vk-285-102): the GetThreadId cache (OrbisEEHle.h)
 		if (g_forja_ev_calm.load(std::memory_order_relaxed)) // 205 in the app, "Eventos sin prisa"
 		{

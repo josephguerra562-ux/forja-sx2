@@ -33,8 +33,14 @@ void _initXMMregs()
 	g_xmmAllocCounter = 0;
 }
 
+extern bool g_forja_cycle_reg_active; // pcsx2/x86/ix86-32/iR5900.cpp (215 in the app, "Reloj en registro")
+
 bool _isAllocatableX86reg(int x86reg)
 {
+	// 215 in the app: r11 holds the EE's cycle counter between linked blocks (iR5900.cpp).
+	if (g_forja_cycle_reg_active && x86reg == 11)
+		return false;
+
 	// we use rax, rcx and rdx as scratch (they have special purposes...)
 	if (x86reg <= 2)
 		return false;

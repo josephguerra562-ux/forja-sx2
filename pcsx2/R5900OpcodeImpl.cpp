@@ -4,6 +4,7 @@
 #include "Common.h"
 #include "OrbisEEDiag.h" // vk-285-100
 #include "OrbisEEHle.h" // vk-285-102
+#include "OrbisEESema.h" // 241 in the app
 
 #include <float.h>
 
@@ -20,6 +21,289 @@
 
 GS_VideoMode gsVideoMode = GS_VideoMode::Uninitialized;
 bool gsIsInterlaced = false;
+
+#if !defined(PCSX2_PS4_CORE_PROBE)
+// 241 in the app, "Semáforos sin el núcleo" (OrbisEESema.h).
+std::atomic<int> g_forja_sema_mode{0};
+u64 g_forja_sema_used[2] = {}, g_forja_sema_checked[2] = {}, g_forja_sema_bad[2] = {};
+u64 g_forja_sema_kcycles_sum[2] = {}, g_forja_sema_kcycles_n[2] = {};
+u64 g_forja_sema_kticks_sum[2] = {}, g_forja_sema_kticks_n[2] = {};
+u64 g_forja_sema_not_plain[2] = {}, g_forja_sema_dirty_calls = 0, g_forja_sema_unknown_calls = 0, g_forja_sema_learn_shots = 0;
+u64 g_forja_sema_regs_differ = 0, g_forja_sema_regs_mask = 0;
+u32 g_forja_sema_learned_ids = 0;
+u64 g_forja_sema_irq_used = 0, g_forja_sema_irq_checked = 0, g_forja_sema_irq_bad = 0; // 243 in the app
+ForjaSemaState g_forja_sema;
+
+static constexpr u32 kForjaSemaKernelBytes = 0x80000; // the kernel's part of the RAM
+static constexpr u64 kForjaSemaArmAfter = 65536;
+static constexpr u64 kForjaSemaLearnMax = 96; // copies of the kernel's memory a session, at most
+static constexpr u8 kForjaSemaLearnPerId = 6;
+static u32* s_sema_copy = nullptr; // the kernel's memory before a learning call
+static GPR_reg s_sema_gpr[32]; // the game's registers at a checked call
+// Learning: for each id, the offsets that moved by one the right way in all of its usable copies so far.
+struct ForjaSemaLearnId
+{
+	u8 shots = 0;
+	u8 n = 0;
+	u32 cand[8] = {};
+};
+static ForjaSemaLearnId* s_sema_learn = nullptr; // [256]
+static const char* const kForjaSemaName[2] = {"WaitSema", "SignalSema"};
+
+static __fi s32* ForjaSemaWord(u32 off)
+{
+	return reinterpret_cast<s32*>(eeMem->Main + off);
+}
+
+bool ForjaSemaSyscallSlow(u32 call)
+{
+	ForjaSemaState& s = g_forja_sema;
+	const int k = call == 0x44 ? 0 : 1;
+	s.pend = 0; // a call through the kernel whose ERET never matched (it happens after a thread switch): forget it
+	s.pend_irq = false;
+	const u32 id = cpuRegs.GPR.n.a0.UL[0];
+	if (id >= 256 || s.off[k])
+		return false;
+	s.pend_seq = g_orbis_tid.seq;
+	const u32 off = s.addr[id];
+	if (off == 0)
+	{
+		g_forja_sema_unknown_calls++;
+		if (!s_sema_learn)
+			s_sema_learn = new ForjaSemaLearnId[256];
+		if (g_forja_sema_learn_shots < kForjaSemaLearnMax && s_sema_learn[id].shots < kForjaSemaLearnPerId)
+		{
+			if (!s_sema_copy)
+				s_sema_copy = new u32[kForjaSemaKernelBytes / 4];
+			std::memcpy(s_sema_copy, eeMem->Main, kForjaSemaKernelBytes);
+			g_forja_sema_learn_shots++;
+			s.pend = 2;
+			s.pend_k = k;
+			s.pend_id = id;
+		}
+		else
+			s.pend = 3;
+		return false;
+	}
+	s32* const w = ForjaSemaWord(off);
+	const s32 count = w[0];
+	const bool plain = k == 0 ? count > 0 : (w[4] == 0 && count < w[1]); // max_count right after count, wait_threads 16 bytes on
+	if (!plain)
+	{
+		g_forja_sema_not_plain[k]++;
+		s.pend = 3;
+		return false;
+	}
+	// Right after an interrupt: to the kernel, unless mode 3 ("Semáforos tras interrupción", 243 in the app) checks and then answers these
+	// too, with a verdict of their own.
+	const bool irq = s.dirty;
+	if (irq && (s.irq_off || g_forja_sema_mode.load(std::memory_order_relaxed) < 3))
+	{
+		g_forja_sema_dirty_calls++;
+		s.pend = 3;
+		return false;
+	}
+	const s32 after = k == 0 ? count - 1 : count + 1;
+	if (irq ? (s.irq_armed && s.armed[k] && (++s.irq_pick & 1023) != 0) : (s.armed[k] && (++s.pick & 1023) != 0))
+	{
+		w[0] = after;
+		cpuRegs.GPR.n.v0.UD[0] = static_cast<u64>(static_cast<s64>(static_cast<s32>(id)));
+		if (s.v1_seen[k] && s.v1_same[k]) // 242 in the app: v1 as the kernel leaves it
+			cpuRegs.GPR.n.v1.UD[0] = s.v1_val[k];
+		if (irq)
+		{
+			cpuRegs.cycle += s.irq_add_cycles[k];
+			s.dirty = false; // answered as the kernel did on the checks: the same thread goes on
+			g_forja_sema_irq_used++;
+		}
+		else
+		{
+			cpuRegs.cycle += s.add_cycles[k];
+			g_forja_sema_used[k]++;
+		}
+		return true;
+	}
+	s.pend_irq = irq;
+	s.pend = 1;
+	s.pend_k = k;
+	s.pend_id = id;
+	s.pend_addr = off;
+	s.pend_count = after;
+	s.pend_cycle = cpuRegs.cycle;
+	s.pend_tsc = (g_forja_sema_checked[k] & 7) == 0 ? __builtin_ia32_rdtsc() : 0;
+	std::memcpy(s_sema_gpr, cpuRegs.GPR.r, sizeof(s_sema_gpr));
+	return false;
+}
+
+// The ERET of a learning call on the same thread: the words of the kernel's memory that moved by one the right way.
+static void ForjaSemaLearn()
+{
+	ForjaSemaState& s = g_forja_sema;
+	const s32 want = s.pend_k == 0 ? -1 : 1;
+	const u32* now = reinterpret_cast<const u32*>(eeMem->Main);
+	u32 cand[8];
+	u32 n = 0;
+	bool many = false;
+	for (u32 i = 0; i < kForjaSemaKernelBytes / 4; i++)
+	{
+		if (now[i] != s_sema_copy[i] && static_cast<s32>(now[i] - s_sema_copy[i]) == want)
+		{
+			if (n < 8)
+				cand[n++] = i * 4;
+			else
+				many = true;
+		}
+	}
+	ForjaSemaLearnId& L = s_sema_learn[s.pend_id];
+	L.shots++;
+	if (n == 0 || many)
+		return;
+	if (L.n == 0)
+	{
+		std::memcpy(L.cand, cand, n * 4);
+		L.n = static_cast<u8>(n);
+		return;
+	}
+	u32 keep = 0;
+	for (u32 a = 0; a < L.n; a++)
+		for (u32 b = 0; b < n; b++)
+			if (L.cand[a] == cand[b])
+				L.cand[keep++] = L.cand[a];
+	L.n = static_cast<u8>(keep);
+	if (keep == 0) // the copies disagree: start over from this one
+	{
+		std::memcpy(L.cand, cand, n * 4);
+		L.n = static_cast<u8>(n);
+		return;
+	}
+	if (keep == 1 && L.cand[0] != 0 && L.cand[0] + 20 < kForjaSemaKernelBytes)
+	{
+		s.addr[s.pend_id] = L.cand[0];
+		g_forja_sema_learned_ids++;
+		printf("[semaforos] semaphore %u: its count is at %05x in the kernel's memory (learned from %u calls)\n", s.pend_id, L.cand[0],
+			static_cast<unsigned>(L.shots));
+	}
+}
+
+void ForjaSemaEretSlow()
+{
+	ForjaSemaState& s = g_forja_sema;
+	const OrbisTidCache& t = g_orbis_tid;
+	const int pend = s.pend;
+	s.pend = 0;
+	if (t.seq != s.pend_seq + 1) // not the ERET of that call's own exception (another one came in between): forget it
+		return;
+	s.dirty = false; // the kernel had its say: no thread made ready by an interrupt is still owed a switch
+	if (t.ex_seq == 0) // an exception the GetThreadId cache does not match (taken in a branch delay slot or with EXL set): no verdict
+		return;
+	const bool same = t.ex_seq == t.seq && cpuRegs.pc == t.ex_pc + 4 && cpuRegs.GPR.n.sp.UL[0] == t.ex_sp;
+	if (pend == 2)
+	{
+		if (same)
+			ForjaSemaLearn();
+		return;
+	}
+	if (pend != 1)
+		return;
+	const int k = s.pend_k;
+	if (s.pend_irq) // 243 in the app: a call right after an interrupt, with its own verdict
+	{
+		s.pend_irq = false;
+		const s32 count = *ForjaSemaWord(s.pend_addr);
+		const u64 v0 = cpuRegs.GPR.n.v0.UD[0];
+		const u64 want = static_cast<u64>(static_cast<s64>(static_cast<s32>(s.pend_id)));
+		if (!same || v0 != want || count != s.pend_count)
+		{
+			g_forja_sema_irq_bad++;
+			s.irq_off = true;
+			s.irq_armed = false;
+			printf("[semaforos] %s on semaphore %u right after an interrupt: the kernel gave v0=%llx count=%d same_thread=%d, this "
+				   "expected v0=%llx count=%d: these go to the kernel for the session (the rest goes on)\n",
+				kForjaSemaName[k], s.pend_id, static_cast<unsigned long long>(v0), count, same ? 1 : 0,
+				static_cast<unsigned long long>(want), s.pend_count);
+			return;
+		}
+		g_forja_sema_irq_checked++;
+		s.irq_kcycles_sum[k] += static_cast<u32>(cpuRegs.cycle - s.pend_cycle);
+		s.irq_kcycles_n[k]++;
+		if (s.v1_seen[k] && cpuRegs.GPR.n.v1.UD[0] != s.v1_val[k])
+			s.v1_same[k] = false; // v1 is copied only while the kernel always leaves the same one
+		if (!s.irq_armed && g_forja_sema_mode.load(std::memory_order_relaxed) >= 3 && g_forja_sema_irq_checked >= kForjaSemaArmAfter)
+		{
+			for (int i = 0; i < 2; i++)
+				s.irq_add_cycles[i] = static_cast<u32>(std::min<u64>(s.irq_kcycles_sum[i] / std::max<u64>(s.irq_kcycles_n[i], 1), 20000));
+			s.irq_armed = true;
+			printf("[semaforos] right after an interrupt: %llu checks the same as the kernel, answered here now too (adds %u/%u cycles, "
+				   "the kernel's average)\n",
+				static_cast<unsigned long long>(g_forja_sema_irq_checked), s.irq_add_cycles[0], s.irq_add_cycles[1]);
+		}
+		return;
+	}
+	// 246 in the app: the kernel went back to another thread (same_thread=0): v0 and the count are that thread's world now, with nothing
+	// to compare this call with. The 245's first WaitSema check, at the game's start, turned WaitSema off for the session that way (the
+	// kernel gave count=1, the count before the call, where the call expected 0: it had switched threads before doing it). No verdict,
+	// counted; past 8 in a session it counts as a difference, as before.
+	if (!same && s.other_thread[k] < 8)
+	{
+		s.other_thread[k]++;
+		printf("[semaforos] %s on semaphore %u: the kernel went back to another thread (%u of 8 this session): no verdict\n",
+			kForjaSemaName[k], s.pend_id, s.other_thread[k]);
+		return;
+	}
+	g_forja_sema_checked[k]++;
+	const s32 count = *ForjaSemaWord(s.pend_addr);
+	const u64 v0 = cpuRegs.GPR.n.v0.UD[0];
+	const u64 want = static_cast<u64>(static_cast<s64>(static_cast<s32>(s.pend_id)));
+	if (!same || v0 != want || count != s.pend_count)
+	{
+		g_forja_sema_bad[k]++;
+		s.off[k] = true;
+		s.armed[k] = false;
+		printf("[semaforos] %s on semaphore %u: the kernel gave v0=%llx count=%d same_thread=%d, this expected v0=%llx count=%d: "
+			   "off for the session\n",
+			kForjaSemaName[k], s.pend_id, static_cast<unsigned long long>(v0), count, same ? 1 : 0, static_cast<unsigned long long>(want),
+			s.pend_count);
+		return;
+	}
+	g_forja_sema_kcycles_sum[k] += static_cast<u32>(cpuRegs.cycle - s.pend_cycle);
+	g_forja_sema_kcycles_n[k]++;
+	if (s.pend_tsc)
+	{
+		g_forja_sema_kticks_sum[k] += __builtin_ia32_rdtsc() - s.pend_tsc;
+		g_forja_sema_kticks_n[k]++;
+	}
+	u64 mask = 0;
+	for (int r = 1; r < 32; r++)
+		if (r != 2 && r != 26 && r != 27 && std::memcmp(&s_sema_gpr[r], &cpuRegs.GPR.r[r], sizeof(GPR_reg)) != 0)
+			mask |= 1ull << r;
+	if (mask)
+	{
+		g_forja_sema_regs_differ++;
+		g_forja_sema_regs_mask |= mask;
+	}
+	{
+		const u64 v1 = cpuRegs.GPR.n.v1.UD[0]; // 242 in the app: v1 as the kernel leaves it
+		if (!s.v1_seen[k])
+		{
+			s.v1_seen[k] = true;
+			s.v1_val[k] = v1;
+		}
+		else if (v1 != s.v1_val[k])
+			s.v1_same[k] = false;
+	}
+	if (!s.armed[k] && g_forja_sema_mode.load(std::memory_order_relaxed) >= 2 && g_forja_sema_checked[k] >= kForjaSemaArmAfter &&
+		g_forja_sema_bad[k] == 0)
+	{
+		const u64 avg = g_forja_sema_kcycles_sum[k] / std::max<u64>(g_forja_sema_kcycles_n[k], 1);
+		s.add_cycles[k] = static_cast<u32>(std::min<u64>(avg, 20000));
+		s.armed[k] = true;
+		printf("[semaforos] %s: %llu checks the same as the kernel, it answers by itself now (adds %u cycles, the kernel's average; "
+			   "v1 %s %llx)\n",
+			kForjaSemaName[k], static_cast<unsigned long long>(g_forja_sema_checked[k]), s.add_cycles[k],
+			s.v1_same[k] ? "always" : "varies, last", static_cast<unsigned long long>(s.v1_val[k]));
+	}
+}
+#endif
 
 static __fi bool _add64_Overflow( s64 x, s64 y, s64 &ret )
 {
@@ -911,6 +1195,7 @@ void MOVN() {
 // This function is the only one that uses Sifcmd.h in Pcsx2.
 #include "Sifcmd.h"
 
+
 void SYSCALL()
 {
 #if !defined(PCSX2_PS4_CORE_PROBE)
@@ -928,6 +1213,10 @@ void SYSCALL()
 
 	// PS5 port (vk-285-102): GetThreadId from the cache while the thread can't have changed (OrbisEEHle.h).
 	if (call == 0x2f && OrbisTidSyscall())
+		return;
+
+	// 241 in the app, "Semáforos sin el núcleo": WaitSema/SignalSema whose outcome is plain, answered here (OrbisEESema.h).
+	if ((call == 0x42 || call == 0x44) && cpuRegs.GPR.n.v1.SL[0] > 0 && ForjaSemaSyscall(call))
 		return;
 
 	// PS5 port (vk-285-100): with flags/hleflush, FlushCache (0x64) and iFlushCache (0x68) return here instead of

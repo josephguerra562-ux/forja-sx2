@@ -209,13 +209,16 @@ namespace ForjaSession
 		return scene >= 0 && scene < SceneCount ? names[scene] : "?";
 	}
 
-	int ClassifyScene(bool movie, double ps2_hz, double fps, double draws_per_s)
+	int ClassifyScene(bool movie, double ps2_hz, double fps, double draws_per_s, double vu1_usage)
 	{
 		if (movie)
 			return SceneMovie;
 		if (ps2_hz < 1.0 || fps < 1.0)
 			return SceneLoad;
-		return draws_per_s / fps < 100.0 ? SceneSimple : SceneGame;
+		// 231 in the app: or the VU1 at work (a quarter of its thread at least). Since "A/B en un dibujo" (190) joins the GS's draws, a
+		// heavy view can have few: God of War II at 45 frames a second with the VU1 at 93 % and the GS at 97 % made 83 draws a frame
+		// (2026-11-30, the 229), and its summary said "solo pantallas simples" for a session of play.
+		return draws_per_s / fps < 100.0 && vu1_usage < 25.0 ? SceneSimple : SceneGame;
 	}
 
 	void AddHang()

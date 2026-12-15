@@ -29,8 +29,8 @@
 #endif
 #if defined(PCSX2_PS4_VM_BOOT)
 #include "ps4/core/ThreadAffinityPS4.h"
-// (AI-assisted) GSDeviceVK.cpp: flips a completed deferred VideoOut frame without waiting.
-extern void PS4GSPollDeferredFlip();
+// (AI-assisted) GSDeviceVK.cpp: flips a completed deferred VideoOut frame without waiting (280: with the VM paused, waiting for it).
+extern void PS4GSPollDeferredFlip(bool paused);
 #endif
 #if defined(PCSX2_PS4)
 // ps4/vm/PlatformVM.cpp: a "STAGE:" line with the PS4's free flexible memory.
@@ -445,7 +445,10 @@ void MTGS::MainLoop()
 #endif
 		{
 #if defined(PCSX2_PS4_VM_BOOT)
-			PS4GSPollDeferredFlip();
+			// 280 in the app: with the VM paused the menu draws one frame per button press, and nothing comes after it to flip it: a
+			// check without waiting left it held and the screen one press behind (vm-cpu-flip, 2026-12-13). The game is stopped
+			// then, so the wait (the menu frame's GPU time, at most 100 ms) costs nothing.
+			PS4GSPollDeferredFlip(VMManager::GetState() == VMState::Paused);
 			// Forja SX2: a game's profile can move the GS (its cores plan, the L3+R3 menu's Núcleos row).
 			PS4ThreadAffinity::RepinIfPlanChanged("GS", 4);
 #endif
@@ -633,66 +636,71 @@ void MTGS::MainLoop()
 				case Command::MTVUGSPacket:
 				{
 					MTVU_LOG("MTGS - Waiting on semaXGkick!");
-					// PS5 port (vk-285-85): the per-packet handoff from the VU thread (~26,000 packets a
-					// frame in Shadow of the Colossus; ~3.5% of the GS thread in vk-285-84's profile, in
-					// atomics on lines the VU thread writes per program). Only this thread takes XGKICK
-					// posts, so it claims every post there is at once and counts them down itself; a post
-					// means the VU thread pushed its packet first, so the queue needs no empty check then.
-					// PATH1's readAmount is given back in batches (orbis_flush_path1_read, before any
-					// wait). Before sleeping on a post it spins ~20 us with the lock released.
-					// Needs proper testing.
-					if (orbis_xgkick_credits > 0)
-						orbis_xgkick_credits--;
-					else
+					// 248 in the app, "Avisos del VU1 en tandas": data[0] packets (0 was one, as before), each as before.
+					const u32 forja_n = tag.data[0] ? tag.data[0] : 1u;
+					for (u32 forja_k = 0; forja_k < forja_n; forja_k++)
 					{
-						s32 got = vu1Thread.semaXGkick.TryWaitAll();
-						if (got == 0)
+						// PS5 port (vk-285-85): the per-packet handoff from the VU thread (~26,000 packets a
+						// frame in Shadow of the Colossus; ~3.5% of the GS thread in vk-285-84's profile, in
+						// atomics on lines the VU thread writes per program). Only this thread takes XGKICK
+						// posts, so it claims every post there is at once and counts them down itself; a post
+						// means the VU thread pushed its packet first, so the queue needs no empty check then.
+						// PATH1's readAmount is given back in batches (orbis_flush_path1_read, before any
+						// wait). Before sleeping on a post it spins ~20 us with the lock released.
+						// Needs proper testing.
+						if (orbis_xgkick_credits > 0)
+							orbis_xgkick_credits--;
+						else
 						{
-							PS4_WORKER_SCOPE(GSWaitVU);
-							ForjaGsPhase::Scope forja_phase(ForjaGsPhase::WaitVU);
-							orbis_flush_path1_read();
-							mtvu_lock.unlock();
-							for (u32 waited = 0; waited < 20000 && got == 0;)
-							{
-								waited += ShortSpin();
-								got = vu1Thread.semaXGkick.TryWaitAll();
-							}
+							s32 got = vu1Thread.semaXGkick.TryWaitAll();
 							if (got == 0)
 							{
-								// Wait for MTVU to complete vu1 program
-								vu1Thread.semaXGkick.Wait();
-								got = 1;
+								PS4_WORKER_SCOPE(GSWaitVU);
+								ForjaGsPhase::Scope forja_phase(ForjaGsPhase::WaitVU);
+								orbis_flush_path1_read();
+								mtvu_lock.unlock();
+								for (u32 waited = 0; waited < 20000 && got == 0;)
+								{
+									waited += ShortSpin();
+									got = vu1Thread.semaXGkick.TryWaitAll();
+								}
+								if (got == 0)
+								{
+									// Wait for MTVU to complete vu1 program
+									vu1Thread.semaXGkick.Wait();
+									got = 1;
+								}
+								mtvu_lock.lock();
 							}
-							mtvu_lock.lock();
+							orbis_xgkick_credits = got - 1;
 						}
-						orbis_xgkick_credits = got - 1;
-					}
-					Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
-					GS_Packet gsPack = path.mtvu.gsPackQueue.front(); // vu1 program's xgkick packet(s)
-					// PS5 port (vk-285-92): with another XGKICK already claimed, the next program's packet is
-					// complete (the VU thread pushes before it posts): start pulling its first lines over from
-					// the VU thread's cache while this one is parsed. Reading VU1's vertices as they arrived
-					// was a string of cross-core misses in vk-285-90's GS profile (Transfer and the vertex
-					// handlers). Needs proper testing.
-					if (orbis_xgkick_credits > 0)
-					{
-						const GS_Packet& next = path.mtvu.gsPackQueue.peek(1);
-						if (next.size)
+						Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
+						GS_Packet gsPack = path.mtvu.gsPackQueue.front(); // vu1 program's xgkick packet(s)
+						// PS5 port (vk-285-92): with another XGKICK already claimed, the next program's packet is
+						// complete (the VU thread pushes before it posts): start pulling its first lines over from
+						// the VU thread's cache while this one is parsed. Reading VU1's vertices as they arrived
+						// was a string of cross-core misses in vk-285-90's GS profile (Transfer and the vertex
+						// handlers). Needs proper testing.
+						if (orbis_xgkick_credits > 0)
 						{
-							const char* p = reinterpret_cast<const char*>(&path.buffer[next.offset]);
-							const u32 lines = std::min<u32>((next.size + 63) / 64, 16);
-							for (u32 i = 0; i < lines && i < 4; i++)
-								_mm_prefetch(p + i * 64, _MM_HINT_T0);
-							for (u32 i = 4; i < lines; i++)
-								_mm_prefetch(p + i * 64, _MM_HINT_T1);
+							const GS_Packet& next = path.mtvu.gsPackQueue.peek(1);
+							if (next.size)
+							{
+								const char* p = reinterpret_cast<const char*>(&path.buffer[next.offset]);
+								const u32 lines = std::min<u32>((next.size + 63) / 64, 16);
+								for (u32 i = 0; i < lines && i < 4; i++)
+									_mm_prefetch(p + i * 64, _MM_HINT_T0);
+								for (u32 i = 4; i < lines; i++)
+									_mm_prefetch(p + i * 64, _MM_HINT_T1);
+							}
 						}
+						if (gsPack.size)
+							GSgifTransfer((u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
+						orbis_path1_read += gsPack.size + gsPack.readAmount;
+						if (orbis_path1_read >= (64u << 10))
+							orbis_flush_path1_read();
+						path.PopGSPacketMTVU(); // Should be done last, for proper Gif_MTGS_Wait()
 					}
-					if (gsPack.size)
-						GSgifTransfer((u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
-					orbis_path1_read += gsPack.size + gsPack.readAmount;
-					if (orbis_path1_read >= (64u << 10))
-						orbis_flush_path1_read();
-					path.PopGSPacketMTVU(); // Should be done last, for proper Gif_MTGS_Wait()
 					break;
 				}
 
@@ -859,6 +867,8 @@ void MTGS::WaitGS(bool syncRegs, bool weakWait, bool isMTVU)
 	pxAssertMsg(IsOpen(), "MTGS Warning!  WaitGS issued on a closed thread.");
 	if (!IsOpen()) [[unlikely]]
 		return;
+	if (!isMTVU)
+		ForjaFlushMtvuIf(2); // 248 in the app: the GS thread can't empty its ring of what it hasn't got
 
 #if defined(PCSX2_GS_MTGS_PROBE)
 	pxAssertRel(!syncRegs && !weakWait && !isMTVU, "Probe waits must not synchronize absent EE/VU state");
@@ -1137,6 +1147,7 @@ void MTGS::GenericStall(uint size)
 
 void MTGS::PrepDataPacket(Command cmd, u32 size)
 {
+	ForjaFlushMtvuIf(1); // 248 in the app (before s_packet_size: the flush sends a simple packet)
 	s_packet_size = size;
 	++size; // takes into account our RingCommand QWC.
 	GenericStall(size);
@@ -1178,10 +1189,30 @@ __fi void MTGS::_FinishSimplePacket()
 		++s_CopyDataTally;
 }
 
+// 248 in the app, "Avisos del VU1 en tandas" (MTGS.h).
+u32 MTGS::s_forja_mtvu_pending = 0;
+u32 MTGS::s_forja_mtvu_cap = 0;
+u64 MTGS::s_forja_mtvu_held = 0;
+u64 MTGS::s_forja_mtvu_sends = 0;
+u64 MTGS::s_forja_mtvu_why[4] = {};
+
+void MTGS::ForjaFlushMtvu(int why)
+{
+	const u32 n = s_forja_mtvu_pending;
+	if (n == 0)
+		return;
+	s_forja_mtvu_pending = 0;
+	s_forja_mtvu_sends++;
+	s_forja_mtvu_why[why & 3]++;
+	SendSimplePacket(Command::MTVUGSPacket, static_cast<int>(n), 0, GIF_PATH_1); // data[0]: how many (0 was one)
+	s_CopyDataTally += static_cast<int>(n) - 1; // as n commands would have counted (when the GS thread is woken)
+}
+
 void MTGS::SendSimplePacket(Command type, int data0, int data1, int data2)
 {
 	//ScopedLock locker( m_PacketLocker );
 
+	ForjaFlushMtvuIf(1); // 248 in the app: the held VU1 notices go first
 	GenericStall(1);
 	PacketTagType& tag = (PacketTagType&)RingBuffer[s_WritePos.load(std::memory_order_relaxed)];
 
@@ -1211,6 +1242,7 @@ void MTGS::SendPointerPacket(Command type, u32 data0, void* data1)
 {
 	//ScopedLock locker( m_PacketLocker );
 
+	ForjaFlushMtvuIf(1); // 248 in the app
 	GenericStall(1);
 	PacketTagType& tag = (PacketTagType&)RingBuffer[s_WritePos.load(std::memory_order_relaxed)];
 
@@ -1470,6 +1502,16 @@ void Gif_AddGSPacketMTVU(GS_Packet& gsPack, GIF_PATH path)
 	// (AI-assisted) Unit arbitration may reference this branch, but the probe has no MTVU producer.
 	pxFailRel("MTVU packet is unsupported in the GIF unit diagnostic");
 #else
+#if defined(PCSX2_PS4)
+	// 248 in the app, "Avisos del VU1 en tandas" (MTGS.h): held, and sent with the next send, wait or chain end, or at the cap.
+	if (MTGS::s_forja_mtvu_cap > 1 && path == GIF_PATH_1)
+	{
+		MTGS::s_forja_mtvu_held++;
+		if (++MTGS::s_forja_mtvu_pending >= MTGS::s_forja_mtvu_cap)
+			MTGS::ForjaFlushMtvu(0);
+		return;
+	}
+#endif
 	MTGS::SendSimpleGSPacket(MTGS::Command::MTVUGSPacket, 0, 0, path);
 #endif
 }
@@ -1528,6 +1570,7 @@ bool Gif_MTGS_WaitRead(std::atomic<int>& readAmount, s32 extra, s32 target)
 #else
 	if (!MTGS::IsOpen() || OrbisFlag("gifwaitfull"))
 		return false;
+	MTGS::ForjaFlushMtvuIf(2); // 248 in the app
 	// As WaitGS: a VU1 kick deferred inside a VIF1 transfer goes out first (the GS thread may be waiting for that
 	// program's XGKICK before it reaches this path's packets).
 	vu1Thread.FlushKick();

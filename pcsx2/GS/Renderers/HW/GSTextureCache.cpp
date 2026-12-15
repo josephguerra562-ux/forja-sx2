@@ -1155,6 +1155,7 @@ __ri static GSTextureCache::Source* FindSourceInMap(const GIFRegTEX0& TEX0, cons
 
 GSTextureCache::Source* GSTextureCache::LookupDepthSource(const bool is_depth, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color, bool req_alpha, bool palette)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcSource); // "GS en la grafica" meter
 	if (GSConfig.UserHacks_DisableDepthSupport)
 	{
 		GL_CACHE("TC: LookupDepthSource not supported (0x%x, F:0x%x)", TEX0.TBP0, TEX0.PSM);
@@ -1347,6 +1348,7 @@ GSTextureCache::Source* GSTextureCache::LookupDepthSource(const bool is_depth, c
 
 GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector4i& r, const GSVector2i* lod, const bool possible_shuffle, const bool linear, const GIFRegFRAME& frame, bool req_color, bool req_alpha)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcSource); // "GS en la grafica" meter
 	GL_CACHE("TC: Lookup Source <%d,%d => %d,%d> (0x%x, %s, BW: %u, CBP: 0x%x, TW: %d, TH: %d)", r.x, r.y, r.z, r.w, TEX0.TBP0, GSUtil::GetPSMName(TEX0.PSM), TEX0.TBW, TEX0.CBP, 1 << TEX0.TW, 1 << TEX0.TH);
 
 	const GSLocalMemory::psm_t& psm_s = GSLocalMemory::m_psm[TEX0.PSM];
@@ -2466,6 +2468,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 	bool used, u32 fbmask, bool preload, bool preserve_rgb, bool preserve_alpha, const GSVector4i draw_rect,
 	bool is_shuffle, bool possible_clear, bool preserve_scale, GSTextureCache::Source* src, GSTextureCache::Target* ds, int offset)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcTarget); // "GS en la grafica" meter
 	const GSLocalMemory::psm_t& psm_s = GSLocalMemory::m_psm[TEX0.PSM];
 	const u32 bp = TEX0.TBP0;
 	
@@ -4697,6 +4700,7 @@ void GSTextureCache::InvalidateContainedTargets(u32 start_bp, u32 end_bp, u32 wr
 // must invalidate the Target/Depth respectively
 void GSTextureCache::InvalidateVideoMemType(int type, u32 bp, u32 write_psm, u32 write_fbmsk, bool dirty_only)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcInvalidate); // "GS en la grafica" meter
 	auto& list = m_dst[type];
 	for (auto i = list.begin(); i != list.end(); ++i)
 	{
@@ -4757,6 +4761,7 @@ void GSTextureCache::InvalidateVideoMemType(int type, u32 bp, u32 write_psm, u32
 // Called each time you want to write to the GS memory
 void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& rect, bool target)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcInvalidate); // "GS en la grafica" meter
 	g_orbis_tcstat.inval++; // vk-285-125
 	const u32 bp = off.bp();
 	const u32 bw = off.bw();
@@ -6123,6 +6128,7 @@ void GSTextureCache::IncAge()
 //Fixme: Several issues in here. Not handling depth stencil, pitch conversion doesnt work.
 GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, Target* dst, int x_offset, int y_offset, const GSVector2i* lod, const GSVector4i* src_range, GSTexture* gpu_clut, SourceRegion region, bool force_temp)
 {
+	ForjaGsTime::NoteSourceCreated(); // "GS en la grafica" meter
 	const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[TEX0.PSM];
 	Source* src = new Source(TEX0, TEXA);
 
@@ -6821,6 +6827,7 @@ GSTextureCache::Source* GSTextureCache::CreateMergedSource(GIFRegTEX0 TEX0, GIFR
 
 		if (lmtex_mapped)
 		{
+			ForjaGsTime::TexScope forja_rd(lm_off.psm(), false, ForjaGsTime::KindMerged, rect.width() * rect.height()); // the meter
 			psm.rtx(g_gs_renderer->m_mem, lm_off, rect, lmtex_map.bits + dst_y * lmtex_map.pitch + dst_x * sizeof(u32),
 				lmtex_map.pitch, TEXA);
 		}
@@ -6828,7 +6835,11 @@ GSTextureCache::Source* GSTextureCache::CreateMergedSource(GIFRegTEX0 TEX0, GIFR
 		{
 			// Slow for DX11... page_width * 4 should still be 32 byte aligned for AVX.
 			const int pitch = page_width * sizeof(u32);
-			psm.rtx(g_gs_renderer->m_mem, lm_off, rect, s_unswizzle_buffer, pitch, TEXA);
+			{
+				ForjaGsTime::TexScope forja_rd(lm_off.psm(), false, ForjaGsTime::KindMerged, rect.width() * rect.height()); // the meter
+				psm.rtx(g_gs_renderer->m_mem, lm_off, rect, s_unswizzle_buffer, pitch, TEXA);
+			}
+			ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, static_cast<uint64_t>(rect.width()) * rect.height() * 4);
 			lmtex->Update(rect, s_unswizzle_buffer, pitch);
 		}
 
@@ -7398,6 +7409,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r)
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Readback);
 	if ((!t->m_dirty.empty() && !t->m_dirty.GetTotalRect(t->m_TEX0, t->m_unscaled_size).rintersect(r).rempty()) || r.width() == 0 || r.height() == 0)
 		return;
+	ForjaGsTime::NoteReadback(static_cast<uint64_t>(r.width()) * r.height() * 4); // "GS en la grafica" meter (its cause: the part that asked)
 
 	const GIFRegTEX0& TEX0 = t->m_TEX0;
 	const bool is_depth = (t->m_type == DepthStencil);
@@ -7525,6 +7537,7 @@ void GSTextureCache::Read(Source* t, const GSVector4i& r)
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Readback);
 	if (r.rempty())
 		return;
+	ForjaGsTime::NoteReadback(static_cast<uint64_t>(r.width()) * r.height() * 4); // "GS en la grafica" meter
 
 	const GSVector4i drc(0, 0, r.width(), r.height());
 
@@ -7666,6 +7679,7 @@ void GSTextureCache::Source::SetPages()
 
 void GSTextureCache::Source::Update(const GSVector4i& rect, int level)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcSource); // "GS en la grafica" meter: the bookkeeping; reads and uploads are their own parts
 	PS4_GS_SCOPE(TextureUpdate);
 	m_age = 0;
 	if (m_from_target)
@@ -7854,9 +7868,18 @@ void GSTextureCache::Source::Flush(u32 count, int layer, const GSOffset& off)
 		{
 			GSTexture::GSMap m;
 			const GSVector4i map_r(r - tex_r.xyxy());
-			if (m_texture->Map(m, &map_r, layer))
+			bool forja_mapped;
 			{
-				rtx(mem, off, r, m.bits, m.pitch, m_TEXA);
+				ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, 0, false); // the meter: the bytes go with the Unmap
+				forja_mapped = m_texture->Map(m, &map_r, layer);
+			}
+			if (forja_mapped)
+			{
+				{
+					ForjaGsTime::TexScope forja_rd(m_TEX0.PSM, m_palette != nullptr, ForjaGsTime::KindSource, r.width() * r.height());
+					rtx(mem, off, r, m.bits, m.pitch, m_TEXA);
+				}
+				ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, static_cast<uint64_t>(r.width()) * r.height() * (m_palette ? 1 : 4));
 				m_texture->Unmap();
 				continue;
 			}
@@ -7866,11 +7889,15 @@ void GSTextureCache::Source::Flush(u32 count, int layer, const GSOffset& off)
 		if (rint.width() == 0 || rint.height() == 0)
 			continue;
 
-		rtx(mem, off, r, s_unswizzle_buffer, pitch, m_TEXA);
+		{
+			ForjaGsTime::TexScope forja_rd(m_TEX0.PSM, m_palette != nullptr, ForjaGsTime::KindSource, r.width() * r.height()); // the meter
+			rtx(mem, off, r, s_unswizzle_buffer, pitch, m_TEXA);
+		}
 
 		// need to offset if we're a region texture
 		const u8* src = s_unswizzle_buffer + (pitch * static_cast<u32>(std::max(tex_r.top - r.top, 0))) +
 		                (static_cast<u32>(std::max(tex_r.left - r.left, 0)) << (m_palette ? 0 : 2));
+		ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, static_cast<uint64_t>(rint.width()) * rint.height() * (m_palette ? 1 : 4)); // the meter
 		m_texture->Update(rint - tex_r.xyxy(), src, pitch, layer);
 	}
 
@@ -7982,6 +8009,7 @@ bool GSTextureCache::Target::OverlapsValid(u32 bp, u32 bw, u32 psm, const GSVect
 
 void GSTextureCache::Target::Update(bool cannot_scale)
 {
+	ForjaGsTime::Scope forja_tc(ForjaGsTime::TcTarget); // "GS en la grafica" meter: the bookkeeping; reads and uploads are their own parts
 	m_age = 0;
 
 	// FIXME: the union of the rects may also update wrong parts of the render target (but a lot faster :)
@@ -8071,6 +8099,7 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 			{
 				// TODO: Only read once in 32bit and copy to the mapped texture. Bit out of scope of this PR and not a huge impact.
 				const int pitch = VectorAlign(read_r.width() * sizeof(u32));
+				ForjaGsTime::TexScope forja_rd(psm, false, ForjaGsTime::KindTarget, read_r.width() * read_r.height()); // the meter
 				g_gs_renderer->m_mem.ReadTexture(off, read_r, s_unswizzle_buffer, pitch, TEXA);
 
 				std::pair<u8, u8> new_alpha_minmax = GSGetRGBA8AlphaMinMax(s_unswizzle_buffer, read_r.width(), read_r.height(), pitch);
@@ -8078,13 +8107,17 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 				alpha_minmax.second = std::max(alpha_minmax.second, new_alpha_minmax.second);
 			}
 
+			ForjaGsTime::TexScope forja_rd(psm, false, ForjaGsTime::KindTarget, read_r.width() * read_r.height()); // the meter
 			g_gs_renderer->m_mem.ReadTexture(
 				off, read_r, m.bits + t_r.y * static_cast<u32>(m.pitch) + (t_r.x * sizeof(u32)), m.pitch, TEXA);
 		}
 		else
 		{
 			const int pitch = VectorAlign(read_r.width() * sizeof(u32));
-			g_gs_renderer->m_mem.ReadTexture(off, read_r, s_unswizzle_buffer, pitch, TEXA);
+			{
+				ForjaGsTime::TexScope forja_rd(psm, false, ForjaGsTime::KindTarget, read_r.width() * read_r.height()); // the meter
+				g_gs_renderer->m_mem.ReadTexture(off, read_r, s_unswizzle_buffer, pitch, TEXA);
+			}
 
 			if (((m_TEX0.PSM & 0xf) != PSMCT24 || m_valid_alpha_high || m_valid_alpha_low) &&m_dirty[i].rgba.c.a && bpp >= 16)
 			{
@@ -8093,6 +8126,7 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 				alpha_minmax.second = std::max(alpha_minmax.second, new_alpha_minmax.second);
 			}
 
+			ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, static_cast<uint64_t>(t_r.width()) * t_r.height() * 4); // the meter
 			t->Update(t_r, s_unswizzle_buffer, pitch);
 		}
 
@@ -9112,6 +9146,8 @@ static void HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GST
 	const GSVector2i& bs = psm.bs;
 	const int tw = region.HasX() ? region.GetWidth() : (1 << TEX0.TW);
 	const int th = region.HasY() ? region.GetHeight() : (1 << TEX0.TH);
+	// "GS en la grafica" meter: hashing, in bytes of the texture (an expansion inside is a texture read of its own)
+	ForjaGsTime::AmountScope forja_hash(ForjaGsTime::TexHash, ForjaGsTime::st.hash, static_cast<uint64_t>(tw) * th * psm.bpp / 8);
 
 	// From GSLocalMemory foreachBlock(), used for reading textures.
 	// We want to hash the exact same blocks here.
@@ -9136,7 +9172,10 @@ static void HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GST
 		const GSLocalMemory::readTexture rtx = palette ? psm.rtxP : psm.rtx;
 
 		// Use temp buffer for expanding, since we may not need to update.
-		rtx(mem, off, block_rect, temp, pitch, TEXA);
+		{
+			ForjaGsTime::TexScope forja_rd(TEX0.PSM, palette, ForjaGsTime::KindHash, block_rect.width() * block_rect.height()); // the meter
+			rtx(mem, off, block_rect, temp, pitch, TEXA);
+		}
 
 		// Hash the expanded texture.
 		u8* ptr = temp + (pitch * static_cast<u32>(rect.top - block_rect.top)) +
@@ -9201,10 +9240,22 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 	// If we can stream it directly to GPU memory, do so, otherwise go through a temp buffer.
 	const GSVector4i unoffset_rect(0, 0, tw, th);
 	GSTexture::GSMap map;
-	if (rect.eq(block_rect) && !alpha_minmax && tex->Map(map, &unoffset_rect, level))
+	bool forja_mapped = false;
+	if (rect.eq(block_rect) && !alpha_minmax)
 	{
-		rtx(mem, off, block_rect, map.bits, map.pitch, TEXA);
-		tex->Unmap();
+		ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, 0, false); // the meter: the bytes go with the Unmap
+		forja_mapped = tex->Map(map, &unoffset_rect, level);
+	}
+	if (forja_mapped)
+	{
+		{
+			ForjaGsTime::TexScope forja_rd(TEX0.PSM, paltex, ForjaGsTime::KindSource, block_rect.width() * block_rect.height());
+			rtx(mem, off, block_rect, map.bits, map.pitch, TEXA);
+		}
+		{
+			ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, static_cast<uint64_t>(tw) * th * (paltex ? 1 : 4));
+			tex->Unmap();
+		}
 
 		// Temporary, can't read the texture here so we need to come up with a smarter solution, but this will get around it being broken.
 		if (alpha_minmax)
@@ -9215,7 +9266,10 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 		pitch = VectorAlign(pitch);
 
 		u8* buff = s_unswizzle_buffer;
-		rtx(mem, off, block_rect, buff, pitch, TEXA);
+		{
+			ForjaGsTime::TexScope forja_rd(TEX0.PSM, paltex, ForjaGsTime::KindSource, block_rect.width() * block_rect.height()); // the meter
+			rtx(mem, off, block_rect, buff, pitch, TEXA);
+		}
 
 		const u8* ptr = buff + (pitch * static_cast<u32>(rect.top - block_rect.top)) +
 		                (static_cast<u32>(rect.left - block_rect.left) << (paltex ? 0 : 2));
@@ -9223,6 +9277,7 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 		if (alpha_minmax)
 			*alpha_minmax = GSGetRGBA8AlphaMinMax(ptr, unoffset_rect.width(), unoffset_rect.height(), pitch);
 
+		ForjaGsTime::AmountScope forja_up(ForjaGsTime::TexUpload, ForjaGsTime::st.upload, static_cast<uint64_t>(tw) * th * (paltex ? 1 : 4)); // the meter
 		tex->Update(unoffset_rect, ptr, pitch, level);
 	}
 }

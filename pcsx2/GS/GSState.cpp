@@ -7,6 +7,7 @@
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
+#include "ForjaGsTime.h" // "GS en la grafica" meter
 
 #include "common/Console.h"
 #include "common/BitUtils.h"
@@ -2564,8 +2565,13 @@ void GSState::GIFRegHandlerTRXDIR(const GIFReg* RESTRICT r)
 			m_tr.Init(m_env.TRXPOS, m_env.TRXREG, m_env.BITBLTBUF, false);
 			break;
 		case 2: // local -> local
+		{
+			// "GS en la grafica" meter: GS memory -> GS memory, in bytes
+			ForjaGsTime::AmountScope forja_move(ForjaGsTime::MoveMem, ForjaGsTime::st.move,
+				static_cast<uint64_t>(m_env.TRXREG.RRW) * m_env.TRXREG.RRH * GSLocalMemory::m_psm[m_env.BITBLTBUF.DPSM].trbpp / 8);
 			CheckWriteOverlap(true, true);
 			Move();
+		}
 			break;
 		default: // 3 deactivated as stated by manual. Tested on hardware and no transfers happen.
 			break;
@@ -2704,7 +2710,10 @@ void GSState::FlushWrite()
 
 	const GSLocalMemory::writeImage wi = GSLocalMemory::m_psm[m_env.BITBLTBUF.DPSM].wi;
 
-	wi(m_mem, m_tr.x, m_tr.y, &m_tr.buff[m_tr.start], len, m_tr.m_blit, m_tr.m_pos, m_tr.m_reg);
+	{
+		ForjaGsTime::AmountScope forja_write(ForjaGsTime::WriteMem, ForjaGsTime::st.write_format[m_tr.m_blit.DPSM & 63], len); // the meter
+		wi(m_mem, m_tr.x, m_tr.y, &m_tr.buff[m_tr.start], len, m_tr.m_blit, m_tr.m_pos, m_tr.m_reg);
+	}
 
 	m_tr.start += len;
 
@@ -3283,6 +3292,8 @@ void GSState::FlushPrim()
 #if defined(PCSX2_PS4)
 		const u64 forja_trace_t0 = !forja_left_out && (++s_forja_trace_number & 7) == 0 ? __builtin_ia32_rdtsc() : 0;
 #endif
+		{ // "GS en la grafica" meter: the vertex trace (min/max) and the texel rounding
+		ForjaGsTime::Scope forja_minmax(ForjaGsTime::MinMax);
 		if (!forja_left_out)
 			m_vt.Update(vtx_buff.buff, idx_buff.buff, vtx_buff.tail, idx_buff.tail, GSUtil::GetPrimClass(PRIM->PRIM));
 
@@ -3330,6 +3341,7 @@ void GSState::FlushPrim()
 			}
 		}
 
+		} // the meter's MinMax
 #if defined(PCSX2_PS4)
 		if (forja_trace_t0)
 		{
@@ -3668,7 +3680,10 @@ void GSState::Write(const u8* mem, int len)
 			// received all data in one piece, no need to buffer it
 			InvalidateVideoMem(blit, r);
 
-			psm.wi(m_mem, m_tr.x, m_tr.y, mem, m_tr.total, blit, m_tr.m_pos, m_tr.m_reg);
+			{
+				ForjaGsTime::AmountScope forja_write(ForjaGsTime::WriteMem, ForjaGsTime::st.write_format[blit.DPSM & 63], m_tr.total); // the meter
+				psm.wi(m_mem, m_tr.x, m_tr.y, mem, m_tr.total, blit, m_tr.m_pos, m_tr.m_reg);
+			}
 
 			m_tr.start = m_tr.end = m_tr.total;
 
@@ -3700,6 +3715,9 @@ void GSState::InitReadFIFO(u8* mem, int len)
 	const int h = m_env.TRXREG.RRH;
 
 	const u16 bpp = GSLocalMemory::m_psm[m_env.BITBLTBUF.SPSM].trbpp;
+
+	// "GS en la grafica" meter: GS memory -> EE (its readbacks of the GPU's copy say read_mem as their cause)
+	ForjaGsTime::AmountScope forja_read(ForjaGsTime::ReadMem, ForjaGsTime::st.read_mem, static_cast<uint64_t>(w) * h * bpp / 8);
 
 	CheckWriteOverlap(false, true);
 

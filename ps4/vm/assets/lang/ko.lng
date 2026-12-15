@@ -631,14 +631,17 @@ tr: 보통
 es: Plan B
 tr: 플랜 B
 
+es: Apoyo gráfico
+tr: 그래픽 지원
+
 es: Propio
 tr: 사용자 지정
 
 es: Núcleos de la CPU:  < %s >
 tr: CPU 코어:  < %s >
 
-es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3). Para este juego  ·  ahora: %s
-tr: EE, VU1, GS 배치 (플랜 B: EE 1, VU1 2, GS 3). 이 게임용  ·  현재: %s
+es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3; Apoyo gráfico: además el sonido con los ayudantes en el 4 y el apoyo del GS solo en el 5). Para este juego  ·  ahora: %s
+tr: EE, VU1, GS 배치 (플랜 B: EE 1, VU1 2, GS 3; 그래픽 지원: 그리고 소리와 보조는 4, GS의 보조는 5에 단독으로). 이 게임용  ·  현재: %s
 
 es: Hasta 36 % (exp.)
 tr: 36 %까지 (실험)
@@ -1161,6 +1164,27 @@ tr: 같은 화면 반복 안 함:  < %s >
 
 es: Prueba: cuando el juego no hizo un cuadro nuevo, el emulador no vuelve a mostrar el mismo y el GS se ahorra ese trabajo. Sirve en los juegos lentos que frena el GS (Shadow of the Colossus). Si la imagen da saltos raros, ponlo en No. Se guarda para este juego
 tr: 테스트: 게임이 새 화면을 만들지 않았을 때 같은 화면을 다시 보여 주지 않아 GS의 일이 줄어듭니다. GS가 느리게 하는 게임(Shadow of the Colossus)에 도움이 됩니다. 화면이 이상하면 아니요로 하세요. 이 게임에 저장됩니다
+
+es: Cuadros generados:  < %s >
+tr: 생성 프레임:  < %s >
+
+es: Nuevos
+tr: 새 방식
+
+es: Clásicos
+tr: 기존 방식
+
+es: Clásicos: el archivo vm-fg-pase-viejo los pide para todos los juegos
+tr: 기존 방식: vm-fg-pase-viejo 파일이 모든 게임에 요청합니다
+
+es: Cómo arma la generación de cuadros el cuadro del medio. Mezcla: mezcla los dos cuadros (sin pedazos rotos, con algo de imagen doble; casi no gasta). Nuevos y Clásicos: mueven cada parte de la imagen (más nítido, pero en lo rápido pueden romper al personaje). Cámbialo jugando para comparar. Se guarda para este juego
+tr: 프레임 생성이 중간 프레임을 만드는 방식. 블렌드: 두 프레임을 섞습니다(깨진 조각 없이 약간 겹쳐 보임; 거의 부담 없음). 새 방식과 기존 방식: 화면의 각 부분을 옮깁니다(더 선명하지만 빠른 움직임에서는 캐릭터가 깨질 수 있음). 플레이 중에 바꿔서 비교하세요. 이 게임에 저장됩니다
+
+es: Gráficos ligeros:  < %s >
+tr: 가벼운 그래픽:  < %s >
+
+es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
+tr: 테스트: 먼 곳용 텍스처 단계(밉맵)를 빼고 색 혼합을 최소로 해서 GS의 일을 줄입니다. 먼 곳이 더 거칠게 보이고 물 색이 바뀔 수 있습니다. 이 게임에 저장됩니다
 
 es: Código listo al arrancar:  < %s >
 tr: 시작할 때 코드 준비:  < %s >

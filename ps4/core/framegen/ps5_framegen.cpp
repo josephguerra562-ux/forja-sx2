@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "ps5_framegen.h"
+#include "ForjaFrameGenV2.h" // Forja SX2 (229 in the app)
 
 #include <algorithm>
 #include <atomic>
@@ -340,7 +341,9 @@ namespace ps5::framegen
 		const u32 flow_w = (width + k_block - 1) / k_block;
 		const u32 flow_h = (height + k_block - 1) / k_block;
 
-		if (!make_image(m_flow_out, VK_FORMAT_R16G16_SINT, flow_w, flow_h, work_usage, error)) return fail();
+		// Forja SX2 (229 in the app): a transfer source too, for vm-fg-volcado's copy (GSDeviceVK.cpp; the validation layer's
+		// VUID-vkCmdCopyImageToBuffer-srcImage-00186 in herramientas/banco_vulkan).
+		if (!make_image(m_flow_out, VK_FORMAT_R16G16_SINT, flow_w, flow_h, work_usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, error)) return fail();
 		if (!make_image(m_scd_histogram, VK_FORMAT_R32_UINT, k_histogram_width, 1, work_usage, error)) return fail();
 		if (!make_image(m_scd_previous_histogram, VK_FORMAT_R32_SFLOAT, k_histogram_width, 1, work_usage, error)) return fail();
 		if (!make_image(m_scd_temp, VK_FORMAT_R32_UINT, 3, 1, work_usage, error)) return fail();
@@ -477,6 +480,19 @@ namespace ps5::framegen
 		if (!make_pipelines(error) || !make_dispatches(error))
 		{
 			return fail();
+		}
+
+		// Forja SX2 (229 in the app): "Generación v2", if GSDeviceVK.cpp gave its passes. Not having them is not an error: the 136 pass.
+		m_v2_ready = false;
+		if (m_v2_modules.blocks || m_v2_modules.splat || m_v2_modules.cells || m_v2_modules.color)
+		{
+			std::string v2_error;
+			m_v2_ready = make_v2(v2_error);
+			if (!m_v2_ready)
+			{
+				ProbeLog("[fg] v2 (229): could not be made (%s); the 136 pass instead\n", v2_error.c_str());
+				destroy_v2();
+			}
 		}
 
 		m_frames = 0;
@@ -948,6 +964,8 @@ namespace ps5::framegen
 			return;
 		}
 
+		destroy_v2(); // Forja SX2 (229 in the app)
+
 		for (pipeline_t& p : m_pipelines)
 		{
 			if (p.pipeline) vkDestroyPipeline(m_device, p.pipeline, nullptr);
@@ -1024,8 +1042,11 @@ namespace ps5::framegen
 			b.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 		}
 
-		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-			0, 0, nullptr, 0, nullptr, 2, barriers);
+		// Forja SX2 (229 in the app): the compute stage too, for the shader reads in dstAccessMask (the validation layer's
+		// VUID-vkCmdPipelineBarrier-dstAccessMask-02816, found with herramientas/banco_vulkan; once, at the first frame).
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+			VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, 0, nullptr, 0,
+			nullptr, 2, barriers);
 		m_prepared = true;
 	}
 
@@ -1175,8 +1196,19 @@ namespace ps5::framegen
 
 		m_last_slot = slot;
 		m_last_parity = parity;
+		read_v2_stats(slot); // Forja SX2 (229 in the app): the statistics this slot held, k_slots frames ago
 
+		// 231 in the app: "Mezcla" runs no optical flow; back to a pass that needs it, the flow starts over (its pyramids missed those frames).
+		const bool blend = m_mode == 3 && m_v2_ready;
+		if (m_blend_last && !blend)
+			reset = true;
+		m_blend_last = blend;
 		m_flow_frame_index = reset ? 0 : m_flow_frame_index + 1;
+		// Forja SX2 (229 in the app): FSR3's optical flow is all zeros on the first frame after a reset (herramientas/banco_vulkan, the same
+		// code on Mesa's lavapipe: in every scene the flow of the frame after the reset had not one vector, from the next frame on the
+		// right ones), so a frame made from it had no motion at all: a double picture after each load, pause or gap. The flow is still
+		// computed (the next frame needs this one's pyramid); the interpolation waits for the second frame.
+		const bool skip = reset || (!blend && m_flow_frame_index < 2); // the blend needs no flow, only the frame before
 		write_constants(slot, reset);
 
 		// The first frame: every image to GENERAL (once), the counters zeroed.
@@ -1210,6 +1242,13 @@ namespace ps5::framegen
 			to_general(m_output, false);
 			to_general(m_static, false);
 			to_general(m_quad_motion, false);
+			if (m_v2_ready) // Forja SX2 (229 in the app)
+			{
+				to_general(m_v2_blocks[0], false);
+				to_general(m_v2_blocks[1], false);
+				to_general(m_v2_grid, false);
+				to_general(m_v2_cells, false);
+			}
 
 			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 				0, 0, nullptr, 0, nullptr, static_cast<u32>(barriers.size()), barriers.data());
@@ -1249,6 +1288,19 @@ namespace ps5::framegen
 			clear(m_quad_motion);
 		}
 
+		// Forja SX2 (229 in the app): with "Generación v2" this frame, its cells start unclaimed and its statistics at 0 (after the last
+		// frame's reads of both: the passes and the copy of the statistics).
+		const bool v2 = m_mode == 2 && m_v2_ready && !skip;
+		if (v2)
+		{
+			memory_barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0,
+				VK_ACCESS_TRANSFER_WRITE_BIT);
+			const VkClearColorValue zero{};
+			const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+			vkCmdClearColorImage(cmd, m_v2_grid.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+			vkCmdFillBuffer(cmd, m_v2_stats, 0, VK_WHOLE_SIZE, 0);
+		}
+
 		// The frame's picture (copied or drawn by the caller) and the clears, before the compute passes.
 		memory_barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
 			VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
@@ -1279,7 +1331,9 @@ namespace ps5::framegen
 
 		for (const dispatch_t& d : m_dispatches)
 		{
-			if (d.interpolation && reset)
+			if (blend) // 231 in the app: no optical flow, no FSR3 pass
+				break;
+			if (d.interpolation && (skip || v2)) // Forja SX2 (229 in the app): v2 takes FSR3's vector field's and the 136 pass's place
 			{
 				continue;
 			}
@@ -1314,9 +1368,45 @@ namespace ps5::framegen
 			diag_marker(++pass);
 		}
 
+		if (v2 && pass < m_diag_pass_limit) // Forja SX2 (229 in the app)
+		{
+			if (!flow_timed && m_queries)
+			{
+				flow_timed = true;
+				m_write_timestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_queries, slot * 3 + 1);
+			}
+			record_v2(cmd, parity);
+			diag_marker(++pass);
+		}
+		if (blend && !skip) // 231 in the app: the two frames mixed by t
+		{
+			if (!flow_timed && m_queries)
+			{
+				flow_timed = true;
+				m_write_timestamp(cmd, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, m_queries, slot * 3 + 1);
+			}
+			forja_fg_v2::PushConstants pc;
+			fill_push_constants(&pc);
+			const v2_pass_t& p = m_v2_pass[4];
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.layout, 0, 1, &p.set[parity], 0, nullptr);
+			vkCmdPushConstants(cmd, p.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+			vkCmdDispatch(cmd, p.groups[0], p.groups[1], 1);
+		}
+
 		// The interpolated frame (and the frame itself) for the caller's copies.
 		memory_barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 			VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT);
+
+		// Forja SX2 (229 in the app): the v2 statistics to the host-visible copy of this slot, read k_slots frames later.
+		if (v2)
+		{
+			const VkBufferCopy region{0, VkDeviceSize{slot} * forja_fg_v2::kStatsWords * 4, forja_fg_v2::kStatsWords * 4};
+			vkCmdCopyBuffer(cmd, m_v2_stats, m_v2_readback, 1, &region);
+			memory_barrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT);
+			m_v2_timed |= 1u << slot;
+		}
+		m_v2_prev_valid = v2; // the next frame's blocks have this one's to compare with only if v2 ran on it
 
 		if (m_queries)
 		{
@@ -1329,20 +1419,347 @@ namespace ps5::framegen
 			m_timed_slots |= 1u << slot;
 		}
 
-		if (!reset)
+		if (!skip)
 		{
 			m_interpolated++;
 		}
 
-		m_last_made = !reset;
-		return !reset;
+		m_last_made = !skip;
+		return !skip;
+	}
+
+	// Forja SX2 (229 in the app): "Generación v2" (ForjaFrameGenV2.h).
+	bool interpolator::make_buffer(VkBuffer& buffer, VkDeviceMemory& memory, VkDeviceSize size, VkBufferUsageFlags usage,
+		VkMemoryPropertyFlags props, std::string& error)
+	{
+		VkBufferCreateInfo info{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
+		info.size = size;
+		info.usage = usage;
+		info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+		if (vkCreateBuffer(m_device, &info, nullptr, &buffer) != VK_SUCCESS)
+		{
+			error = "vkCreateBuffer (v2)";
+			return false;
+		}
+		VkMemoryRequirements req{};
+		vkGetBufferMemoryRequirements(m_device, buffer, &req);
+		VkMemoryAllocateInfo alloc{VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO};
+		alloc.allocationSize = req.size;
+		alloc.memoryTypeIndex = memory_type(req.memoryTypeBits, props);
+		if (alloc.memoryTypeIndex == UINT32_MAX || vkAllocateMemory(m_device, &alloc, nullptr, &memory) != VK_SUCCESS)
+		{
+			error = "vkAllocateMemory (v2)";
+			return false;
+		}
+		vkBindBufferMemory(m_device, buffer, memory, 0);
+		return true;
+	}
+
+	bool interpolator::make_v2(std::string& error)
+	{
+		const u32 fw = (m_width + k_block - 1) / k_block;
+		const u32 fh = (m_height + k_block - 1) / k_block;
+		const u32 gw = (m_width + forja_fg_v2::kCell - 1) / forja_fg_v2::kCell;
+		const u32 gh = (m_height + forja_fg_v2::kCell - 1) / forja_fg_v2::kCell;
+		const VkShaderModule modules[5] = {m_v2_modules.blocks, m_v2_modules.splat, m_v2_modules.cells, m_v2_modules.color, m_v2_modules.blend};
+		for (u32 i = 0; i < 5; i++)
+		{
+			m_v2_pass[i].module = modules[i]; // taken over: destroy_v2() destroys them
+			if (!modules[i])
+				error = "a pass did not compile";
+		}
+		m_v2_modules = {};
+		if (!error.empty())
+			return false;
+		if (fw * fh >= forja_fg_v2::kMaxBlocks)
+		{
+			error = "the picture has too many blocks for the key";
+			return false;
+		}
+
+		const VkImageUsageFlags usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		for (image_t& b : m_v2_blocks)
+		{
+			if (!make_image(b, VK_FORMAT_R16G16B16A16_SFLOAT, fw, fh, usage, error))
+				return false;
+		}
+		if (!make_image(m_v2_grid, VK_FORMAT_R32_UINT, gw, gh, usage, error) ||
+			!make_image(m_v2_cells, VK_FORMAT_R16G16B16A16_SFLOAT, gw, gh, usage, error))
+			return false;
+		const VkDeviceSize stats_size = forja_fg_v2::kStatsWords * 4;
+		if (!make_buffer(m_v2_stats, m_v2_stats_memory, stats_size,
+				VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, error) ||
+			!make_buffer(m_v2_readback, m_v2_readback_memory, stats_size * k_slots, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+				VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, error))
+			return false;
+		void* map = nullptr;
+		if (vkMapMemory(m_device, m_v2_readback_memory, 0, VK_WHOLE_SIZE, 0, &map) != VK_SUCCESS)
+		{
+			error = "vkMapMemory (v2)";
+			return false;
+		}
+		m_v2_readback_map = static_cast<u32*>(map);
+		std::memset(m_v2_readback_map, 0, static_cast<std::size_t>(stats_size * k_slots));
+
+		// What each pass binds, in the order of its GLSL bindings (ForjaFrameGenV2.h), for frame parity p (m_color[p] is this frame's).
+		constexpr VkDescriptorType SI = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, TX = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE,
+								   SM = VK_DESCRIPTOR_TYPE_SAMPLER, SB = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+		struct bind_t
+		{
+			VkDescriptorType type;
+			const image_t* img[2]; // by parity; none for the sampler and the statistics
+		};
+		const bind_t flow{SI, {&m_flow_out, &m_flow_out}};
+		const bind_t prev{TX, {&m_color[1], &m_color[0]}};
+		const bind_t cur{TX, {&m_color[0], &m_color[1]}};
+		const bind_t sampler{SM, {nullptr, nullptr}};
+		const bind_t stats{SB, {nullptr, nullptr}};
+		const bind_t blocks{SI, {&m_v2_blocks[0], &m_v2_blocks[1]}};
+		const bind_t blocks_prev{SI, {&m_v2_blocks[1], &m_v2_blocks[0]}};
+		const bind_t grid{SI, {&m_v2_grid, &m_v2_grid}};
+		const bind_t cells{SI, {&m_v2_cells, &m_v2_cells}};
+		const bind_t output{SI, {&m_output, &m_output}};
+		const std::vector<bind_t> binds[5] = {
+			{flow, prev, cur, sampler, blocks, blocks_prev, stats}, // blocks
+			{blocks, grid},                                         // project
+			{grid, blocks, blocks_prev, cells, stats},              // cells
+			{cells, prev, cur, sampler, output, stats},             // colour
+			{prev, cur, sampler, output},                           // 231: blend
+		};
+		const u32 groups[5][2] = {{(fw + 7) / 8, (fh + 7) / 8}, {(fw + 7) / 8, (fh + 7) / 8}, {(gw + 7) / 8, (gh + 7) / 8},
+			{((m_width + 1) / 2 + 7) / 8, ((m_height + 1) / 2 + 7) / 8}, {((m_width + 1) / 2 + 7) / 8, ((m_height + 1) / 2 + 7) / 8}};
+
+		u32 counts[4] = {}; // storage image, sampled image, sampler, storage buffer
+		for (const auto& list : binds)
+			for (const bind_t& b : list)
+				counts[b.type == SI ? 0 : b.type == TX ? 1 : b.type == SM ? 2 : 3] += 2;
+		const VkDescriptorPoolSize sizes[4] = {{SI, counts[0]}, {TX, counts[1]}, {SM, counts[2]}, {SB, counts[3]}};
+		VkDescriptorPoolCreateInfo pool_info{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+		pool_info.maxSets = 10;
+		pool_info.poolSizeCount = 4;
+		pool_info.pPoolSizes = sizes;
+		if (vkCreateDescriptorPool(m_device, &pool_info, nullptr, &m_v2_pool) != VK_SUCCESS)
+		{
+			error = "vkCreateDescriptorPool (v2)";
+			return false;
+		}
+
+		static const char* const names[5] = {"blocks", "project", "cells", "colour", "blend"};
+		for (u32 i = 0; i < 5; i++)
+		{
+			v2_pass_t& p = m_v2_pass[i];
+			p.groups[0] = std::max<u32>(groups[i][0], 1);
+			p.groups[1] = std::max<u32>(groups[i][1], 1);
+			const std::vector<bind_t>& list = binds[i];
+			std::vector<VkDescriptorSetLayoutBinding> layout_bindings(list.size());
+			for (u32 b = 0; b < list.size(); b++)
+				layout_bindings[b] = {b, list[b].type, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+			VkDescriptorSetLayoutCreateInfo set_info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+			set_info.bindingCount = static_cast<u32>(layout_bindings.size());
+			set_info.pBindings = layout_bindings.data();
+			if (vkCreateDescriptorSetLayout(m_device, &set_info, nullptr, &p.set_layout) != VK_SUCCESS)
+			{
+				error = std::string("vkCreateDescriptorSetLayout (v2 ") + names[i] + ")";
+				return false;
+			}
+			const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(forja_fg_v2::PushConstants)};
+			VkPipelineLayoutCreateInfo layout_info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+			layout_info.setLayoutCount = 1;
+			layout_info.pSetLayouts = &p.set_layout;
+			layout_info.pushConstantRangeCount = 1;
+			layout_info.pPushConstantRanges = &range;
+			if (vkCreatePipelineLayout(m_device, &layout_info, nullptr, &p.layout) != VK_SUCCESS)
+			{
+				error = std::string("vkCreatePipelineLayout (v2 ") + names[i] + ")";
+				return false;
+			}
+			VkComputePipelineCreateInfo info{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+			info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, p.module, "main", nullptr};
+			info.layout = p.layout;
+			if (VkResult r = vkCreateComputePipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &p.pipeline); r != VK_SUCCESS)
+			{
+				error = std::string("vkCreateComputePipelines (v2 ") + names[i] + "): " + vk_error(r);
+				return false;
+			}
+			for (u32 parity = 0; parity < 2; parity++)
+			{
+				VkDescriptorSetAllocateInfo alloc{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+				alloc.descriptorPool = m_v2_pool;
+				alloc.descriptorSetCount = 1;
+				alloc.pSetLayouts = &p.set_layout;
+				if (vkAllocateDescriptorSets(m_device, &alloc, &p.set[parity]) != VK_SUCCESS)
+				{
+					error = std::string("vkAllocateDescriptorSets (v2 ") + names[i] + ")";
+					return false;
+				}
+				std::vector<VkWriteDescriptorSet> writes(list.size());
+				std::vector<VkDescriptorImageInfo> images(list.size());
+				std::vector<VkDescriptorBufferInfo> buffers(list.size());
+				for (u32 b = 0; b < list.size(); b++)
+				{
+					VkWriteDescriptorSet& w = writes[b];
+					w = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+					w.dstSet = p.set[parity];
+					w.dstBinding = b;
+					w.descriptorCount = 1;
+					w.descriptorType = list[b].type;
+					if (list[b].type == SM)
+					{
+						images[b] = {m_sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
+						w.pImageInfo = &images[b];
+					}
+					else if (list[b].type == SB)
+					{
+						buffers[b] = {m_v2_stats, 0, VK_WHOLE_SIZE};
+						w.pBufferInfo = &buffers[b];
+					}
+					else
+					{
+						images[b] = {VK_NULL_HANDLE, list[b].img[parity]->view, VK_IMAGE_LAYOUT_GENERAL};
+						w.pImageInfo = &images[b];
+					}
+				}
+				vkUpdateDescriptorSets(m_device, static_cast<u32>(writes.size()), writes.data(), 0, nullptr);
+			}
+		}
+		m_v2_timed = 0;
+		m_v2_prev_valid = false;
+		m_v2_noise = 0.04;
+		m_v2_noise_set = false;
+		m_v2_acc = {};
+		ProbeLog("[fg] v2 (229): ready, %ux%u blocks, %ux%u cells\n", fw, fh, gw, gh);
+		return true;
+	}
+
+	void interpolator::destroy_v2()
+	{
+		if (!m_device)
+			return;
+		for (v2_pass_t& p : m_v2_pass)
+		{
+			if (p.pipeline) vkDestroyPipeline(m_device, p.pipeline, nullptr);
+			if (p.layout) vkDestroyPipelineLayout(m_device, p.layout, nullptr);
+			if (p.set_layout) vkDestroyDescriptorSetLayout(m_device, p.set_layout, nullptr);
+			if (p.module) vkDestroyShaderModule(m_device, p.module, nullptr);
+			p = {};
+		}
+		for (VkShaderModule m : {m_v2_modules.blocks, m_v2_modules.splat, m_v2_modules.cells, m_v2_modules.color, m_v2_modules.blend})
+		{
+			if (m) vkDestroyShaderModule(m_device, m, nullptr);
+		}
+		m_v2_modules = {};
+		if (m_v2_pool) vkDestroyDescriptorPool(m_device, m_v2_pool, nullptr);
+		m_v2_pool = VK_NULL_HANDLE;
+		if (m_v2_readback_map) vkUnmapMemory(m_device, m_v2_readback_memory);
+		m_v2_readback_map = nullptr;
+		for (VkBuffer* b : {&m_v2_stats, &m_v2_readback})
+		{
+			if (*b) vkDestroyBuffer(m_device, *b, nullptr);
+			*b = VK_NULL_HANDLE;
+		}
+		for (VkDeviceMemory* m : {&m_v2_stats_memory, &m_v2_readback_memory})
+		{
+			if (*m) vkFreeMemory(m_device, *m, nullptr);
+			*m = VK_NULL_HANDLE;
+		}
+		for (image_t& b : m_v2_blocks) free_image(b);
+		free_image(m_v2_grid);
+		free_image(m_v2_cells);
+		m_v2_ready = false;
+		m_v2_prev_valid = false;
+		m_v2_timed = 0;
+	}
+
+	void interpolator::fill_push_constants(void* pc_out) const
+	{
+		forja_fg_v2::PushConstants& pc = *static_cast<forja_fg_v2::PushConstants*>(pc_out);
+		pc = {};
+		pc.size[0] = static_cast<std::int32_t>(m_width);
+		pc.size[1] = static_cast<std::int32_t>(m_height);
+		pc.flow_size[0] = static_cast<std::int32_t>(m_flow_out.w);
+		pc.flow_size[1] = static_cast<std::int32_t>(m_flow_out.h);
+		pc.grid_size[0] = static_cast<std::int32_t>(m_v2_grid.w);
+		pc.grid_size[1] = static_cast<std::int32_t>(m_v2_grid.h);
+		pc.rcp[0] = 1.f / static_cast<float>(m_width);
+		pc.rcp[1] = 1.f / static_cast<float>(m_height);
+		pc.t = m_generated == 1 ? 0.5f : 1.f / static_cast<float>(m_generated + 1);
+		pc.noise = static_cast<float>(m_v2_noise);
+		pc.hi = static_cast<float>(m_v2_noise * 4.0 + 0.2);
+		pc.flow_scale = 1.f;
+		pc.flags = (m_v2_prev_valid ? forja_fg_v2::kFlagPrevious : 0u) | (m_v2_flags & forja_fg_v2::kFlagDebug);
+	}
+
+	void interpolator::record_v2(VkCommandBuffer cmd, u32 parity)
+	{
+		forja_fg_v2::PushConstants pc;
+		fill_push_constants(&pc);
+		for (u32 i = 0; i < 4; i++) // the four of v2 (the fifth is the blend, record())
+		{
+			const v2_pass_t& p = m_v2_pass[i];
+			// Each pass reads what the one before wrote (the first, the optical flow's level 0).
+			memory_barrier(cmd, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+				VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.layout, 0, 1, &p.set[parity], 0, nullptr);
+			vkCmdPushConstants(cmd, p.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(pc), &pc);
+			vkCmdDispatch(cmd, p.groups[0], p.groups[1], 1);
+		}
+	}
+
+	void interpolator::read_v2_stats(u32 slot)
+	{
+		if (!m_v2_readback_map || !(m_v2_timed & (1u << slot)))
+			return;
+		m_v2_timed &= ~(1u << slot);
+		const u32* w = m_v2_readback_map + std::size_t{slot} * forja_fg_v2::kStatsWords;
+		const u32 blocks = w[forja_fg_v2::kBlocks];
+		const u32 cells = m_v2_grid.w * m_v2_grid.h;
+		if (blocks == 0 || blocks != m_flow_out.w * m_flow_out.h || cells == 0)
+			return; // not written yet (the GPU that far behind) or torn
+		// The game's noise: the lower quarter of the blocks' errors (the histogram's bins are 1/64 wide), learned slowly (a cut or one odd
+		// frame moves it a tenth of the way), between 0.04 and 0.25.
+		u32 sum = 0, bin = 0;
+		for (; bin < 32; bin++)
+		{
+			sum += w[forja_fg_v2::kHist + bin];
+			if (sum * 4 >= blocks)
+				break;
+		}
+		const double now = std::clamp((std::min<u32>(bin, 31) + 0.5) / 64.0, 0.04, 0.25);
+		m_v2_noise = m_v2_noise_set ? m_v2_noise * 0.9 + now * 0.1 : now;
+		m_v2_noise_set = true;
+		m_v2_acc.frames++;
+		m_v2_acc.unexplained += static_cast<double>(w[forja_fg_v2::kUnexplained]) / blocks;
+		m_v2_acc.holes += static_cast<double>(w[forja_fg_v2::kHoles]) / cells;
+		m_v2_acc.holes_unconfirmed += static_cast<double>(w[forja_fg_v2::kHolesUnconfirmed]) / cells;
+		m_v2_acc.only_new += static_cast<double>(w[forja_fg_v2::kOnlyNew]) / cells;
+		m_v2_acc.noise += m_v2_noise;
+		m_v2_acc.repeated += w[forja_fg_v2::kRepeated] ? 1 : 0;
+	}
+
+	bool interpolator::take_v2_stats(v2_stats& out)
+	{
+		out = {};
+		if (m_v2_acc.frames == 0)
+			return false;
+		const double n = m_v2_acc.frames;
+		out.frames = m_v2_acc.frames;
+		out.unexplained = m_v2_acc.unexplained / n;
+		out.holes = m_v2_acc.holes / n;
+		out.holes_unconfirmed = m_v2_acc.holes_unconfirmed / n;
+		out.only_new = m_v2_acc.only_new / n;
+		out.noise = m_v2_acc.noise / n;
+		out.repeated = m_v2_acc.repeated;
+		m_v2_acc = {};
+		return true;
 	}
 
 	bool interpolator::interpolate_next(VkCommandBuffer cmd, u32 i)
 	{
-		if (!m_device || !m_last_made || i == 0 || i >= m_generated || m_interp_dispatch >= m_dispatches.size())
+		if (!m_device || !m_last_made || i == 0 || i >= m_generated || m_interp_dispatch >= m_dispatches.size() || m_v2_prev_valid)
 		{
-			return false;
+			return false; // Forja SX2 (229 in the app): not after a v2 frame (Forja makes one generated frame a game frame)
 		}
 
 		const dispatch_t& d = m_dispatches[m_interp_dispatch];

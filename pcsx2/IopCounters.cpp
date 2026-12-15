@@ -26,6 +26,8 @@
 // first, and a sound DMA in progress still moves the tick sooner (spu2sys.cpp CounterUpdate). Only for a game that raises no SPU2
 // interrupt (Shadow: irq_cores 0): those land at most N - 1 samples late. 1 = as before.
 std::atomic<int> g_forja_spu2_batch{1};
+// 294 in the app: for every game; while an SPU2 IRQ is armed the tick goes back to one sample (pcsx2/SPU2/spu2.cpp).
+extern int ForjaSPU2TickSamples(int batch);
 
 #if defined(PCSX2_PS4_VM_BOOT)
 #include "common/Timer.h"
@@ -501,7 +503,7 @@ void psxRcntUpdate()
 
 	const u32 spu2_delta = (psxRegs.cycle - lClocks) % 768;
 	psxCounters[6].startCycle = psxRegs.cycle - spu2_delta;
-	psxCounters[6].deltaCycles = psxCounters[6].rate * g_forja_spu2_batch.load(std::memory_order_relaxed); // 211 in the app
+	psxCounters[6].deltaCycles = psxCounters[6].rate * ForjaSPU2TickSamples(g_forja_spu2_batch.load(std::memory_order_relaxed)); // 211, 294
 #if defined(PCSX2_PS4_VM_BOOT)
 	// Forja SX2: how much of the EE thread the PS2's sound mixing takes (it runs inline here). One call in
 	// 16 is timed and counted 16 times; the VM heartbeat in main.cpp logs it and resets it.

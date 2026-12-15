@@ -30,6 +30,9 @@
 // down from refresh to refresh, on top of the in-between frames' artifacts and the frame of lag; an even rate (60 to 120,
 // 30 to 60) is what it doubles well. Uneven stretches show the game's own frames.
 //
+// 229 in the app: a cadence that repeats every two frames (3-4-3-4: 6 of the window's 7 pairs of intervals with one sum to start, 5
+// to go on) counts as steady too.
+//
 // Forja SX2 (compilation 40): the fluid mode ([Forja] FrameGen = 2). A PAL game's frame is 1.2 refreshes of a 59.94 Hz TV, and
 // the PS4 keeps its games at 59.94 (a 50 Hz output is refused: 0x80290016, unsupported output mode, 2026-10-18), so one frame
 // in five stays on screen for two refreshes: a stutter ten times a second, even at full speed. God of War II at a 27 % EE
@@ -76,6 +79,7 @@ namespace orbis_fg
 		ResumedCostly,   // the game was at full speed without them: the next pause is longer
 		ResumedSlowGame, // it was as slow without them: a lower floor for a minute
 		GaveUp,          // Forja 1.06: it was faster without them for the kGiveUpPauses-th time: off for this game
+		ResumedCpuLower, // 228 in the app: it was faster without them, but the CPU automático could still go down: not counted
 	};
 
 	class Pacing
@@ -96,11 +100,18 @@ namespace orbis_fg
 		static constexpr double kCostly = 3.0;         // points of speed a pause has to win back to blame the generated frames
 		static constexpr uint32_t kSteadyStart = 7;    // vk-285-135: intervals of the window's usual length, to start generating...
 		static constexpr uint32_t kSteadyKeep = 6;     // ...and to go on
+		static constexpr uint32_t kPairStart = 6;      // 229 in the app: of the window's 7 pairs of intervals in a row, as many with the
+		static constexpr uint32_t kPairKeep = 5;       // same sum (a 3-4-3-4 cadence) to start generating, and to go on
+		static constexpr double kSlowGame = 2.5;       // 231 in the app: from these refreshes a frame (24 fps at 60 Hz) no steady rate is asked
 		static constexpr uint32_t kGiveUpPauses = 2;   // Forja 1.06: pauses after which the game ran faster without them (3 until 75)
 		static constexpr double kMaxCredit = 4.0;      // Forja SX2 (compilation 40): the fluid mode's budget, in refreshes
 		static constexpr uint32_t kMaxFluidPresents = 3;
 
 		// Forja SX2 (compilation 40): the fluid mode, set before each frame. A change starts the budget and the interpolator over.
+		// 228 in the app, "Generación primero" (ps4/vm/main.cpp, UpdateCpuAuto): the CPU automático can still lower the PS2 CPU.
+		void SetCpuCanLower(bool can) { m_cpu_can_lower = can; }
+		bool CpuLowerAtPause() const { return m_cpu_lower_at_pause; }
+
 		void SetFluid(bool fluid)
 		{
 			if (fluid == m_fluid)
@@ -201,8 +212,17 @@ namespace orbis_fg
 			const bool warm = m_count >= kWindow;
 			m_room = warm && m_refreshes >= (m_room ? kDisengage : kEngage);
 			// vk-285-135: steady enough, with the same hysteresis (the state just before says which threshold).
+			// 229 in the app: or a cadence that repeats every two frames (Shadow of the Colossus' 3-4-3-4 refreshes: every pair of
+			// intervals the same length), which the 228 on the console never counted as steady (~4 of each length in a window of 8):
+			// "Sí" went on and off with it. A chaotic rate (45-58 fps, the reason for the rule) still isn't steady.
 			const bool was_generating = m_state == State::Generating || m_state == State::Paused || m_state == State::NotNominal;
-			const bool steady = warm && m_steady >= (was_generating ? kSteadyKeep : kSteadyStart);
+			m_periodic = PairCount();
+			// 231 in the app: nor at all when the game's frames take 2.5 refreshes or more (24 fps at 60 Hz). The 230 on the console:
+			// Shadow of the Colossus' field mixes frames of 3, 4, 5 and 6 refreshes ("4 6 4 4 3 5 5 4") and GTA San Andreas' streets of 3, 4
+			// and 5 (35 times in 7 min 40 s): "Sí" went on and off every few seconds. The rule was for 45-58 fps (1 and 2 vsyncs), where a
+			// frame in between doesn't fit anyway; at 10-24 fps each frame of the game has room for one whatever the next one's length.
+			const bool steady = warm && (m_refreshes >= kSlowGame || m_steady >= (was_generating ? kSteadyKeep : kSteadyStart) ||
+			                             m_periodic >= (was_generating ? kPairKeep : kPairStart));
 			m_state = !warm ? State::Warming : !m_room ? State::NoRoom : !steady ? State::Unsteady : !nominal ? State::NotNominal :
 			          Paused() ? State::Paused : State::Generating;
 			d.engaged = m_state == State::Generating;
@@ -233,6 +253,9 @@ namespace orbis_fg
 		State GetState() const { return m_state; }
 		double MedianVsyncs() const { return m_median; }
 		uint32_t SteadyFrames() const { return m_steady; } // vk-285-135: the window's intervals of its usual length
+		uint32_t PeriodicPairs() const { return m_periodic; } // 229 in the app: the window's pairs of intervals of the usual sum
+		// 229 in the app: the window's intervals, oldest first, for the log ("3 4 3 4 ...").
+		uint32_t Interval(uint32_t i) const { return i < m_count ? m_window[(m_next + kWindow - m_count + i) % kWindow] : 0; }
 		double Refreshes() const { return m_refreshes; }
 		uint32_t Repeats() const { return m_repeats; }
 		uint32_t WarmFrames() const { return m_count; }
@@ -303,6 +326,26 @@ namespace orbis_fg
 			return best;
 		}
 
+		// 229 in the app: how many of the window's pairs of intervals in a row (7 when it is full) have its most common sum.
+		uint32_t PairCount() const
+		{
+			if (m_count < 3)
+				return 0;
+			uint32_t sums[kWindow] = {};
+			const uint32_t pairs = m_count - 1;
+			for (uint32_t i = 0; i < pairs; i++)
+				sums[i] = Interval(i) + Interval(i + 1);
+			uint32_t best = 0;
+			for (uint32_t i = 0; i < pairs; i++)
+			{
+				uint32_t same = 0;
+				for (uint32_t j = 0; j < pairs; j++)
+					same += sums[j] == sums[i] ? 1 : 0;
+				best = std::max(best, same);
+			}
+			return best;
+		}
+
 		// Once a second: the speed against the floor while frames are generated, and the pauses.
 		void Second(double now, double speed)
 		{
@@ -348,6 +391,15 @@ namespace orbis_fg
 				m_nofg_speed = m_nofg_n > 0 ? m_nofg_sum / m_nofg_n : speed;
 				m_nofg_sum = 0.0;
 				m_nofg_n = 0;
+				// 228 in the app: the pause began with the CPU automático able to go down (it went down a step then): the generated frames
+				// get another go at the lower CPU, and this pause doesn't count towards giving up. At the CPU's floor it counts as before.
+				if (m_nofg_speed >= m_fg_speed + kCostly && m_cpu_lower_at_pause)
+				{
+					m_next_pause = kFirstPause;
+					m_event = Event::ResumedCpuLower;
+					m_reset = true;
+					return;
+				}
 				if (m_nofg_speed >= m_fg_speed + kCostly && ++m_costly_pauses >= kGiveUpPauses) // Forja 1.06 (NewGame)
 				{
 					m_gave_up = true;
@@ -389,6 +441,7 @@ namespace orbis_fg
 				m_pause_floor = Floor(now);
 				m_pause_length = m_next_pause;
 				m_pause_start = now;
+				m_cpu_lower_at_pause = m_cpu_can_lower; // 228 in the app
 				m_paused_until = now + m_pause_length;
 				m_slow = 0;
 				m_slow_sum = 0.0;
@@ -400,11 +453,14 @@ namespace orbis_fg
 		uint32_t m_next = 0, m_count = 0;
 		double m_median = 0.0;
 		uint32_t m_steady = 0; // vk-285-135
+		uint32_t m_periodic = 0; // 229 in the app
 		bool m_fluid = false;  // Forja SX2 (compilation 40)
 		bool m_movie = false;  // Forja SX2 (compilation 66)
 		bool m_held = false;   // Forja 1.06
 		uint32_t m_costly_pauses = 0; // Forja 1.06: pauses in this game after which it ran faster without them (NewGame)
 		bool m_gave_up = false;       // Forja 1.06
+		bool m_cpu_can_lower = false;      // 228 in the app
+		bool m_cpu_lower_at_pause = false; // ditto, at the pause's start
 		double m_credit = 0.0; // the fluid mode's refreshes not yet presented
 		double m_refreshes = 0.0;
 		uint32_t m_repeats = 1;

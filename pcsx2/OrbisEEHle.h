@@ -22,6 +22,13 @@
 // mismatch in ~130,000 checks a second); with the flag every call goes to the kernel, and the calls the cache could
 // have answered are compared with the kernel's answer ([eefast] checked/mismatched). v0's upper 64 bits are
 // left as they are (the kernel's restore leaves the caller's there). Needs proper testing.
+//
+// 244 in the app, "Hilo sin el núcleo" ([Forja] EEHiloCache; ps4/vm/main.cpp sets g_forja_tid_mode; vm-ee-hilo-nucleo turns it off):
+// this port had the cache off (ps4/core/OrbisCompatPS4.cpp), so all of Shadow of the Colossus' ~78,000 GetThreadId calls a second made the
+// whole trip through the kernel (the 243's meter). Now, as "Semáforos sin el núcleo" does: the calls the cache could answer go to the
+// kernel and are compared (ForjaTidChecked); after 65,536 the same (mode 2) the cache answers, still checking 1 in 1024; the first
+// difference turns it off for the session. It adds the kernel's average guest cycles and leaves v1 as the kernel does when that was
+// always the same.
 
 #include "R5900.h"
 #include "OrbisEEDiag.h"
@@ -39,23 +46,39 @@ struct alignas(64) OrbisTidCache
 	bool tid_pending = false; // a GetThreadId SYSCALL is about to raise its exception
 	bool check = false; // that call is one the cache could have answered
 	u64 expected = 0;
+	// 244 in the app: the sampled checks once it answers, the kernel's cycles, v1 as the kernel leaves it, and the verdict.
+	u32 pick = 0;
+	u32 add_cycles = 0;
+	u32 pend_cycle = 0;
+	bool off = false;
+	bool v1_seen = false;
+	bool v1_same = true;
+	u64 v1_val = 0;
 };
 extern OrbisTidCache g_orbis_tid;
+extern std::atomic<int> g_forja_tid_mode; // 244 in the app: 0 off, 1 check only, 2 check then answer
+extern u64 g_forja_tid_kcycles_sum, g_forja_tid_kcycles_n;
+void ForjaTidChecked(u64 id); // ps4/core/OrbisCompatPS4.cpp: a checked call's verdict; arms the cache
 
 // SYSCALL 0x2f, before the exception: true when answered here (the caller returns without raising it).
 static __fi bool OrbisTidSyscall()
 {
 	OrbisTidCache& t = g_orbis_tid;
 	const bool hit = t.valid_seq == t.seq;
-	if (hit && g_orbis_hle_tid.load(std::memory_order_relaxed))
+	if (hit && g_orbis_hle_tid.load(std::memory_order_relaxed) && (++t.pick & 1023) != 0) // 244 in the app: 1 in 1024 still checked
 	{
 		cpuRegs.GPR.n.v0.UD[0] = t.value;
+		if (t.v1_seen && t.v1_same) // 244 in the app: v1 as the kernel leaves it
+			cpuRegs.GPR.n.v1.UD[0] = t.v1_val;
+		cpuRegs.cycle += t.add_cycles; // 244 in the app: the kernel's average, so the game's timing stays as it was
 		g_orbis_tid_hits++;
 		return true;
 	}
 	t.check = hit;
 	t.expected = t.value;
 	t.tid_pending = true;
+	t.pend_cycle = cpuRegs.cycle; // 244 in the app
+	g_forja_tid_kernel++; // 243 in the app
 	return false;
 }
 
@@ -87,11 +110,7 @@ static __fi void OrbisTidEret()
 		{
 			const u64 id = cpuRegs.GPR.n.v0.UD[0];
 			if (t.check)
-			{
-				g_orbis_tid_checks++;
-				if (id != t.expected)
-					g_orbis_tid_mismatches++;
-			}
+				ForjaTidChecked(id); // 244 in the app: the verdict, the kernel's cycles and v1 (ps4/core/OrbisCompatPS4.cpp)
 			t.value = id;
 			t.valid_seq = t.seq;
 		}

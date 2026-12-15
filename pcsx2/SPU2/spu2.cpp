@@ -64,7 +64,21 @@ namespace
 {
 	u64 s_forja_spu2_horizon_queued = 0, s_forja_spu2_horizon_calcs = 0;
 	u32 s_forja_spu2_irq_late = 0;
+	u32 s_forja_spu2_batch_exact = 0; // 294 in the app: ticks that went back to one sample (an SPU2 IRQ armed)
 } // namespace
+
+// 294 in the app: "Sonido en tandas" ([Forja] SonidoEnTandas, pcsx2/IopCounters.cpp) for every game. While a core has its IRQ armed,
+// the SPU2's tick goes back to every sample, so a voice that reaches IRQA raises it on time, as without the batches; with none armed
+// (Shadow of the Colossus, Bully: irq_armed_pct 0) it ticks every `batch` samples. EE thread only (the IOP runs on it).
+int ForjaSPU2TickSamples(int batch)
+{
+	if (batch > 1 && (Cores[0].IRQEnable || Cores[1].IRQEnable))
+	{
+		s_forja_spu2_batch_exact++;
+		return 1;
+	}
+	return batch;
+}
 
 // Forja SX2 (compilation 32): the SPU2 mix on a thread of its own, on the audio core (nucleos.txt AUDIO=).
 // The mix took 8 to 14 % of the EE thread in every game (2026-10-16: the voices, the cores' mix and reverb, the output), and
@@ -181,12 +195,13 @@ namespace
 		if (seconds > 0.0 && total > 0.0)
 			ProbeLog("Audio SPU2 thread: on=%d mixed_by_thread_pct=%.1f by_EE_at_sync_pct=%.1f by_EE_direct_pct=%.1f "
 					 "(irq_armed_pct=%.1f) syncs_per_second=%.0f EE_sync_ms_per_second=%.1f reads_free_per_second=%.0f "
-					 "reads_mixed_per_second=%.0f irq_horizon_pct=%.1f horizon_calcs_per_second=%.0f irq_late=%u\n",
+					 "reads_mixed_per_second=%.0f irq_horizon_pct=%.1f horizon_calcs_per_second=%.0f irq_late=%u batch_exact_ticks=%u\n",
 				s_forja_spu2_threaded, thread_mixed * 100.0 / total, s_forja_spu2_stolen * 100.0 / total,
 				s_forja_spu2_direct * 100.0 / total, s_forja_spu2_direct_irq * 100.0 / total, s_forja_spu2_syncs / seconds,
 				Common::Timer::ConvertValueToMilliseconds(s_forja_spu2_sync_ticks) / seconds, s_forja_spu2_reads_free / seconds,
 				s_forja_spu2_reads_mixed / seconds, s_forja_spu2_horizon_queued * 100.0 / total, s_forja_spu2_horizon_calcs / seconds,
-				s_forja_spu2_irq_late);
+				s_forja_spu2_irq_late, s_forja_spu2_batch_exact);
+		s_forja_spu2_batch_exact = 0;
 		s_forja_spu2_queued = s_forja_spu2_direct = s_forja_spu2_direct_irq = s_forja_spu2_stolen = 0;
 		s_forja_spu2_syncs = s_forja_spu2_sync_ticks = 0;
 		s_forja_spu2_reads_free = s_forja_spu2_reads_mixed = 0;

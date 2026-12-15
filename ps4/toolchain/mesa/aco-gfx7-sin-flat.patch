@@ -1,0 +1,61 @@
+--- a/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp	2026-12-13 21:17:44.443777894 -0500
++++ b/src/amd/compiler/instruction_selection/aco_select_nir_intrinsics.cpp	2026-12-13 21:17:44.481447341 -0500
+@@ -844,7 +844,10 @@
+    Format format = Format::MUBUF;
+    if (bld.program->gfx_level >= GFX9)
+       format = Format::GLOBAL;
+-   else if (bld.program->gfx_level >= GFX7 && address.type() == RegType::vgpr)
++   /* Forja SX2 (PS4): GFX7 too goes by MUBUF-addr64 (as GFX6, and as LLVM does on SI/CI without flat-for-global), not FLAT.
++    * The PS4's GPU is GFX7 and its kernel isn't amdgpu: every FLAT access (all of BDA) hung it (Forja's GS reports 12-16).
++    */
++   else if (bld.program->gfx_level >= GFX8 && address.type() == RegType::vgpr)
+       format = Format::FLAT;
+ 
+    uint64_t max_const_offset_plus_one =
+@@ -875,7 +878,9 @@
+       if (offset.id() &&
+           (address.type() == RegType::vgpr ? offset.type() != RegType::sgpr
+                                            : add_might_overflow(ctx, offset_src, const_offset))) {
+-         if (offset.type() == RegType::vgpr && bld.program->gfx_level > GFX6) {
++         /* Forja SX2 (PS4): a VGPR address (MUBUF-addr64, GFX6/7) takes the offset into the address. */
++         if (offset.type() == RegType::vgpr && address.type() == RegType::sgpr &&
++             bld.program->gfx_level > GFX6) {
+             assert(address.type() == RegType::sgpr);
+             address = add64_const64(bld, address, const_offset);
+             const_offset = 0;
+@@ -886,7 +891,7 @@
+       }
+       offset = offset.id() ? offset : bld.copy(bld.def(s1), Operand::zero());
+    } else if (format == Format::FLAT) {
+-      /* GFX7,8 (FLAT): VGPR address */
++      /* GFX8 (FLAT): VGPR address (Forja SX2: GFX7 uses MUBUF-addr64) */
+       if (offset.id()) {
+          address = add64_32(bld, address, Operand(offset));
+          offset = Temp();
+@@ -962,7 +967,7 @@
+    RegClass rc = RegClass::get(RegType::vgpr, bytes_size);
+    Temp val = rc == info.dst.regClass() ? info.dst : bld.tmp(rc);
+    if (use_mubuf) {
+-      assert(bld.program->gfx_level == GFX6 || addr.type() != RegType::vgpr);
++      assert(bld.program->gfx_level <= GFX7 || addr.type() != RegType::vgpr);
+ 
+       aco_ptr<Instruction> mubuf{
+          create_instruction(op, Format::MUBUF, 3 + 2 * info.disable_wqm, 1)};
+@@ -2511,7 +2516,7 @@
+          init_disable_wqm(bld, flat->flatlike(), true);
+          ctx->block->instructions.emplace_back(std::move(flat));
+       } else {
+-         assert(ctx->options->gfx_level == GFX6 || write_address.type() != RegType::vgpr);
++         assert(ctx->options->gfx_level <= GFX7 || write_address.type() != RegType::vgpr);
+ 
+          aco_opcode op = get_buffer_store_op(write_datas[i].bytes());
+ 
+@@ -2654,7 +2659,7 @@
+       init_disable_wqm(bld, flat->flatlike(), true);
+       ctx->block->instructions.emplace_back(std::move(flat));
+    } else {
+-      assert(ctx->options->gfx_level == GFX6 || addr.type() != RegType::vgpr);
++      assert(ctx->options->gfx_level <= GFX7 || addr.type() != RegType::vgpr);
+ 
+       UNUSED aco_opcode image_op;
+       translate_buffer_image_atomic_op(nir_op, &op32, &op64, &image_op);

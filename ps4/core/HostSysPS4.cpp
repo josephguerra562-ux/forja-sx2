@@ -39,13 +39,13 @@ u64 GetTickFrequency()
 	return 1000000000ULL;
 }
 
+extern "C" uint64_t ps4_monotonic_ns(void); // ps4/runtime/ps4_runtime.cpp (258 in the app, "Reloj sin choques")
+
 u64 GetCPUTicks()
 {
-	struct timespec ts = {};
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0)
-		return 0;
-
-	return (static_cast<u64>(ts.tv_sec) * 1000000000ULL) + static_cast<u64>(ts.tv_nsec);
+	// 258 in the app: the port's monotonic clock in nanoseconds straight away (it was clock_gettime's seconds and nanoseconds, which
+	// the port's clock made with two 64-bit divisions, put together again here).
+	return ps4_monotonic_ns();
 }
 
 u64 GetPhysicalMemory()

@@ -31,6 +31,23 @@ std::atomic<u64> g_forja_upk_whole{0}; // 203 in the app: UNPACKs taken whole in
 // untouched and goes the usual way. The codes it took (EE thread, for the meter).
 std::atomic<int> g_forja_vif_inner{0};
 u64 g_forja_vif_inner_codes = 0;
+// 220 in the app, "Volcado del VIF1" (project C, phase 0: informes/PROYECTO_C_TUBERIA_VIF1_2026-11-27.md). With the marker
+// vm-vif1-volcado, ps4/vm/main.cpp gives this buffer at the 12th heartbeat of play and writes it to logs/vif1-0.bin when it is full:
+// every VIF1 code as the loop below takes it, 8 bytes each (the code word; and CL, WL, MODE, TOPS and the kind), the start of each
+// DMA piece (its words), and the MASK register before a masked UNPACK. Never the game's data words. EE thread only: the heartbeat
+// runs there too, between blocks, so nothing here races.
+u64* g_forja_vifrec_buf = nullptr;
+u32 g_forja_vifrec_n = 0, g_forja_vifrec_cap = 0;
+// kind: 0 a code the 212's inner loop took (NOP, the simple register codes), 1 a whole UNPACK it took, 2 a code read the usual way,
+// 3 the start of a DMA piece (the word is its size), 5 the MASK register (before a masked UNPACK).
+static __fi void ForjaVifRec(u32 word, u32 kind)
+{
+	if (g_forja_vifrec_n >= g_forja_vifrec_cap)
+		return;
+	const u32 st = vif1Regs.cycle.cl | (static_cast<u32>(vif1Regs.cycle.wl) << 8) | ((vif1Regs.mode & 3u) << 16) | ((vif1Regs.tops & 0x3ffu) << 18) |
+					 ((kind & 0xfu) << 28);
+	g_forja_vifrec_buf[g_forja_vifrec_n++] = static_cast<u64>(word) | (static_cast<u64>(st) << 32);
+}
 #if defined(PCSX2_PS4)
 #include <thread>
 #include <unistd.h>
@@ -40,7 +57,7 @@ namespace ForjaVifT
 {
 	static thread_local bool t_on_thread = false; // 195 in the app (ForjaVifThread.h: OnThread)
 	static thread_local bool t_hit_hard = false;
-	bool OnThread() { return t_on_thread; }
+	bool OnThreadSlow() { return t_on_thread; } // 240 in the app: ForjaVifThread.h's OnThread tests s_started first
 } // namespace ForjaVifT
 namespace PS4ThreadAffinity { int PinCurrentThreadToVif(); } // ps4/core/ThreadAffinityPS4.cpp (195)
 #endif
@@ -252,7 +269,7 @@ _vifT void vifTransferLoop(u32* &data) {
 	// thread-local mark, the 193's meter, the fast codes' switch and the 150's counters).
 	const int tramos = (idx && THREAD_VU1) ? g_forja_vif_tramos_mode.load(std::memory_order_relaxed) : 0;
 	const bool vif_fast = g_orbis_vif_fast.load(std::memory_order_relaxed) != 0;
-	const bool diag = idx && OrbisEEDiag::on.load(std::memory_order_relaxed);
+	const bool diag = idx && OrbisEEDiag::on.load(std::memory_order_relaxed) == 1; // 240: not the kernel meter's 2 (vm-ee-nucleo)
 	// 203 in the app: an UNPACK whose data is all in this piece, set up and sent to the VU thread's ring in one go, as pass 1 and pass 2
 	// would (vifUnpackSetup, then nVifUnpack's whole-transfer branch): no second trip round this loop, no two indirect calls through
 	// the handler table, none of nVifUnpack's checks for what can't happen here. Only on the VU thread's ring (MTVU), with "VIF en
@@ -264,6 +281,9 @@ _vifT void vifTransferLoop(u32* &data) {
 	// 212 in the app: the inner loop (above), only where every code it takes would go one of the fast ways below anyway.
 	const bool inner = idx && vif_fast && tramos == 0 && !on_thread && !meter && !diag &&
 					   !(IsDevBuild && TraceLogging.EE.VIFcode.IsActive()) && g_forja_vif_inner.load(std::memory_order_relaxed) != 0;
+	const bool rec = idx && g_forja_vifrec_buf != nullptr; // 220 in the app
+	if (rec)
+		ForjaVifRec(pSize, 3);
 	if (!on_thread) // 195 in the app: vif1Regs.stat is the EE's
 #endif
 	{
@@ -292,6 +312,8 @@ _vifT void vifTransferLoop(u32* &data) {
 				const u32 cmd = code >> 24;
 				if (cmd == 0) // NOP (vk-285-96's fast path below)
 				{
+					if (rec)
+						ForjaVifRec(code, 0); // 220
 					vifXRegs.code = code;
 					if (vifX.queued_program)
 						vifExecQueue(idx);
@@ -307,6 +329,8 @@ _vifT void vifTransferLoop(u32* &data) {
 				}
 				if (cmd <= 0x05) // STCYCL, OFFSET, BASE, ITOP, STMOD (vk-285-102's fast path below; VIF1)
 				{
+					if (rec)
+						ForjaVifRec(code, 0); // 220
 					vifXRegs.code = code;
 					switch (cmd)
 					{
@@ -327,6 +351,12 @@ _vifT void vifTransferLoop(u32* &data) {
 				}
 				if (upk_whole && cmd >= 0x60) // the 203's whole UNPACK below (cmd < 0x80: no interrupt bit)
 				{
+					if (rec) // 220
+					{
+						if (cmd & 0x10)
+							ForjaVifRec(vif1Regs.mask, 5);
+						ForjaVifRec(code, 1);
+					}
 					vifXRegs.code = code;
 					vifX.cmd = cmd;
 					pSize = left; // vifUnpackSetup reads the words left (start_aligned)
@@ -406,6 +436,14 @@ _vifT void vifTransferLoop(u32* &data) {
 				vifX.irq      |= data[0] >> 31;
 			}
 
+#if defined(PCSX2_PS4)
+			if (rec) // 220 in the app
+			{
+				if ((data[0] >> 24 & 0x70) == 0x70)
+					ForjaVifRec(vif1Regs.mask, 5);
+				ForjaVifRec(data[0], 2);
+			}
+#endif
 			vifXRegs.code = data[0];
 			vifX.cmd	  = data[0] >> 24;
 #if defined(PCSX2_PS4)
@@ -564,7 +602,7 @@ namespace ForjaVifT
 	static std::atomic<u32> s_head{0}, s_tail{0};
 	static std::atomic<bool> s_busy{false};
 	static u32 s_stop_pos = 0, s_stop_left = 0, s_stop_next = 0; // written by the thread before g_stopped
-	static std::atomic<bool> s_started{false};
+	std::atomic<bool> s_started{false}; // 240 in the app: read by ForjaVifThread.h's inline checks
 	static bool s_dbf = false; // the thread's DBF while it owns the VIF1's state
 	static bool s_ee_owns_dbf = true; // after a drain the EE's vif1Regs.stat.DBF is the one; the next push hands it over
 	static std::thread::id s_ee_tid;
@@ -667,7 +705,7 @@ namespace ForjaVifT
 		}
 	}
 
-	bool On()
+	bool OnSlow()
 	{
 		if (g_mode.load(std::memory_order_relaxed) == 0 || s_off_for_good || !THREAD_VU1)
 			return false;
@@ -687,7 +725,7 @@ namespace ForjaVifT
 		return true;
 	}
 
-	bool Pending()
+	bool PendingSlow()
 	{
 		return s_started.load(std::memory_order_relaxed) &&
 			   (s_tail.load(std::memory_order_acquire) != s_head.load(std::memory_order_relaxed) || s_busy.load(std::memory_order_acquire) ||

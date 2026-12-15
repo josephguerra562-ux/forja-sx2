@@ -27,4 +27,10 @@ namespace PS4ThreadAffinity
 	void SetGamePlan(const char* plan);
 	// One atomic load when the plan has not changed since this thread last pinned itself.
 	void RepinIfPlanChanged(const char* role, int core);
+	// 224 in the app: the GS recorder's thread, from its loop, follows a plan change (the Núcleos row's "Apoyo gráfico" puts it on
+	// core 5); returns its core now.
+	int RepinRecorderIfPlanChanged(int core);
+	// 226 in the app: a long-lived helper (the GS flip thread) follows a plan change (the Núcleos row's "GS aparte" moves the
+	// helpers from core 4 to core 3).
+	void RepinHelperIfPlanChanged(const char* role);
 } // namespace PS4ThreadAffinity

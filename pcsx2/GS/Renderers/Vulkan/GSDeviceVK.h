@@ -44,7 +44,9 @@ class GSDeviceVK final : public GSDevice
 public:
 	enum : u32
 	{
-		NUM_COMMAND_BUFFERS = 3,
+		// Forja SX2 (232 in the app): room for 5; m_num_command_buffers says how many go round (3, as PCSX2, or 5 while frames are
+		// generated: GSDeviceVK.cpp, ForjaMoreCommandBuffers).
+		NUM_COMMAND_BUFFERS = 5,
 	};
 
 	struct OptionalExtensions
@@ -318,6 +320,7 @@ private:
 	u64 m_next_fence_counter = 1;
 	u64 m_completed_fence_counter = 0;
 	u32 m_current_frame = 0;
+	u32 m_num_command_buffers = 3; // 232 in the app: the command buffers in the round (NUM_COMMAND_BUFFERS at most); only ever goes up
 #if defined(PCSX2_PS4)
 	// (AI-assisted) A presented frame's VideoOut flip, submitted once its command buffer completes.
 	// GS thread only. Disabled by /data/ForjaSX2/vm-sync-flip.

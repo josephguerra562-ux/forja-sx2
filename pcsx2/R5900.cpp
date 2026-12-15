@@ -7,6 +7,7 @@
 #endif
 #include "OrbisEEDiag.h" // vk-285-100
 #include "OrbisEEHle.h" // vk-285-102
+#include "OrbisEESema.h" // 241 in the app
 
 #include "common/Path.h"
 #include "common/StringUtil.h"
@@ -112,6 +113,7 @@ __ri void cpuException(u32 code, u32 bd)
 {
 #if !defined(PCSX2_PS4_CORE_PROBE)
 	OrbisTidException(bd); // PS5 port (vk-285-102/103): every exception entry (OrbisEEHle.h)
+	ForjaSemaException(code); // 241 in the app: an interrupt sends the next WaitSema/SignalSema to the kernel (OrbisEESema.h)
 #endif
 	bool errLevel2, checkStatus;
 	u32 offset = 0;
@@ -584,18 +586,23 @@ __fi void _cpuEventTest_Shared()
 	// test at the event it needs (R3000A.cpp, ForjaIopMaySleep). EEsCycle keeps what it owes, and the next event below is set
 	// from it, as always.
 	const bool forja_iop_sleeps = !forja_iop_called && iopEventAction && ForjaIopMaySleep(EEsCycle);
-	if (forja_iop_sleeps)
+	// 245 in the app, "IOP en tandas" (R3000A.cpp, ForjaIopMayWait): awake, but owing little with nothing due: left behind the same way.
+	const bool forja_iop_waits = !forja_iop_sleeps && !forja_iop_called && iopEventAction && ForjaIopMayWait(EEsCycle);
+	if (forja_iop_sleeps || forja_iop_waits)
 	{
 		iopEventAction = false;
 		g_forja_iop_sleep_lag = static_cast<u32>((EEsCycle + 7) / 8);
-		g_forja_iop_sleeps++;
+		if (forja_iop_sleeps)
+			g_forja_iop_sleeps++;
+		else
+			g_forja_iop_batched++;
 	}
 	else
 	{
 		g_forja_iop_sleep_lag = 0;
 		g_forja_iop_runs++;
 	}
-	if (!forja_iop_sleeps)
+	if (!forja_iop_sleeps && !forja_iop_waits)
 #endif
 	{
 		if (iopEventAction)
@@ -653,8 +660,19 @@ __fi void _cpuEventTest_Shared()
 #endif
 	// We're in a EventTest.  All dynarec registers are flushed
 	// so there is no need to freeze registers here.
+#if defined(PCSX2_PS4)
+	// 296 in the app: what BaseVUmicroCPU::ExecuteBlock does, without calling it when it would return at once (Bully, the 294: 0,5 % of
+	// the EE thread in those calls). VU0 only while it runs; VU1 on its thread: its changes; otherwise only while it runs.
+	if (VU0.VI[REG_VPU_STAT].UL & 1)
+		CpuVU0->ExecuteBlock();
+	if (THREAD_VU1)
+		vu1Thread.Get_MTVUChanges();
+	else if (VU0.VI[REG_VPU_STAT].UL & 0x100)
+		CpuVU1->ExecuteBlock();
+#else
 	CpuVU0->ExecuteBlock();
 	CpuVU1->ExecuteBlock();
+#endif
 #if defined(PCSX2_PS4_VM_BOOT)
 	event_profile.Checkpoint(PS4EEEventProfile::Phase::VU);
 #endif
@@ -827,6 +845,44 @@ __fi void CPU_INT( EE_EventType n, s32 ecycle, const char* why_file, int why_lin
 	}
 
 	cpuSetNextEventDelta(cpuRegs.eCycle[n], why_file, why_line); // 206 in the app: the reason is CPU_INT's caller
+}
+
+// 239 in the app, "VIF1 de una pasada" (Vif1_Dma.cpp ForjaUnaPasadaInPlace). 240: Vif1_Dma.cpp's ForjaVif1JoinWouldHere does the rest
+// in line (the VIF1's state, every other pending event not due, PCSX2's under-4 rule); this is the 151's part, for a step of 4 cycles or
+// more that moved data (the limit above 4, g_forja_vif1_step set, both tested there): CPU_INT's own test, the same values. 2 it would
+// join, 0 not. Nothing is changed here: ForjaVif1JoinTake does what CPU_INT's join would have.
+int ForjaVif1JoinWould151(s32 ecycle)
+{
+	if (ecycle >= g_forja_vif1_fuse.load(std::memory_order_relaxed))
+		return 0;
+	const u64 due = cpuRegs.cycle + static_cast<u64>(ecycle);
+	const double iop_left = static_cast<double>(static_cast<s64>(psxRegs.iopNextEventCycle - psxRegs.cycle)) * s_orbis_ratio;
+	const bool counters_ok = static_cast<s64>(due - nextStartCounter) < nextDeltaCounter;
+	const bool iop_ok = counters_ok && static_cast<double>(static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle)) < iop_left;
+	if (!iop_ok || s_forja_vif1_run + 1 > 4096)
+		return 0;
+	return 2;
+}
+
+// What CPU_INT's join leaves (its counters, the VIF1's start and delta), and what TESTINT's cpuClearInt leaves before calling vif1Interrupt
+// again (the bit clear; the stall bit was clear already).
+void ForjaVif1JoinTake(int would)
+{
+	ORBIS_EEDIAG(OrbisEEDiag::cpu_int[DMAC_VIF1]++);
+	if (would == 2)
+	{
+		++s_forja_vif1_run;
+		g_forja_vif1_fused++;
+	}
+	cpuRegs.sCycle[DMAC_VIF1] = cpuRegs.cycle;
+	cpuRegs.eCycle[DMAC_VIF1] = 0;
+}
+
+// For the check: right after CPU_INT(DMAC_VIF1, ...), whether it joined the scan.
+bool ForjaVif1JoinedNow()
+{
+	return eeRunInterruptScan == INT_REQ_LOOP && (cpuRegs.interrupt & (1u << DMAC_VIF1)) && cpuRegs.sCycle[DMAC_VIF1] == cpuRegs.cycle &&
+		   cpuRegs.eCycle[DMAC_VIF1] == 0;
 }
 
 // Count arguments, save their starting locations, and replace the space separators with null terminators so they're separate strings

@@ -171,6 +171,24 @@ struct ForjaTramoUnpack
 	u32 addr, size, cmd, usn, start_aligned, num;
 };
 
+// 252 in the app, "Copia en otro núcleo": a VIF1 chain's copy as the copy thread writes it (pcsx2/Vif1_Dma.cpp), read by the VU thread
+// as it goes (MTVU.cpp): the words written so far (after a store fence), the state (0 copying, 1 done, else MTVU.cpp's skip slot: 4 too
+// big, 5 too many tags, 6 outside the RAM and the scratchpad), the buffer, and the words and tags once done.
+struct ForjaCadProgress
+{
+	std::atomic<u32> avail{0};
+	std::atomic<u32> state{1};
+	std::atomic<u32> late{0}; // 253 in the app: the EE gave up waiting for it at the chain's end (the VU thread drops the chain)
+	u32* buf = nullptr;
+	u32 words = 0, tags = 0;
+};
+// 254 in the app, "UNPACK desde la copia" (pcsx2/MTVU.cpp): the VU thread's go (0 checking, 1 on, 2 off for the session); the EE's running
+// chain's copy if its unpacks may come from it, and whether they do now (the copy was done at one of them).
+extern std::atomic<int> g_forja_upk_go;
+extern ForjaCadProgress* g_forja_upk_chain_prog;
+extern bool g_forja_upk_chain_on;
+extern bool g_forja_direct_chain; // MTVU.cpp (259 in the app, "DIRECT desde la copia")
+
 // An UNPACK's data words, as vifUnpackSetup computes them (0 for a code nVifT doesn't know, or one with nothing to take).
 static __fi u32 ForjaUnpackWords(u32 code, u32 cycle)
 {

@@ -26,6 +26,15 @@ namespace ForjaFlipThread
 	inline std::atomic<std::uint64_t> flips{0}, ns{0}, max_ns{0}, threaded{0};
 	inline std::atomic<std::uint64_t> room_waits{0}, room_wait_ns{0};
 	inline std::atomic<std::uint32_t> queue_max{0};
+	// 223 in the app, "Generado de una vez" ([Forja] FGSinCandado; ps4/vm/main.cpp sets hold_mode, vm-fg-varias-veces keeps it off):
+	// a generated frame that the pacing gives N refreshes is presented once (one submission of the GS instead of N) and the flip
+	// thread keeps it on screen N refreshes before the next flip. next_hold: the refreshes of the next present's image, set by
+	// GSRendererPS4.cpp around that present and taken by VulkanVideoOut::PresentAfterFence. The 222 on the console (Shadow,
+	// Fluido): each generated frame went 3 times, 3 submissions in a row, and with 3 command buffers the GS then waited for the
+	// GPU to finish the whole frame and FSR3's ~10 ms; the GS's time in the driver's submit 14.2 -> 20.5 %, speed 55-93 %.
+	inline std::atomic<bool> hold_mode{false};
+	inline std::atomic<std::uint32_t> next_hold{1};
+	inline std::atomic<std::uint64_t> holds{0}, hold_refreshes{0}, hold_ns{0}, hold_missed{0}, hold_ptime_odd{0};
 
 	inline void Record(std::uint64_t elapsed_ns, bool in_own_thread)
 	{

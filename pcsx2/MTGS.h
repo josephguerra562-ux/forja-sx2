@@ -59,6 +59,18 @@ namespace MTGS
 	// Forja SX2 (196 in the app, "VIF en su hilo"): EE thread; wakes the GS thread if anything was queued since it last was (the EE
 	// waiting for the VIF thread sends it PATH1 turns that it must take for the VU thread to go on).
 	void ForjaWake();
+	// Forja SX2 (248 in the app, "Avisos del VU1 en tandas"; ps4/vm/main.cpp sets s_forja_mtvu_cap): EE thread. The VU1 programs' GS
+	// packet notices (Command::MTVUGSPacket, one per program: ~420,000 a second in Shadow of the Colossus' heavy view) are held and sent
+	// as one command with their count. Any other send, a wait on the GS thread or on the VU thread and a VIF1 chain's end send them first,
+	// so the GS thread sees the same packets in the same order; a reset drops them. 0 or 1 off.
+	extern u32 s_forja_mtvu_pending, s_forja_mtvu_cap;
+	extern u64 s_forja_mtvu_held, s_forja_mtvu_sends, s_forja_mtvu_why[4];
+	void ForjaFlushMtvu(int why); // why: 0 the cap, 1 another send, 2 a wait, 3 a VIF1 chain's end
+	inline void ForjaFlushMtvuIf(int why)
+	{
+		if (s_forja_mtvu_pending)
+			ForjaFlushMtvu(why);
+	}
 	// (AI-assisted) Timed variant for hang diagnosis. Returns false on timeout.
 	// Needs proper testing - does not replace the infinite WaitGS in steady state.
 	bool TimedWaitGS(u32 timeout_ms, bool syncRegs = false, bool weakWait = false, bool isMTVU = false);
