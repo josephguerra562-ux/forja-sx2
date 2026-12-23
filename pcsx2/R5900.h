@@ -419,6 +419,11 @@ struct ForjaEvWhyRow
 };
 extern std::atomic<int> g_forja_ev_why_on;
 extern int ForjaEvWhyTake(ForjaEvWhyRow* rows, int max_rows, u64* counted); // the busiest first; clears the table
+extern void ForjaSprFin(EE_EventType n, s32 ecycle); // 410 in the app (R5900.cpp): the end of a scratchpad copy, without an event of its own
+extern void ForjaSprMira(u32 canal);
+extern bool g_forja_spr_libre;
+extern u32 g_forja_spr_pend, g_forja_ev_hilo;
+extern u64 g_forja_spr_n[4];
 extern int  cpuTestCycle( u64 startCycle, s32 delta );
 extern void cpuSetEvent();
 extern int cpuGetCycles(int interrupt);

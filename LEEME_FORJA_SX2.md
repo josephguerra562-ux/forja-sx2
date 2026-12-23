@@ -3,6 +3,8 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
+**Lo nuevo de la 1.10,** cómo se hizo y lo que no se pudo: [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
 2. En la PS4 con GoldHEN, entra a Ajustes > Ajustes de depuración > Juego > Instalador de paquetes e instálalo.
@@ -41,7 +43,7 @@
 | `gamesettings/` | Ajustes POR JUEGO (sección 4) |
 | `patches/` | Parches `.pnach` por juego (sección 5) |
 | `logs/` | Registros: bajarlos por FTP cuando algo falle |
-| `logs/sesiones/` | Desde la 31: **las últimas 10 sesiones de juego**, una carpeta por sesión (`FECHA-HORA_SERIAL`, hora UTC = Ecuador + 5 h). Una prueba ya no borra la anterior |
+| `logs/sesiones/` | Desde la 31: **las últimas 10 sesiones de juego**, una carpeta por sesión (`FECHA-HORA_SERIAL`, hora UTC). Una prueba ya no borra la anterior |
 | `sstates/` | Los estados guardados con L3+R3 (sección 3) |
 
 Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xplorer desde la USB.
@@ -55,7 +57,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
   usuario o **Usuario nuevo > Jugar**, que es el usuario temporal de la PS4 y no queda guardado. En un segundo Forja lo
   conecta al puerto 2 de la PS2, sin tocar nada más. Si ese usuario cierra sesión, el puerto 2 queda libre para el siguiente.
   El menú L3+R3 lo maneja solo el jugador 1. (Tres o cuatro jugadores, con el multitap, todavía no.)
-- **El menú L3+R3 va en 6 pestañas** (desde la 35, como el menú rápido de Dolphin; la 6.ª, No tocar, desde la 53). **L1 y R1** cambian de pestaña,
+- **El menú L3+R3 va por secciones** (como el menú rápido de Dolphin): Partida, Imagen, Rendimiento, Extras, En línea, Reportes y Sistema. **L1 y R1** cambian de sección,
   Arriba/Abajo eligen dentro de ella e Izq./Der. cambian el valor:
   - **Partida:** volver al juego, guardar estado, cargar estado, reiniciar el juego y **cambiar disco** (desde la 44, para
     juegos de varios discos: ponlos en roms/ como "Juego (Disco 1).iso", "Juego (Disco 2).iso"; ←/→ elige y X lo cambia
@@ -67,8 +69,12 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     en Guardar/Cargar estado, **la fecha y la hora** en que se guardó cada
     ranura.
   - **Rendimiento:** velocidad del CPU de la PS2, **CPU automático**, modo video, núcleos, **Saltar cuadros** (de vuelta
-    aquí desde la 75; de la 59 a la 74 estuvo en No tocar).
-  - **Extras** (se llamaba Parches; desde la 44 trae más; desde la 53 los filtros están en **No tocar**; desde la 83,
+    aquí desde la 75), **Límite de velocidad** y **Modo seguro** (si un juego falla, prueba Parcial y después Total).
+    - **60 FPS donde quepa** (desde la 1.10): en los juegos que se limitan solos a 30 cuadros (Bully y GTA San Andreas), los deja pasar de 30 cuando
+      la consola tiene margen, sin cambiar la velocidad del juego. Viene en Sí; la fila solo sale en esos juegos.
+    - **FPU exacto:** solo sale en los juegos cuya ficha de PCSX2 lo pide. Cuesta velocidad. En Bully viene en No: si una misión no se deja completar,
+      ponlo en Sí, pásala y vuelve a No.
+  - **Extras** (se llamaba Parches; desde la 44 trae más; desde la 83,
     **Público por software**, que en la 82 estaba en Rendimiento: ver más abajo):
     - **Parche:** los parches de ese juego, uno por uno. ←/→ elige, **X** lo pone o lo quita y se guarda para ese juego.
       Algunos piden reiniciar el juego para quitarse del todo.
@@ -93,27 +99,10 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
       llegan sin un PKG nuevo. Lo que llega se usa desde la siguiente vez que abras ese juego. `vm-sin-centro` lo apaga.
       Desde la 1.06 cada versión baja sus propios ajustes: la versión publicada, los de su rama `centro-v1.06` (o los
       que traía su compilación, si esa rama todavía no existe); el canal de pruebas, los más nuevos.
-  - **No tocar** (desde la 53): los experimentos con los que medimos y mejoramos los juegos, aparte de los ajustes para que
-    nadie los confunda con mejoras. Si no sabes qué hace algo, déjalo como está.
-    - **Filtro VU1 (experimental):** un laboratorio de efectos para cualquier juego. Muestra los programas del VU1 que más
-      tiempo gastaron en los últimos segundos; **X** apaga el elegido: lo que dibuja deja de verse y su tiempo se ahorra.
-      Si desaparece algo importante (o todo el 3D), X lo vuelve a poner. Lo apagado se guarda para ese juego. Sirve para
-      buscar qué efecto, sombra o fondo lejano cuesta más en cada juego.
-    - **Filtro GS (experimental, desde la 51):** lo mismo, pero para los juegos que frena el **GS** (el dibujo), como Dragon
-      Ball Z Budokai Tenkaichi. Junta los dibujos del juego en grupos (dónde dibujan, con qué textura, si son
-      transparentes) y muestra los 8 que más tiempo del GS gastaron en los últimos segundos, con su % y cuántos dibujos por
-      segundo son. **X** apaga el elegido: no se dibuja y su tiempo se ahorra. Si la imagen se rompe o falta algo importante,
-      X lo devuelve. Se guarda para ese juego (`GSQuitar` en su perfil). Ojo: un grupo es "ese tipo de dibujo en ese lugar de
-      la memoria", así que en otro escenario puede tocar otra cosa; si algo falta en otra pelea, vuelve aquí y devuélvelo.
-      Desde la 52: lo que se dibuja en las dos imágenes que la tele muestra por turnos es un solo grupo ("En la pantalla";
-      en la 51 salía dos veces, una por imagen, y quitar una sola lo quitaba un cuadro sí y otro no); un grupo quitado se
-      queda en su lugar de la lista con el % que tenía; y **Cuadrado** devuelve todos de una vez (también en el Filtro VU1).
-      Desde la 54: cada grupo también dice el formato y el tamaño de su textura ("textura 03300 (256x256, 256 colores)"),
-      porque un juego puede poner texturas distintas en el mismo lugar de la memoria (en God of War II un grupo quitaba el
-      cuerpo de Kratos y cambiaba el color del Coloso); y **la lista no se reordena**: cada grupo se queda en su número
-      mientras juegas (antes el 1 y el 2 podían cambiarse de lugar al volver a abrir el menú). Lo quitado con la 51-53 se
-      devuelve solo al pasar a la 54.
-  - **Reportes** (pestaña propia desde la 86, entre No tocar y Sistema; hasta la 85 estaba en Sistema): **Reportar este
+  - **«No tocar» ya no está** (desde la 1.10). Eran experimentos y filtros para medir los juegos; quien dejaba un filtro prendido veía personajes o
+    efectos que faltaban. Las mejoras que tenía van prendidas de fábrica en todos los juegos, y al abrir cada juego por primera vez con la 1.10 se quita de
+    tus ajustes lo que hubiera quedado puesto ahí. Tus otros ajustes (resolución, CPU, parches...) no se tocan.
+  - **Reportes** (desde la 86; hasta la 85 estaba en Sistema): **Reportar este
     juego** (desde la 77), **Qué falló** y, desde la 86, **Comentario**: X abre el teclado de la PS4 para escribir qué pasó y
     dónde (200 letras); Cuadrado lo borra; se manda con el próximo reporte, en el archivo y en la línea del canal. **En la 86
     el teclado no abría** (la PS4 no le dejaba cargarlo desde esa carpeta); desde la 87 se carga como lo hacen las apps de la
@@ -140,22 +129,17 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
 - **Todo lo que cambies en L3+R3 se guarda solo para ese juego** (como las propiedades por juego de Dolphin), menos el
   contador de FPS. Se aplica al instante:
   - **Resolución interna** y **relación de aspecto**.
-  - **Velocidad del CPU de la PS2:** de 27 % a 100 % (desde la 97; antes hasta 300 %, que casi nunca servía). **Desde la 58 todo juego empieza al 36 % con CPU automático hasta 27 %** (de la 45 a la 57, 27 %; antes, 75 %): tiene más
-    CPU de la PS2 donde la PS4 aguanta y baja solo en las escenas pesadas. Menos % = más
-    FPS en la PS4, pero el juego puede perder cuadros. Si uno va en cámara lenta, súbelo aquí: queda guardado para ese juego.
-    **Desde la 36, EXPERIMENTAL: 36 %, 31 % y 27 %** (marcados "exp."). Sirven para juegos que con 50 % siguen dibujando
-    todos sus cuadros: con menos CPU el juego dibuja menos cuadros y el VU1 hace menos trabajo por segundo. Si el juego
-    calcula su movimiento por tiempo, va a velocidad normal. Si se ve en cámara lenta, ese juego no sirve con esto: vuelve
-    a 50 % o más. **God of War II va al 27 % de fábrica desde la 37** (medido: 98 % de velocidad media, contra ~70 % en
-    las peleas al 100 %).
+  - **Velocidad del CPU de la PS2:** de 27 % a 130 %. De fábrica, **100 %** en todos los juegos. Menos % = menos trabajo para la PS4, pero el
+    juego puede perder cuadros o ir en cámara lenta. Déjala como viene salvo que un juego no llegue a su velocidad. En Bully y GTA San Andreas, desde
+    la 1.10, Forja la sube sola donde la consola puede.
   - **CPU automático** (desde la 35): No / Hasta 75 % / Hasta 60 % / Hasta 50 % (desde la 36 también hasta 36, 31 y 27 %,
     experimental). Si el juego va por debajo del 92 % unos 3 segundos, baja un paso el CPU de la PS2 (desde la 87, si va
     muy lento, **baja varios pasos de una vez**, hasta 4: un juego que la base de datos pone al 300 % y va al 13 % ya no da
     11 tirones para llegar). Cuando hay margen otra vez, vuelve a subir. Cada cambio da un tironcito, así que hay como
     mucho uno cada 6 s. La fila dice a qué velocidad
-    va **ahora**. En God of War II viene apagado desde la 36: medido, las peleas pesadas iban igual al 50, 60, 75 y 100 %.
-    Desde la 45, un juego sin ajuste propio usa el de la pestaña Ajustes (de fábrica, "Hasta 27 %"): si le subes el CPU y se
-    pone lento en una escena pesada, baja solo, como mucho hasta el 27 %. Solo **baja**: si el CPU de la PS2 del juego ya
+    va **ahora**. En los juegos medidos en una Pro viene apagado, porque su perfil ya los lleva a velocidad completa.
+    Desde la 45, un juego sin ajuste propio usa el de la pestaña Ajustes (de fábrica, "Hasta 31 %"): si le subes el CPU y se
+    pone lento en una escena pesada, baja solo, como mucho hasta ese límite. Solo **baja**: si el CPU de la PS2 del juego ya
     está igual o más bajo que el límite, no tiene nada que hacer, y desde la 76 la fila lo dice ("No actúa…").
   - **Modo video:** No / **Auto** / 100 % / 75 % / 60 % / 50 % / 36 %. Es el CPU de la PS2 durante las cinemáticas.
     Desde la 87, si los videos van y vienen (menús con video de fondo, como los de FIFA Street 2), espera 12 s en vez de 4
@@ -314,12 +298,12 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
 ## 3b. Pestaña Ajustes (para todos los juegos)
 En la biblioteca, menú lateral > **Ajustes**. Arriba/Abajo eligen, Izq./Der. cambian, X pasa al siguiente valor y Círculo vuelve al menú.
 Se guarda al momento en `/data/ForjaSX2/ajustes.ini` y se aplica al iniciar el siguiente juego:
-velocidad del CPU de la PS2 (de 27 % a 100 % desde la 97; de fábrica 36 % desde la 58, antes 27 %), **CPU automático** (desde la 45; de fábrica
-"Hasta 27 %"), resolución (de fábrica la nativa 1x en todas las PS4; antes una Pro con Boost empezaba en 2x), relación de aspecto, contador de FPS, **sensibilidad de la palanca** (133 % por defecto,
-como el PCSX2 de PC; arregla que X caminara con la palanca a tope), cargas rápidas, saltar el logo,
-lecturas de la GPU (readbacks), **Modo video automático** (sube la velocidad mientras se reproduce un video del juego) y
-**Generación de cuadros (30 a 60 FPS)**, que es EXPERIMENTAL, viene apagada e inventa el cuadro intermedio en juegos que van estables a 30,
-y desde la 53 **Botón del menú del emulador** (L3+R3, panel táctil derecho o los dos).
+- **Ajustes de juegos:** velocidad del CPU de la PS2 (de fábrica 100 %), **CPU automático** (de fábrica "Hasta 31 %"), resolución (de fábrica la nativa,
+  1x) y relación de aspecto.
+- **Ajustes del emulador:** idioma, saltar el logo, **botón del menú del emulador** (L3+R3, panel táctil derecho o los dos), contador de FPS y
+  **sensibilidad de la palanca** (133 % por defecto, como el PCSX2 de PC; arregla que X caminara con la palanca a tope).
+
+La generación de cuadros se elige por juego, en L3+R3 > Imagen.
 Lo que se guarde para un juego en L3+R3 manda sobre esto.
 
 ## 3c. Tus discos de PS2: jugar y copiarlos a la PS4 (desde la 41)
@@ -338,18 +322,14 @@ Lo que se guarde para un juego en L3+R3 manda sobre esto.
 ## 4. Perfiles por juego (como Dolphin)
 Cada juego arma sus ajustes en tres capas. La de más abajo gana:
 1. **Global:** la pestaña Ajustes y `nucleos.txt`.
-2. **Perfil de fábrica:** viene dentro del PKG (`resources/perfiles/SERIAL.ini`), con lo que medimos en la consola. Hoy hay para:
-   - Mega Man X Command Mission (`SLUS-20903`): clamp normal del VU1.
-   - God of War II PAL (`SCES-54206`): atajo del VU1, CPU al 27 %, generación de cuadros en "Sí", Plan B y Saltar cuadros
-     en No (desde 2026-10-21).
-   - Tales of the Abyss (`SLUS-21386`): CPU al 100 %, cinemáticas al 60 % y núcleos normales.
-   - Dragon Ball Z Budokai Tenkaichi 4, el mod (`SLUS-21978`): la huella "Menos efectos: sombreado de personajes",
-     generación de cuadros en No y Saltar cuadros en Auto (desde la 75).
-   - **Desde la 79**, medidos el 2026-10-23: Downhill Domination (`SLES-52202`: CPU 31 %, generación de cuadros en "Sí",
-     que lo lleva de 25 a 50 en pantalla), Resident Evil 4 (`SLES-53702`: CPU 27 %, sin generación de cuadros), Need for
-     Speed Most Wanted (`SLES-53559`: CPU 31 %, sin generación de cuadros, Saltar cuadros en Auto), Shadow of the Colossus
-     (`SCES-53326`) y Guitar Hero III (`SLES-54974`): CPU 31 %, sin generación de cuadros ni Saltar cuadros. Los dos
-     últimos todavía no van completos en la PS4.
+2. **Perfil de fábrica:** viene dentro del PKG (`resources/perfiles/SERIAL.ini`), con lo que medimos en la consola. Hoy hay 84:
+   - **Medidos en la PS4 para la 1.10:** Shadow of the Colossus (`SCES-53326`), Bully (`SLUS-21269`), GTA San Andreas (`SLUS-20946`), Dragon Ball Z
+     Budokai Tenkaichi 4 (`SLUS-21978`), God of War II (`SCES-54206`), Resident Evil 4 (`SLES-53702`), Need for Speed Most Wanted (`SLES-53559`),
+     Guitar Hero III (`SLES-54974`), Tales of the Abyss (`SLUS-21386`), Downhill Domination (`SLES-52202`) y Crash Nitro Kart (`SLES-51511`). Cómo va cada
+     uno está en [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+   - **Otras ediciones de esos juegos (57):** hechos a partir de los medidos. **No se han probado**, y cada archivo lo dice arriba.
+   - No copies valores viejos de esta guía o de un video (CPU al 27 %, 31 %...): lo que pongas a mano le gana al perfil. Para volver al de fábrica, L3+R3 >
+     Sistema > Restablecer ajustes de este juego.
 3. **Tu perfil:** `gamesettings/SERIAL_CRC.ini`. Lo escribe el menú L3+R3, y también se puede escribir a mano.
 
 Lo que diga un perfil **también le gana a la base de datos de PCSX2 (GameIndex), clave por clave**. Ya no hace falta
@@ -397,7 +377,6 @@ EECycleSkip = 0
 ; Cargas más rápidas.
 fastCDVD = true
 ```
-En la carpeta `Forja SX2 - Para la PS4` del Escritorio ya están los .ini de Mega Man con las opciones apagadas, listas para probar.
 Lo que diga este archivo **manda sobre** los interruptores generales, solo para ese juego.
 
 ## 5. Parches (`patches/`)
@@ -524,7 +503,7 @@ el puerto solo (UPnP). Si avisa que no pudo, abre **UDP 41020** en tu router hac
 **Los que entran**: lo mismo, pero con la IP (o el dominio, por ejemplo uno gratis de DuckDNS) del anfitrión:
 ```ini
 [DEV9/ForjaLAN]
-Host = 186.46.20.15
+Host = 203.0.113.25
 Key = mortal
 ```
 
@@ -554,8 +533,8 @@ Afectan a TODOS los juegos. Si el archivo existe, la opción se activa. Reinicia
 - `vm-no-fastmem`: si se cuelga al arrancar · `vm-verbose-log`: registro detallado para mandarme
 - `vm-no-thread-affinity`: dejar que la PS4 reparta los núcleos sola
 - `vm-cpu-flip`: manda la imagen a la tele desde el CPU, como antes de la compilación 30. Desde la 30, el cuadro se encola en
-  la GPU y el CPU ya no espera (como hace DolphinPS4). Si la app se colgó en los primeros segundos con el flip por GPU,
-  Forja crea este archivo sola al abrir la siguiente vez. Bórralo para volver a probar.
+  la GPU y el CPU ya no espera (como hace DolphinPS4). Solo lo creas tú, para probar. Tras un cuelgue al arrancar Forja lo usa por
+  una sesión, sin crear el archivo.
 - `vm-sync-flip`: modo antiguo de mandar la imagen a la tele (más lento; solo si ves parpadeos o imagen cortada)
 - `canal-pruebas`: el actualizador avisa de **todas** las compilaciones nuevas, también de las que nadie probó (canal de
   pruebas, sección 1). Sin este archivo solo avisa de las aprobadas (canal estable).
@@ -564,8 +543,9 @@ Afectan a TODOS los juegos. Si el archivo existe, la opción se activa. Reinicia
 El CPU de la PS4 son **dos grupos de 4 núcleos** (0-3 y 4-7). Cada grupo tiene su propia memoria rápida (caché L2) y pasar datos de un grupo al otro es lento.
 El emulador tiene 4 trabajadores pesados: **EE** (el juego), **VU1** (el 3D), **GS** (el dibujo) y **Audio**.
 
-Por defecto: `EE=2, VU1=3` (grupo 1) y `GS=4, Audio=5` (grupo 2).
-Para probar otro reparto, crea `/data/ForjaSX2/nucleos.txt`:
+Por defecto (**Apoyo gráfico**): `EE=1, VU1=2, GS=3` en el primer grupo; el sonido y los ayudantes en el 4 y el grabador de dibujos en el 5. Los juegos medidos
+pueden traer otro en su perfil.
+Para probar otro reparto, crea `/data/ForjaSX2/nucleos.txt` y elige L3+R3 > Rendimiento > **Núcleos: Global** (sin eso no se lee):
 ```
 # Plan B: EE, VU1 y GS en el mismo grupo
 EE=1
@@ -633,26 +613,12 @@ Biblioteca, Disco, Recientes, Favoritos, **Memoria o USB** (qué juegos mostrar:
 
 **Desde la 106**, Forja anota cada 5 s en qué partes del juego se va el tiempo del CPU de la PS2 (línea `EE guest PC:` del registro; va también en los reportes). `vm-sin-medidor-ee` en `/data/ForjaSX2/` lo apaga.
 
-**Desde la 107**, el Salto Auto juzga cada paso con los FPS reales del juego (subir velocidad con los mismos FPS ya no se deshace), y otra escena le quita los 5 minutos sin subir tras un intento fallido. Sigue apagado de fábrica.
-
-**Desde la 108**, el Salto Auto reacciona más rápido: un paso que sirvió decide el siguiente en la misma medición, y si el juego va bajo 50 % sube 3 pasos. Baja cada 5 s. Un video o una carga borran sus esperas. Sigue apagado de fábrica.
-
-**Desde la 109**, el Salto Auto empieza en el valor de fábrica del juego y no baja de ahí (Guitar Hero III: 2). Después de un video o una carga, vuelve directo a ese valor en vez de bajar de a un paso. También devuelve un paso que, con el juego cerca de velocidad completa, baja los FPS más de 15 %. Sigue apagado de fábrica.
+**Salto de ciclo > «Al vuelo»** es lo normal en todos los juegos (reemplazó a «Salto Auto», que ya no existe): si el juego no llega a su velocidad, le quita a la PS2 un poco
+de trabajo por cuadro, de a pasos pequeños, y se lo devuelve cuando sobra. Protege la velocidad a cambio de cuadros. Cada juego empieza donde terminó la última vez.
 
 **Desde la 110**, los registros traen tres medidores nuevos, sin cambiar cómo se juega:
 - El medidor del EE cuenta solo el tiempo en que el EE trabaja; las esperas van en una línea aparte.
 - Una línea dice en qué se va el hilo del GS: esperar, transferencias, dibujar, leer de la gráfica, fin de cuadro.
-- El Salto Auto anota con qué valor empieza y cada paso que mantiene.
 - En los reportes, si no mueves la palabra (Pésimo a Perfecto), sale "Regular (sin elegir)" en vez de "Regular".
 
-**Desde la 111**, el Salto Auto ya no sube por bajones cortos. Un bajón leve (85-96 %) tiene que durar unos 9 s antes de probar un paso; si el juego va muy lento, reacciona al instante. Cada paso se juzga contra los FPS normales del paso anterior en la misma escena, no contra el bajón que lo hizo probar. Sigue apagado de fábrica.
-
-**Desde la 112**, el Salto Auto juzga también sus bajadas: si bajar cuesta velocidad sin ganar FPS, o pierde FPS, vuelve a subir. Un paso se deshace solo con dos mediciones malas seguidas, así un bajón suelto no lo engaña. Un bajón fuerte (70-85 %) tiene que durar unos 6 s antes de probar un paso; bajo 70 % reacciona al instante. Sigue apagado de fábrica.
-
-**Desde la 113**, el Salto Auto vuelve antes al valor de fábrica cuando ya no hace falta: tras unos 15 s al 97 % o más prueba bajar un paso, y un paso que sirvió se puede bajar a los 20 s (antes 60). Una bajada que deja el juego bajo 95 % vuelve atrás aunque gane FPS: en un juego de ritmo, la música lenta pesa más. Sigue apagado de fábrica.
-
-**Desde la 114**, tras una subida que ganó 25 puntos de velocidad o más (como el menú de Most Wanted), el Salto Auto espera 2 minutos antes de probar bajar. Y si el juego va bajo 90 %, prueba subir aunque ninguna parte del emulador vaya al tope (Guitar Hero a 2x). Sigue apagado de fábrica.
-
-**Desde la 115**, una prueba que no sirve bloquea nuevas subidas 1 minuto, no 5. Si vuelve a fallar seguido, la espera se dobla, hasta 5 minutos. Al volver del menú L3+R3 (pudiste cambiar la resolución u otro ajuste), el paso que se estaba probando se devuelve y los bloqueos se borran. Cada subida se juzga con unos 6 s de juego, no con 3. Y si un paso casi no ayuda pero tampoco quita FPS, y el juego sigue lento, prueba uno más en vez de volver: Guitar Hero a 2x solo mejora con 8. Sigue apagado de fábrica.
-
-**Avance rápido se quitó de Partida** a pedido de Joseph: lo reemplaza Rendimiento > Límite de velocidad. **Salto de ciclo** tiene cuartos: No, 1/4, 1/2, 3/4, 1, 2 y 3. En el registro, `cycle_skip` va en cuartos.
+**Avance rápido se quitó de Partida**: lo reemplaza Rendimiento > Límite de velocidad. **Salto de ciclo** tiene cuartos: No, 1/4, 1/2, 3/4, 1, 2, 3 y Al vuelo. En el registro, `cycle_skip` va en cuartos.

@@ -3,7 +3,9 @@
 
 #include "Common.h"
 #if defined(PCSX2_PS4)
+#include "ForjaIopThread.h" // 397 in the app: QuiereNucleo
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
+#include "ForjaSinEE.h" // 344 in the app, "Cadena sin el EE"
 #endif
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -17,7 +19,7 @@
 #include <thread> // 252 in the app: the copy thread
 #include <chrono> // 253 in the app: the EE sleeps until the copy thread has left its core
 #include "common/Threading.h" // 252 in the app: Threading::WorkSema
-namespace PS4ThreadAffinity { int PinCurrentThreadToVif(); } // ps4/core/ThreadAffinityPS4.cpp (252: the copy thread, on the helpers' core)
+namespace PS4ThreadAffinity { int PinCurrentThreadToVif(); void HurryVif(bool hurry); bool VifSharesIop(); void YieldCore(); } // ps4/core/ThreadAffinityPS4.cpp (252: the copy thread, on the helpers' core)
 
 extern bool g_forja_vif1_step; // R5900.cpp: 151 in the app, "VIF1 en menos turnos" (CPU_INT joins only these steps)
 // 208 in the app, "Cortes del VIF1 juntos" ([Forja] VifCortesJuntos; ps4/vm/main.cpp sets it; vm-vif-cortes-separados turns it off).
@@ -64,6 +66,8 @@ struct ForjaCadTag
 };
 static u32 s_forja_cad_seq = 0, s_forja_cad_tagi = 0, s_forja_cad_tag_reports = 0;
 static bool s_forja_cad_tagcheck = false;
+bool g_forja_sinee_viva = false; // 344 in the app, "Cadena sin el EE" (ForjaSinEE.h)
+static bool s_forja_sinee_usada = false; // its buffers' order isn't the chains' any more (ForjaCadBuferLibre)
 static ForjaCadTag* s_forja_cad_real = nullptr; // 252 in the app: the tags the real walk read (checked at the chain's end)
 // 251 in the app, "Resumen del EE" (mode 2; Proyecto D phase 2b's first step): while it copies a chain the EE reads its VIF1 codes too
 // (no work on their data), so it knows from the chain's start how the VIF1's registers end, its programs, DIRECTs and the rest; at the
@@ -94,13 +98,16 @@ static u32 s_forja_cad_sum_reports = 0;
 struct ForjaCadJob
 {
 	ForjaCadProgress prog;
+	bool handed = false; // 356: the VU thread takes this chain's data from the copy
 	u32 tadr = 0, madr = 0, qwc = 0, asr0 = 0, asr1 = 0, asp = 0, seq = 0, busy0 = 0;
 	bool chain = false, tte = false, tie = false, with_sum = false;
 	ForjaCadSum sum = {};
 	ForjaCadTag* tagv = nullptr;
 	std::atomic<u32> done{1}; // 0 queued or being copied, 1 done (the copy thread writes it last)
+	bool sinee = false; // 344 in the app: copied and read into lists for "Cadena sin el EE"
+	bool walk = false; // 344 in the app (EE): the VU thread was told of it (g_forja_cad_released says when it's through)
 };
-static ForjaCadJob s_forja_cad_jobs[kForjaCadBufs];
+static ForjaCadJob s_forja_cad_jobs[ForjaSinEE::kBufs]; // 344 in the app: the fourth one's buffer only with "Cadena sin el EE"
 static ForjaCadJob* s_forja_cad_job = nullptr; // the running chain's job (EE)
 static u32 s_forja_cad_q[8];
 static std::atomic<u32> s_forja_cad_qhead{0}, s_forja_cad_qtail{0};
@@ -113,6 +120,7 @@ u64 g_forja_cad_ee_waits = 0, g_forja_cad_ee_wait_ticks = 0, g_forja_cad_lost = 
 static std::atomic<u32> s_forja_cad_started{0};
 static u32 s_forja_cad_late_run = 0;
 u64 g_forja_cad_late = 0, g_forja_cad_start_us = 0;
+u64 g_forja_cad_hurries = 0; // 356: chain ends where the EE raised the copy thread's priority
 u64 g_forja_cad_kind_n[2] = {}, g_forja_cad_kind_ticks[2] = {};
 u64 g_forja_cad_sum_n = 0, g_forja_cad_sum_ok = 0, g_forja_cad_sum_bad[4] = {}; // bad: registers, a code half done, tags, DIRECTs
 u64 g_forja_cad_sum_tot[9] = {}; // execs, flushes, unpack words, DIRECT words, MPG words, STROW/STCOL, quadwords, EE cycles, busy at start
@@ -142,11 +150,11 @@ static __fi u64 ForjaChainTags()
 	u64 t = 0;
 	for (const u64 v : g_orbis_vif1_tag_ids)
 		t += v;
-	return t;
+	return t + ForjaSinEE::g_etiquetas; // 344 in the app: the ones the EE didn't walk
 }
 
 // 250 in the app, "Cadena copiada": the DMA's address map for the copy (dmaGetAddr's: the scratchpad with the SPR bit, else the RAM).
-static const u32* ForjaCadMap(u32 addr, u32 bytes, bool& spr)
+const u32* ForjaCadMap(u32 addr, u32 bytes, bool& spr)
 {
 	if (addr & 0x80000000u)
 	{
@@ -309,6 +317,8 @@ static u32 ForjaCadCopy(ForjaCadJob& j)
 			_mm_sfence();
 			j.prog.avail.store(n, std::memory_order_release);
 			pub = n;
+			if (PS4ThreadAffinity::VifSharesIop() && ForjaIop::QuiereNucleo()) // 366 in the app: that thread's turn (397: if it wants it)
+				PS4ThreadAffinity::YieldCore();
 		}
 		return true;
 	};
@@ -429,6 +439,14 @@ static void ForjaCadThreadMain()
 		}
 		idle = 0;
 		ForjaCadJob& j = s_forja_cad_jobs[s_forja_cad_q[t & 7]];
+		if (j.sinee) // 344 in the app, "Cadena sin el EE": its own copy and counts
+		{
+			const u32 st = ForjaSinEE::Copia(s_forja_cad_q[t & 7], j.prog.buf, kForjaCadBufWords, kForjaCadMaxTags);
+			j.prog.state.store(st, std::memory_order_release);
+			j.done.store(1, std::memory_order_release);
+			s_forja_cad_qtail.store(t + 1, std::memory_order_release);
+			continue;
+		}
 		const u64 t0 = GetCPUTicks();
 		const u32 st = ForjaCadCopy(j);
 		const u64 dt = GetCPUTicks() - t0;
@@ -460,8 +478,9 @@ static void ForjaCadStart()
 	s_forja_cad_real = static_cast<ForjaCadTag*>(std::malloc(sizeof(ForjaCadTag) * kForjaCadMaxTags));
 	if (!s_forja_cad_real)
 		return;
-	for (ForjaCadJob& j : s_forja_cad_jobs)
+	for (u32 k = 0; k < kForjaCadBufs; k++)
 	{
+		ForjaCadJob& j = s_forja_cad_jobs[k];
 		void* raw = std::malloc(kForjaCadBufWords * 4 + 64);
 		j.tagv = static_cast<ForjaCadTag*>(std::malloc(sizeof(ForjaCadTag) * kForjaCadMaxTags));
 		if (!raw || !j.tagv)
@@ -479,6 +498,86 @@ static void ForjaCadStart()
 	printf("[cadena] hilo de la copia %s en %llu us\n", s_forja_cad_started.load(std::memory_order_acquire) ? "listo" : "SIN ARRANCAR",
 		static_cast<unsigned long long>(g_forja_cad_start_us));
 	fflush(stdout);
+}
+
+// 344 in the app, "Cadena sin el EE" (ForjaSinEE.h). A buffer nobody uses: the copy thread done with it, the VU thread too with the chain
+// it walked from it (the 252's), and with "Cadena sin el EE" its two readers. Without that way the chains take them in turn, as always.
+static int ForjaCadBuferLibre()
+{
+	const u32 rel = g_forja_cad_released.load(std::memory_order_acquire);
+	for (u32 k = 0; k < ForjaSinEE::kBufs; k++)
+	{
+		const ForjaCadJob& j = s_forja_cad_jobs[k];
+		if (j.prog.buf && j.done.load(std::memory_order_acquire) && (!j.walk || static_cast<s32>(rel - j.seq) >= 0) && ForjaSinEE::Libre(k))
+			return static_cast<int>(k);
+	}
+	return -1;
+}
+
+// EE, dmaVIF1: the chain about to start asked for, if it can be. It isn't walked by the VU thread then ("Cadena en bruto" has nothing of it).
+static bool ForjaSinEEInicio()
+{
+	const int que = ForjaSinEE::Decide();
+	if (!que)
+		return false;
+	if (s_forja_cad_sent) // the last one was cut: the VU thread still has it open, and closes it with the next one's
+	{
+		ForjaSinEE::NoPuede(ForjaSinEE::NO_CORTADA);
+		return false;
+	}
+	ForjaCadStart();
+	if (!s_forja_sinee_usada)
+	{
+		static bool s_sin_memoria = false;
+		if (!s_forja_cad_thread_on || s_sin_memoria)
+		{
+			ForjaSinEE::NoPuede(ForjaSinEE::NO_HILO);
+			return false;
+		}
+		ForjaCadJob& j = s_forja_cad_jobs[ForjaSinEE::kBufs - 1];
+		const bool listas = ForjaSinEE::Reserva();
+		void* const raw = listas ? std::malloc(kForjaCadBufWords * 4 + 64) : nullptr;
+		j.tagv = raw ? static_cast<ForjaCadTag*>(std::malloc(sizeof(ForjaCadTag) * kForjaCadMaxTags)) : nullptr; // for the 252's chains in it
+		if (!j.tagv) // no memory: nothing of it stays taken
+		{
+			std::free(raw);
+			if (listas)
+				ForjaSinEE::Libera();
+			s_sin_memoria = true;
+			ForjaSinEE::NoPuede(ForjaSinEE::NO_HILO);
+			return false;
+		}
+		j.prog.buf = reinterpret_cast<u32*>((reinterpret_cast<uptr>(raw) + 63) & ~static_cast<uptr>(63));
+		s_forja_sinee_usada = true;
+	}
+	if (!s_forja_cad_started.load(std::memory_order_acquire) || s_forja_cad_thread_lost)
+	{
+		ForjaSinEE::NoPuede(ForjaSinEE::NO_HILO);
+		return false;
+	}
+	const int k = ForjaCadBuferLibre();
+	if (k < 0)
+	{
+		ForjaSinEE::NoPuede(ForjaSinEE::NO_BUFER);
+		return false;
+	}
+	ForjaCadJob& j = s_forja_cad_jobs[k];
+	j.seq = ++s_forja_cad_seq;
+	j.sinee = true;
+	j.walk = false;
+	j.prog.avail.store(0, std::memory_order_relaxed);
+	j.prog.state.store(0, std::memory_order_relaxed);
+	j.prog.late.store(0, std::memory_order_relaxed);
+	j.done.store(0, std::memory_order_relaxed);
+	g_forja_upk_chain_prog = nullptr; // its UNPACKs, programs, MPGs and DIRECTs go whole
+	g_forja_upk_chain_on = false;
+	g_forja_direct_chain = false;
+	ForjaSinEE::Encarga(static_cast<u32>(k), j.seq, que, j.prog.buf);
+	const u32 h = s_forja_cad_qhead.load(std::memory_order_relaxed);
+	s_forja_cad_q[h & 7] = static_cast<u32>(k);
+	s_forja_cad_qhead.store(h + 1, std::memory_order_release);
+	s_forja_cad_wake->NotifyOfWork();
+	return true;
 }
 
 // 250 in the app: a tag the real walk read, against the one copied at the chain's start (252: checked at the chain's end).
@@ -1225,7 +1324,14 @@ __fi void vif1Interrupt()
 		}
 
 		if ((vif1.inprogress & 0x1) == 0)
+		{
+#if defined(PCSX2_PS4)
+			// 344 in the app, "Cadena sin el EE": a run of tags taken at once instead of this one read.
+			if (g_forja_sinee_viva && ForjaSinEE::Etiqueta(static_cast<u32>(ForjaChainTags() - s_forja_chain_tags0))) [[unlikely]]
+				return;
+#endif
 			vif1SetupTransfer();
+		}
 		if (vif1ch.chcr.DIR)
 			vif1Regs.stat.FQC = std::min(vif1ch.qwc, (u32)16);
 
@@ -1269,6 +1375,10 @@ __fi void vif1Interrupt()
 		CPU_SET_DMASTALL(DMAC_VIF1, true);
 		return; //Dont want to end if vif is stalled.
 	}
+#if defined(PCSX2_PS4)
+	if (g_forja_sinee_viva && ForjaSinEE::Debe()) [[unlikely]] // 344 in the app: the rest of the last programs' cycle skip first
+		return;
+#endif
 #ifdef PCSX2_DEVBUILD
 	if (vif1ch.qwc > 0)
 		DevCon.WriteLn("VIF1 Ending with %x QWC left", vif1ch.qwc);
@@ -1295,6 +1405,8 @@ __fi void vif1Interrupt()
 		g_forja_chain_end_cycle = cpuRegs.cycle; // 248 in the app
 		g_forja_first_look_armed = true;
 	}
+	if (g_forja_sinee_viva) [[unlikely]] // 344 in the app
+		ForjaSinEE::Fin(static_cast<u32>(ForjaChainTags() - s_forja_chain_tags0));
 	MTGS::ForjaFlushMtvuIf(3); // 248 in the app, "Avisos del VU1 en tandas": the chain's last programs' GS notices go now
 #endif
 	vif1ch.chcr.STR = false;
@@ -1341,9 +1453,24 @@ __fi void vif1Interrupt()
 			ForjaCadJob& j = *jp;
 			if (!j.done.load(std::memory_order_acquire))
 			{
-				const u64 t0 = GetCPUTicks(), limit = GetTickFrequency() / 20; // 253: 50 ms (the copy takes ~3-5 ms of a ~27 ms chain)
+				// 253: 50 ms (the copy takes ~3-5 ms of a ~27 ms chain). 356: 4 s if the VU thread takes the chain's data from the copy: given
+				// up, that chain's UNPACKs and programs are lost and VU1 runs on garbage (2026-12-22: a screenshot's PNG on the copy's core,
+				// 767 against 700, and the game hung). Past 1 ms the copy thread gets a worker's priority until it is done.
+				const u64 t0 = GetCPUTicks(), limit = j.handed ? GetTickFrequency() * 4 : GetTickFrequency() / 20;
+				const u64 hurry_after = GetTickFrequency() / 1000;
+				bool hurry = false;
 				while (!j.done.load(std::memory_order_acquire) && GetCPUTicks() - t0 < limit)
+				{
+					if (!hurry && GetCPUTicks() - t0 > hurry_after)
+					{
+						hurry = true;
+						g_forja_cad_hurries++;
+						PS4ThreadAffinity::HurryVif(true);
+					}
 					__builtin_ia32_pause();
+				}
+				if (hurry)
+					PS4ThreadAffinity::HurryVif(false);
 				g_forja_cad_ee_waits++;
 				g_forja_cad_ee_wait_ticks += GetCPUTicks() - t0;
 			}
@@ -1452,6 +1579,8 @@ void dmaVIF1()
 	vif1.inprogress = 0;
 	CPU_SET_DMASTALL(DMAC_VIF1, false);
 #if defined(PCSX2_PS4)
+	if (g_forja_sinee_viva) [[unlikely]] // 344 in the app: the last chain never got to its end
+		ForjaSinEE::Toca();
 	// 247 in the app: the "Cadena del VIF1" meter (see g_forja_chain_n). A start before the last one's end counts as cut.
 	if (dmacRegs.ctrl.MFD == MFD_VIF1)
 		g_forja_chain_mfifo++;
@@ -1475,7 +1604,10 @@ void dmaVIF1()
 		// a transfer to memory. Skipped there (word 19): 1 a code half done, 3 another way of the VIF1's on, 4 stall control or a stall.
 		s_forja_cad_tagcheck = false; // 250 in the app
 		s_forja_cad_job = nullptr; // 252 in the app
-		if (g_forja_cadena_mode.load(std::memory_order_relaxed) && THREAD_VU1 && vif1ch.chcr.DIR)
+		bool forja_sinee = false; // 344 in the app, "Cadena sin el EE"
+		if (ForjaSinEE::g_modo.load(std::memory_order_relaxed)) [[unlikely]]
+			forja_sinee = ForjaSinEEInicio();
+		if (!forja_sinee && g_forja_cadena_mode.load(std::memory_order_relaxed) && THREAD_VU1 && vif1ch.chcr.DIR)
 		{
 			u32 p[28] = {};
 			p[0] = vif1ch.tadr;
@@ -1512,15 +1644,23 @@ void dmaVIF1()
 				// 252 in the app, "Copia en otro núcleo": the chain given to the copy thread (word 21: 1 the VU thread checks it as the copy
 				// is written, 3 copied alone; words 22-23 its ForjaCadProgress). A buffer is free once the VU thread is done with its last
 				// chain (3 back) and the copy thread too.
-				const u32 k = p[20] % kForjaCadBufs;
+				u32 k = p[20] % kForjaCadBufs;
 				ForjaCadStart();
+				bool libre = static_cast<s32>(g_forja_cad_released.load(std::memory_order_acquire) - (p[20] - kForjaCadBufs)) >= 0;
+				if (s_forja_sinee_usada) [[unlikely]] // 344 in the app: "Cadena sin el EE" takes them out of turn
+				{
+					const int kl = ForjaCadBuferLibre();
+					libre = kl >= 0;
+					k = libre ? static_cast<u32>(kl) : 0;
+				}
 				ForjaCadJob& j = s_forja_cad_jobs[k];
 				if (!s_forja_cad_thread_on || !s_forja_cad_started.load(std::memory_order_acquire) || s_forja_cad_thread_lost ||
-					!j.done.load(std::memory_order_acquire) ||
-					static_cast<s32>(g_forja_cad_released.load(std::memory_order_acquire) - (p[20] - kForjaCadBufs)) < 0)
+					!j.done.load(std::memory_order_acquire) || !libre)
 					p[21] = 7;
 				else
 				{
+					j.sinee = false; // 344 in the app
+					j.walk = true;
 					const u64 t0 = GetCPUTicks();
 					// 251 in the app: odd chains with the summary ("Resumen del EE"; the VU thread checks them), even ones copied alone.
 					const bool with_sum = (p[20] & 1) != 0;
@@ -1562,6 +1702,7 @@ void dmaVIF1()
 					p[21] = (with_sum || upk3) ? 1u : 3u;
 					if (upk3 && g_forja_upk_go.load(std::memory_order_acquire) == 1)
 						g_forja_upk_chain_prog = &j.prog;
+					j.handed = g_forja_upk_chain_prog != nullptr; // 356
 					// 259 in the app (mode 6, "DIRECT desde la copia"): in such a chain each DIRECT goes with a marker, and the VU thread's walk
 					// queues them (p[24]).
 					g_forja_direct_chain = g_forja_upk_chain_prog != nullptr && g_forja_cadena_mode.load(std::memory_order_relaxed) >= 6;

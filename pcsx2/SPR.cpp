@@ -165,7 +165,13 @@ int  _SPR0chain()
 __fi void SPR0chain()
 {
 	const int cycles = _SPR0chain() * BIAS;
-	CPU_INT(DMAC_FROM_SPR, cycles);
+	if (spr0ch.chcr.MOD == NORMAL_MODE && spr0ch.qwc == 0) // 410 in the app: the next step is the end
+		ForjaSprFin(DMAC_FROM_SPR, cycles);
+	else
+	{
+		g_forja_spr_pend &= ~(1u << DMAC_FROM_SPR);
+		CPU_INT(DMAC_FROM_SPR, cycles);
+	}
 }
 
 void _SPR0interleave()
@@ -385,7 +391,13 @@ __fi void SPR1chain()
 {
 	int cycles = 0;
 	cycles =  _SPR1chain() * BIAS;
-	CPU_INT(DMAC_TO_SPR, cycles);
+	if (spr1ch.chcr.MOD == NORMAL_MODE && spr1ch.qwc == 0) // 410 in the app: the next step is the end
+		ForjaSprFin(DMAC_TO_SPR, cycles);
+	else
+	{
+		g_forja_spr_pend &= ~(1u << DMAC_TO_SPR);
+		CPU_INT(DMAC_TO_SPR, cycles);
+	}
 }
 
 void _SPR1interleave()

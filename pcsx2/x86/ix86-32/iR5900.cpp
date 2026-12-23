@@ -56,8 +56,12 @@
 #include "Zycore/Format.h"
 #include "Zycore/Status.h"
 #endif
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "x86/ix86-32/ForjaEsperas.h" // 407 in the app, "Esperas sin vueltas" for every game
+#include "ForjaFunciones.h" // 437 in the app, "Funciones a mano"
 
 #ifdef TRACE_BLOCKS
+#include <mutex>
 #include <zlib.h>
 #endif
 
@@ -138,27 +142,16 @@ static bool s_nBlockFF;
 static bool s_orbis_ff_ext; // vk-285-126: s_nBlockFF only by the wider rule (counted when it runs)
 static bool s_ps4_multiblock_wait;
 static u32 s_ps4_multiblock_wait_config;
-// Forja SX2 (147 in the app): "Esperas sin vueltas", a game's own wait loop listed in its profile ([Forja] BucleDeEspera).
-static bool s_forja_wait_listed;
-static u32 s_forja_wait_config;
-static u32 s_forja_wait_pcs[4] = {};
-static u32 s_forja_wait_guards[4] = {};
-static std::atomic<u32> s_forja_wait_count{0};
-u64 g_forja_wait_loop_runs = 0, g_forja_wait_loop_forwards = 0;
-std::atomic<u32> g_forja_wait_loop_blocks{0};
+// 407 in the app, "Esperas sin vueltas": a wait loop of several blocks, found when it is translated (ForjaEsperas.h; it took the place of the
+// 147's list in the games' profiles). [Forja] EsperasSinVueltas; ps4/vm/main.cpp
+// sets g_forja_ee_esperas, taken at each reset like the 216's; vm-ee-esperas-no turns it off.
+std::atomic<bool> g_forja_ee_esperas{false};
+static bool s_forja_esperas_active = false; // the mode of the blocks in the buffer
+static bool s_forja_espera; // this block jumps back to the start of a wait
+static ForjaEsperas::Bucle s_forja_espera_bucle;
+u64 g_forja_espera_vueltas = 0, g_forja_espera_saltos = 0; // rounds that got to the check, and how many went on to the next event
+std::atomic<u32> g_forja_espera_bloques{0};
 
-// main.cpp, from the game's profile: the blocks that jump back in a wait loop, and their guard (bit 31 on: the word at gp + the
-// low 16 bits, signed, must be 0 for the loop's round to have done nothing). Blocks compiled after this see it.
-void ForjaSetWaitLoops(const u32* pcs, const u32* guards, u32 count)
-{
-	count = std::min<u32>(count, 4);
-	for (u32 i = 0; i < count; i++)
-	{
-		s_forja_wait_pcs[i] = pcs[i];
-		s_forja_wait_guards[i] = guards[i];
-	}
-	s_forja_wait_count.store(count, std::memory_order_release);
-}
 u64 g_ps4_multiblock_wait_blocks = 0;
 u64 g_ps4_multiblock_wait_runs = 0;
 u64 g_ps4_multiblock_wait_iterations = 0;
@@ -185,6 +178,7 @@ static EEINST* s_psaveInstInfo = nullptr;
 static u32 s_savenBlockCycles = 0;
 
 static void iBranchTest(u32 newpc = 0xffffffff);
+static void ForjaCycleAdd(const xRegister64& reg); // 423 in the app: used before its place
 static void ClearRecLUT(BASEBLOCK* base, int count);
 static u32 scaleblockcycles();
 static void recExitExecution();
@@ -197,7 +191,7 @@ static void recExitExecution();
 // outside the recompiled code (recExecute), and nothing is reset. The mode is taken at each reset.
 struct ForjaCycleSite
 {
-	u8* imm; // the add's 32-bit immediate in the code buffer
+	u8* imm; // the add's immediate in the code buffer: 32 bits, or 8 (423 in the app: FORJA_CYCLE_BYTE in raw)
 	u32 raw; // the block's cycles at the add, before scaling (3-bit fixed point)
 };
 static std::vector<ForjaCycleSite> s_forja_cycle_sites;
@@ -206,9 +200,18 @@ static bool s_forja_cycle_overflow = false; // too many adds kept: a change rese
 static bool s_forja_repatch_pending = false;
 static int s_forja_repatch_from = 0;
 static constexpr size_t FORJA_CYCLE_SITES_MAX = 200000;
+static constexpr u32 FORJA_CYCLE_BYTE = 0x80000000u; // 423 in the app: that add has an 8-bit immediate
+// Cycles: at EECycleRate -6, the slowest there is, 127. 445 in the app: it was 40 and -5 (the lowest step of "CPU automático") or -6 reset
+// the whole recompiler, a hitch just when the game was at its slowest.
+static constexpr u32 FORJA_CYCLE_BYTE_MAX = 33;
+static_assert((((5 - 2 * (Pcsx2Config::SpeedhackOptions::MIN_EE_CYCLE_RATE + 1)) * (FORJA_CYCLE_BYTE_MAX * 8 + 7)) >> 5) <= 127);
 std::atomic<bool> g_forja_cpu_seamless{false}; // ps4/vm/main.cpp: the game's row
 bool g_forja_cpu_seamless_active = false; // what the blocks in the buffer were made with
 static void ForjaRepatchNow();
+// 389 in the app (test version): [Forja] EEPorciento, the PS2 CPU's speed in per cent when EECycleRate is 1 (its 130 %): 101-129. 0: 130.
+// Shadow of the Colossus at its own 50 Hz has 20 % more cycles a frame than at 60: a bit over 100 % may be all it needs.
+std::atomic<u32> g_forja_ee_percent{0};
+static u32 s_forja_ee_percent = 0; // what the blocks in the buffer were made with: taken at each reset
 
 // 215 in the app, "Reloj en registro" ([Forja] EERelojEnRegistro; ps4/vm/main.cpp sets g_forja_ee_cycle_reg; vm-ee-reloj-memoria turns
 // it off; the mode is taken at each reset, like the 128's). The 214's dump of Shadow of the Colossus' hot list routine: 47 % of its x86
@@ -230,6 +233,290 @@ static void ForjaCycleRegSync()
 		xMOV(x86Emitter::r11, ptr64[&cpuRegs.cycle]);
 }
 
+// 423 in the app, "Salidas cortas" ([Forja] EESalidasCortas; ps4/vm/main.cpp sets g_forja_ee_short_exits; taken at each reset, only with
+// the 215's register). Bully's and San Andreas' translated code (the 421's dumps): the exits' bookkeeping was a third of its bytes and a
+// fifth of what runs: the PC to memory, the add, the counter to memory, the compare with nextEventCycle in memory, the jump to the next
+// block and one to the event test, 42 bytes. With this on, r11 holds how far the counter is past nextEventCycle (below zero while no
+// event is due), so an exit is the add and the jump, and nothing goes to memory:
+//     add r11, cycles / js next block / mov eax, pc / jmp DispatcherTest
+// The last two only run when an event is due or the next block isn't made yet (its jump then goes on at the instruction after it:
+// BaseBlocks::go_on). C code still sees what it did: the emitter tells about each call it writes (xCallWrap), and around every one of them
+// the counter goes to cpuRegs.cycle and comes back, with cpuRegs.pc at the block's start as the exits left it. The few places of
+// recompiled code that work with the counter use ForjaCycleLoad, ForjaCycleStore, ForjaCycleAddClearMem and ForjaEventNow.
+std::atomic<bool> g_forja_ee_short_exits{false};
+bool g_forja_short_exits_active = false; // what the blocks in the buffer were made with
+static u32 s_forja_wrap_pc = 0; // cpuRegs.pc for the C code called from the code being written
+
+// What each exit leaves to memory in the other mode, for C code called from here. r11 is left for the call to clobber.
+static void ForjaClockOut()
+{
+	xADD(x86Emitter::r11, ptr64[&cpuRegs.nextEventCycle]);
+	xMOV(ptr64[&cpuRegs.cycle], x86Emitter::r11);
+}
+
+static void ForjaClockIn()
+{
+	xMOV(x86Emitter::r11, ptr64[&cpuRegs.cycle]);
+	xSUB(x86Emitter::r11, ptr64[&cpuRegs.nextEventCycle]);
+}
+
+// 437 in the app, "Funciones a mano" ([Forja] EEFuncionesMano; taken at each reset, only with "Salidas cortas"): ForjaFunciones.h.
+std::atomic<int> g_forja_hand_functions{0};
+std::atomic<u32> g_forja_hand_calls{0}, g_forja_hand_left{0}; // the names' keys made here, and those left to the game's code
+static bool s_forja_hand_functions = false;
+static ForjaFunciones::Clave s_forja_keys[4]; // each one found since the reset: its block's call carries which
+static u32 s_forja_keys_n = 0;
+static void ForjaCallWrap(bool before)
+{
+	if (!before)
+	{
+		ForjaClockIn();
+		return;
+	}
+	if (!g_cpuFlushedPC)
+		xMOV(ptr32[&cpuRegs.pc], s_forja_wrap_pc);
+	ForjaClockOut();
+}
+
+// The EE's clock for the code of an instruction (iCOP0.cpp, microVU_Macro.inl): the counter in reg and back.
+void ForjaCycleLoad(const xRegister64& reg)
+{
+	if (!g_forja_short_exits_active)
+	{
+		xMOV(reg, ptr64[&cpuRegs.cycle]);
+		return;
+	}
+	xMOV(reg, ptr64[&cpuRegs.nextEventCycle]);
+	xADD(reg, x86Emitter::r11);
+}
+
+void ForjaCycleStore(const xRegister64& reg)
+{
+	if (!g_forja_short_exits_active)
+	{
+		xMOV(ptr64[&cpuRegs.cycle], reg);
+		return;
+	}
+	xMOV(x86Emitter::r11, reg);
+	xSUB(x86Emitter::r11, ptr64[&cpuRegs.nextEventCycle]);
+}
+
+// nextEventCycle = cycle: an event test at the next exit.
+void ForjaEventNow()
+{
+	if (!g_forja_short_exits_active)
+	{
+		xMOV(rax, ptr64[&cpuRegs.cycle]);
+		xMOV(ptr64[&cpuRegs.nextEventCycle], rax);
+		return;
+	}
+	xADD(x86Emitter::r11, ptr64[&cpuRegs.nextEventCycle]);
+	xMOV(ptr64[&cpuRegs.nextEventCycle], x86Emitter::r11);
+	xXOR(xRegister32(x86Emitter::r11), xRegister32(x86Emitter::r11));
+}
+
+// 425 in the app, "Banderas del VU0 a pedido" ([Forja] EEBanderasVU0; iR5900Analysis.cpp says what it does). Taken at each reset; off for
+// the game once something reads flags left from before. 428: that first read got the flags of who knows when (the code that should have made
+// them had already run), so the game is watched first: with 1 this only comes on after ten minutes of play, of this session and earlier ones,
+// with nothing that reads them; what was learned stays in a file by CRC (main.cpp). 2: at once, unless the file says that it reads them.
+// What is left: a game whose first read comes later than that gets one old value, once; from then on they are always made for it.
+#if defined(PCSX2_PS4_VM_BOOT)
+extern void ProbeLog(const char* format, ...);
+#endif
+std::atomic<int> g_forja_vu0_lazy{0};
+bool g_forja_vu0_lazy_active = false;
+static std::atomic<bool> s_forja_vu0_needed{false};
+static std::mutex s_forja_vu0_lock; // the three below: the EE's thread and the main one's beat
+static int s_forja_vu0_known = -1; // what the file says: 0 it reads them, 1 it doesn't, -1 not known yet
+static unsigned s_forja_vu0_played = 0, s_forja_vu0_noted = 0; // seconds, and how many of them the file has
+static constexpr unsigned FORJA_VU0_WATCH = 600;
+static u32 s_forja_vu0_crc = 0; // the game all this is about
+extern bool ForjaVu0ReadsEarlierFlags(u32 start, u32 end);
+static void recSafeExitExecution();
+#if defined(PCSX2_PS4_VM_BOOT)
+extern int ForjaVu0Kept(u32 crc, unsigned* seconds); // main.cpp
+extern void ForjaVu0Keep(u32 crc, int known, unsigned seconds);
+#else
+static int ForjaVu0Kept(u32, unsigned*) { return -1; }
+static void ForjaVu0Keep(u32, int, unsigned) {}
+#endif
+
+static void ForjaVu0SameGame()
+{
+	const u32 crc = VMManager::GetCurrentCRC();
+	std::unique_lock lock(s_forja_vu0_lock);
+	if (crc == s_forja_vu0_crc)
+		return;
+	s_forja_vu0_crc = crc;
+	s_forja_vu0_played = 0;
+	s_forja_vu0_known = crc != 0 ? ForjaVu0Kept(crc, &s_forja_vu0_played) : -1;
+	s_forja_vu0_noted = s_forja_vu0_played;
+	s_forja_vu0_needed = s_forja_vu0_known == 0;
+}
+
+// At each reset, and once a loaded state's CRC is in place (430 in the app; SaveState.cpp): its game may be another of the disc's programs.
+void ForjaVu0TakeMode()
+{
+	ForjaVu0SameGame();
+	g_forja_vu0_lazy_active = !s_forja_vu0_needed && g_forja_vu0_lazy.load(std::memory_order_relaxed) >= (s_forja_vu0_known == 1 ? 1 : 2);
+}
+
+// Every few seconds of play (VMHostPoll). What it learns is taken at the recompiler's next reset.
+void ForjaVu0Beat(unsigned seconds)
+{
+	std::unique_lock lock(s_forja_vu0_lock);
+	if (g_forja_vu0_lazy.load(std::memory_order_relaxed) == 0 || s_forja_vu0_crc == 0 || s_forja_vu0_crc != VMManager::GetCurrentCRC())
+		return;
+	s_forja_vu0_played += seconds;
+	const int now = s_forja_vu0_needed ? 0 : s_forja_vu0_known < 0 && s_forja_vu0_played >= FORJA_VU0_WATCH ? 1 : s_forja_vu0_known;
+	if (now == s_forja_vu0_known && (now >= 0 || s_forja_vu0_played < s_forja_vu0_noted + 120))
+		return;
+	s_forja_vu0_known = now;
+	s_forja_vu0_noted = s_forja_vu0_played;
+	ForjaVu0Keep(s_forja_vu0_crc, now, s_forja_vu0_played);
+}
+
+// Also noted while it is off: a VU0 program is looked at once, when it is made, which may be before the option is on.
+void ForjaVu0FlagsNeeded(const char* why, u32 where)
+{
+	ForjaVu0SameGame();
+	const bool already = s_forja_vu0_needed.exchange(true);
+	if (already && !g_forja_vu0_lazy_active)
+		return;
+	if (std::unique_lock lock(s_forja_vu0_lock); !already && g_forja_vu0_lazy.load(std::memory_order_relaxed) != 0 && s_forja_vu0_crc != 0)
+	{
+		s_forja_vu0_known = 0;
+		ForjaVu0Keep(s_forja_vu0_crc, 0, s_forja_vu0_played);
+	}
+	if (g_forja_vu0_lazy_active)
+	{
+		eeRecNeedsReset = true;
+		if (eeCpuExecuting) // 428 in the app: now, not at the next block that isn't made yet
+			recSafeExitExecution();
+	}
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_vu0_lazy.load(std::memory_order_relaxed) != 0)
+		ProbeLog("VU0 flags on demand (425 in the app): this game reads flags from before (%s, %08x): made always%s\n", why, where,
+			g_forja_vu0_lazy_active ? " from now on" : "");
+#endif
+}
+
+// 426 in the app, "Sumas sin saltos" ([Forja] EESumas; ForjaSumas.h, iFPU.cpp). The table is read 16 bytes at any 4: only with AVX.
+// 427: 2 also the clamps that change nothing left out and the comparisons without jumps (iFPU.cpp; not with the FPU's full mode, iFPUd.cpp).
+std::atomic<int> g_forja_fast_add{0};
+int g_forja_fast_add_active = 0;
+
+// 425 in the app, "Direcciones directas" ([Forja] EEDirecciones). A load or store of the game was: the base register's low half to edi, the
+// offset added, and the access at the fast memory's base plus rdi. Now the offset goes in the access, and where this block shows that the
+// base register is a sign extended 32-bit value (s_forja_sx), so does the register itself. What falls outside the 4 GiB (an address from
+// 0x80000000 up, or an offset over an end) lands in the room kept on both sides (HostSysPS4.cpp): a fault, as an access to the hardware's
+// registers is one, and that place of the game is made again the old way. The kernel's own blocks keep the copy of the register: their
+// stack is up there.
+std::atomic<bool> g_forja_direct_addr{false};
+static bool s_forja_direct_active = false;
+static bool s_forja_direct_base = false; // this block may use its registers as they are
+static u32 s_forja_sx = 1, s_forja_sx_saved = 1; // a bit for each GPR; after each instruction, ForjaSignExtended
+#if defined(PCSX2_PS4)
+extern bool g_forja_fastmem_guards;
+#endif
+
+// What the instruction leaves in its destination: a 32-bit value sign extended to 64 bits for sure, or not.
+static void ForjaSignExtended(u32 code)
+{
+	const u32 rs = (code >> 21) & 31, rt = (code >> 16) & 31, rd = (code >> 11) & 31;
+	const auto is = [](u32 r) { return ((s_forja_sx >> r) & 1) != 0; };
+	const auto set = [](u32 r, bool on) { s_forja_sx = ((s_forja_sx & ~(1u << r)) | (static_cast<u32>(on) << r)) | 1; };
+	switch (code >> 26)
+	{
+		case 0x00:
+			switch (code & 63)
+			{
+				case 0x00: case 0x02: case 0x03: case 0x04: case 0x06: case 0x07: // sll srl sra sllv srlv srav
+				case 0x20: case 0x21: case 0x22: case 0x23: // add addu sub subu
+					set(rd, true);
+					break;
+				case 0x24: case 0x25: case 0x26: // and or xor
+					set(rd, is(rs) && is(rt));
+					break;
+				case 0x2d: // daddu, with $zero a move
+					set(rd, (rs == 0 && is(rt)) || (rt == 0 && is(rs)));
+					break;
+				case 0x08: case 0x0c: case 0x0f: case 0x11: case 0x13: case 0x29: // jr syscall sync mthi mtlo mtsa
+					break;
+				default:
+					set(rd, false);
+					break;
+			}
+			break;
+		case 0x01: // bltzal and the like
+		case 0x03: // jal
+			set(31, false);
+			break;
+		case 0x02: case 0x04: case 0x05: case 0x06: case 0x07: case 0x14: case 0x15: case 0x16: case 0x17: // branches
+		case 0x1f: case 0x28: case 0x29: case 0x2a: case 0x2b: case 0x2c: case 0x2d: case 0x2e: case 0x3f: // stores
+		case 0x2f: case 0x33: case 0x31: case 0x39: case 0x36: case 0x3e: // cache pref lwc1 swc1 lqc2 sqc2
+			break;
+		case 0x08: case 0x09: case 0x0f: // addi addiu lui
+		case 0x20: case 0x21: case 0x23: case 0x24: case 0x25: // lb lh lw lbu lhu
+			set(rt, true);
+			break;
+		case 0x0d: case 0x0e: // ori xori: bits 0-15
+			set(rt, is(rs));
+			break;
+		case 0x0a: case 0x0b: case 0x0c: case 0x18: case 0x19: case 0x1a: case 0x1b: case 0x1e: case 0x22: case 0x26: case 0x27: case 0x37:
+			set(rt, false);
+			break;
+		case 0x1c: // MMI
+			set(rd, false);
+			break;
+		case 0x10: case 0x11: case 0x12:
+			set(rt, false);
+			break;
+		default:
+			s_forja_sx = 1;
+			break;
+	}
+}
+
+// to = the register's low half + imm.
+void ForjaMoveGPRtoRAdd(const xRegister32& to, int fromgpr, s32 imm)
+{
+	if (s_forja_direct_active && imm != 0 && fromgpr != 0 && !GPR_IS_CONST1(fromgpr))
+	{
+		const int reg = _checkX86reg(X86TYPE_GPR, fromgpr, MODE_READ);
+		if (reg >= 0 && (reg & 7) != 4) // the emitter can't make [r12 + imm] (it writes no SIB byte)
+		{
+			xLEA(to, ptr32[xAddressReg(reg) + imm], true); // true: the LEA itself, not a MOV and an ADD
+			return;
+		}
+	}
+	_eeMoveGPRtoR(to, fromgpr);
+	if (imm != 0)
+		xADD(to, imm);
+}
+
+// The register with the address of the load or store at pc, and what the access has to add to it.
+int ForjaDirectAddress(int rs, s32 imm, s16* disp)
+{
+	*disp = 0;
+	if (!s_forja_direct_active || !CHECK_FASTMEM || rs == 0 || vtlb_IsFaultingPC(pc))
+	{
+		ForjaMoveGPRtoRAdd(arg1regd, rs, imm);
+		return arg1regd.GetId();
+	}
+	*disp = static_cast<s16>(imm);
+	if (s_forja_direct_base && ((s_forja_sx >> rs) & 1))
+	{
+		int reg = _checkX86reg(X86TYPE_GPR, rs, MODE_READ);
+		if (reg < 0 && _checkXMMreg(XMMTYPE_GPRREG, rs, MODE_READ) < 0 && !EEINST_XMMUSEDTEST(rs) && EEINST_USEDTEST(rs))
+			reg = _allocX86reg(X86TYPE_GPR, rs, MODE_READ);
+		if (reg >= 0)
+			return reg;
+	}
+	_eeMoveGPRtoR(arg1regd, rs);
+	return arg1regd.GetId();
+}
+
 // 216 in the app, "Bloques largos" ([Forja] EEBloquesLargos; ps4/vm/main.cpp sets g_forja_ee_trace; vm-ee-bloques-cortos turns it off;
 // taken at each reset, like the 215's). The 214's dump of Shadow of the Colossus' hot list routine: blocks of 2-9 game instructions,
 // each ending at a branch; at every end the game's registers go to cpuRegs and the next block loads them again (20 % of its x86), on
@@ -247,7 +534,8 @@ std::atomic<u64> g_forja_trace_blocks{0}; // blocks made long
 std::atomic<u64> g_forja_trace_kept{0}; // branches kept inside them
 static bool s_forja_trace_active = false; // the mode of the blocks in the buffer
 static int s_forja_trace_mode = 0;
-static bool s_forja_trace_buffer = false; // a long block was made in this buffer
+static u32 s_forja_longest_block = 0; // 421 in the app: bytes of game code in the longest block made since the last reset
+std::atomic<u32> g_forja_clear_calls{0}, g_forja_clear_blocks{0}; // 421 in the app: recClear's (ps4/vm/main.cpp logs them)
 static constexpr u32 FORJA_TRACE_MAX = 16; // the most of any mode (the 216's: 8)
 static constexpr u32 FORJA_TRACE_SPAN = 1024; // ditto, bytes from a block's start to the end of its last kept branch's delay slot
 static constexpr u32 FORJA_TRACE_GAP = 64; // the longest "b" gone over
@@ -575,8 +863,7 @@ void recBranchCall(void (*func)())
 	// In order to make sure a branch test is performed, the nextBranchCycle is set
 	// to the current cpu cycle.
 
-	xMOV(rax, ptr64[&cpuRegs.cycle]);
-	xMOV(ptr64[&cpuRegs.nextEventCycle], rax);
+	ForjaEventNow(); // 423 in the app: the same two moves with the counter in memory
 
 	recCall(func);
 	g_branch = 2;
@@ -599,6 +886,11 @@ static void recError(u32 error);
 
 static const void* DispatcherEvent = nullptr;
 static const void* DispatcherReg = nullptr;
+// 423 in the app, "Salidas cortas": DispatcherReg is for recompiled code (r11 as it is); this one comes from C. With the PC in eax:
+// DispatcherTest does an event test if one is due, DispatcherGo doesn't look.
+static const void* DispatcherSync = nullptr;
+static const void* DispatcherTest = nullptr;
+static const void* DispatcherGo = nullptr;
 static const void* JITCompile = nullptr;
 static const void* EnterRecompiledCode = nullptr;
 static const void* DispatchBlockDiscard = nullptr;
@@ -616,6 +908,26 @@ extern void ProbeLog(const char* format, ...);
 // small block of Shadow of the Colossus' hot list routine costs around its few guest instructions. The guest code is the game's: it
 // stays on the PC, never published. Layout, little-endian: "EEJIT001", u32 count, then per block u32 startpc, u32 guest words,
 // u32 x86 bytes, u32 0, u64 x86 address, the guest words, the x86 bytes.
+// 429 in the app: with /data/ForjaSX2/vm-ee-cuentas too, how many times each block started (and went on after each branch kept inside it) in
+// the 20 s before the dump, to logs/eecuentas-<n>.bin: pairs of u32, PC and times. With the PCs' histogram: what a pass of each block costs.
+bool g_forja_ee_counts = false;
+static constexpr u32 FORJA_COUNTS = 1u << 18;
+static u32 s_forja_counts[FORJA_COUNTS], s_forja_counts_pc[FORJA_COUNTS];
+static u32 s_forja_counts_n = 0;
+
+static void ForjaCountPass(u32 at)
+{
+	if (s_forja_counts_n >= FORJA_COUNTS)
+		return;
+	s_forja_counts_pc[s_forja_counts_n] = at;
+	xADD(ptr32[&s_forja_counts[s_forja_counts_n++]], 1);
+}
+
+void ForjaEECountsZero()
+{
+	std::memset(s_forja_counts, 0, sizeof(s_forja_counts));
+}
+
 void ForjaEEJitDump(u32 lo, u32 hi)
 {
 	static int s_n = 0;
@@ -657,6 +969,20 @@ void ForjaEEJitDump(u32 lo, u32 hi)
 	std::fseek(f, 8, SEEK_SET);
 	std::fwrite(&count, 4, 1, f);
 	std::fclose(f);
+	if (g_forja_ee_counts)
+	{
+		std::snprintf(path + std::strlen("/data/ForjaSX2/logs/"), 40, "eecuentas-%d.bin", s_n - 1);
+		if (FILE* c = std::fopen(path, "wb"))
+		{
+			for (u32 i = 0; i < s_forja_counts_n; i++)
+			{
+				const u32 pair[2] = {s_forja_counts_pc[i], s_forja_counts[i]};
+				if (pair[1] != 0)
+					std::fwrite(pair, sizeof(pair), 1, c);
+			}
+			std::fclose(c);
+		}
+	}
 	ProbeLog("EE JIT dump (214): %u blocks in %08x-%08x, %llu bytes of x86, to %s\n", count, lo, hi,
 		static_cast<unsigned long long>(bytes), path);
 }
@@ -704,6 +1030,7 @@ static void recEventTest()
 	if (eeRecExitRequested)
 	{
 		eeRecExitRequested = false;
+		ForjaIop::Juntar(ForjaIop::kOtros); // 336 in the app: outside the recompiled code the IOP is always still
 		recExitExecution();
 	}
 }
@@ -761,31 +1088,24 @@ static void __attribute__((noinline)) orbis_probe_disp()
 
 // The address for all cleared blocks.  It recompiles the current pc and then
 // dispatches to the recompiled block address.
+// 423 in the app: the first thing in the buffer, and with its call at the same place in every mode, followed by a jump to DispatcherSync:
+// recRecompile may reset the recompiler (a full buffer, a new game), which writes the dispatchers again, maybe for another mode, and then
+// comes back here. With "Salidas cortas" the PC comes in edx (DispatcherReg and SetBranchReg leave it there) and isn't in memory yet.
 static const void* _DynGen_JITCompile()
 {
-	pxAssertMsg(DispatcherReg != NULL, "Please compile the DispatcherReg subroutine *before* JITComple.  Thanks.");
-
 	u8* retval = xGetAlignedCallTarget();
 
+	u8* const before = xGetPtr();
+	xMOV(ptr32[&cpuRegs.pc], edx);
+	ForjaClockOut();
+	if (!g_forja_short_exits_active)
+	{
+		u8* const after = xGetPtr();
+		xSetPtr(before);
+		while (xGetPtr() < after)
+			xNOP();
+	}
 	xFastCall((const void*)recRecompile, ptr32[&cpuRegs.pc]);
-	if (g_forja_cycle_reg_active) // 215 in the app: into recompiled code from C
-		xMOV(r11, ptr64[&cpuRegs.cycle]);
-
-	// Orbis: orbis_probe_disp (jc:) removed - it fired per dispatch and cost
-	// measurable boot time. Re-add if dispatch targets are ever suspect again.
-
-	// C equivalent:
-	// u32 addr = cpuRegs.pc;
-	// void(**base)() = (void(**)())recLUT[addr >> 16];
-	// base[addr >> 2]();
-	xMOV(eax, ptr[&cpuRegs.pc]);
-	xMOV(edx, eax);
-	xSHR(eax, 16);
-	xMOV(rcx, ptrNative[xComplexAddress(rcx, recLUT, rax * wordsize)]);
-	// NOTE(orbis): a probe xFastCall must NEVER sit here: rcx/rdx are live
-	// across it (consumed by the xJMP below) and any call clobbers them
-	// (SysV scratch regs), sending the dispatch jump wild. See eerec-04.
-	xJMP(ptrNative[rdx * (wordsize / 4) + rcx]);
 
 	return retval;
 }
@@ -795,7 +1115,13 @@ static const void* _DynGen_DispatcherReg()
 {
 	u8* retval = xGetPtr(); // fallthrough target, can't align it!
 
-	if (g_forja_cycle_reg_active) // 215 in the app: into recompiled code from C (DispatcherEvent falls in here)
+	if (g_forja_short_exits_active) // 423 in the app: from C it falls in here; from recompiled code, after r11 is taken
+	{
+		DispatcherSync = retval;
+		ForjaClockIn();
+		retval = xGetPtr();
+	}
+	else if (g_forja_cycle_reg_active) // 215 in the app: into recompiled code from C (DispatcherEvent falls in here)
 		xMOV(r11, ptr64[&cpuRegs.cycle]);
 
 	// C equivalent:
@@ -803,7 +1129,7 @@ static const void* _DynGen_DispatcherReg()
 	// void(**base)() = (void(**)())recLUT[addr >> 16];
 	// base[addr >> 2]();
 	xMOV(eax, ptr[&cpuRegs.pc]);
-	xMOV(edx, eax);
+	xMOV(edx, eax); // 423 in the app: JITCompile takes it from here with "Salidas cortas"
 	xSHR(eax, 16);
 	xMOV(rcx, ptrNative[xComplexAddress(rcx, recLUT, rax * wordsize)]);
 	xJMP(ptrNative[rdx * (wordsize / 4) + rcx]);
@@ -815,6 +1141,8 @@ static const void* _DynGen_DispatcherEvent()
 {
 	u8* retval = xGetPtr();
 
+	if (g_forja_short_exits_active) // 423 in the app
+		ForjaClockOut();
 	xFastCall((const void*)recEventTest);
 
 	return retval;
@@ -852,7 +1180,7 @@ static const void* _DynGen_EnterRecompiledCode()
 	if (CHECK_FASTMEM)
 		xMOV(RFASTMEMBASE, ptrNative[&vtlb_private::vtlbdata.fastmem_base]);
 
-	xJMP(DispatcherReg);
+	xJMP(DispatcherSync);
 
 	return retval;
 }
@@ -860,22 +1188,44 @@ static const void* _DynGen_EnterRecompiledCode()
 static const void* _DynGen_DispatchBlockDiscard()
 {
 	u8* retval = xGetPtr();
+	if (g_forja_short_exits_active) // 423 in the app
+		ForjaClockOut();
 	xFastCall((const void*)dyna_block_discard);
-	xJMP(DispatcherReg);
+	xJMP(DispatcherSync);
 	return retval;
 }
 
 static const void* _DynGen_DispatchPageReset()
 {
 	u8* retval = xGetPtr();
+	if (g_forja_short_exits_active) // 423 in the app
+		ForjaClockOut();
 	xFastCall((const void*)dyna_page_reset);
-	xJMP(DispatcherReg);
+	xJMP(DispatcherSync);
 	return retval;
+}
+
+// 423 in the app: where the exits' rare side goes, the PC in eax.
+static void _DynGen_DispatcherShort()
+{
+	DispatcherTest = xGetPtr();
+	xMOV(ptr32[&cpuRegs.pc], eax);
+	xTEST(x86Emitter::r11, x86Emitter::r11);
+	xJS(DispatcherReg);
+	xJMP(DispatcherEvent);
+	DispatcherGo = xGetPtr();
+	xMOV(ptr32[&cpuRegs.pc], eax);
+	xJMP(DispatcherReg);
 }
 
 static const void* _DynGen_UnmappedRecLUTPage()
 {
 	u8* retval = xGetPtr();
+	if (g_forja_short_exits_active) // 423 in the app
+	{
+		xMOV(ptr32[&cpuRegs.pc], edx);
+		ForjaClockOut();
+	}
 	xFastCall((const void*)recError, 0);
 	return retval;
 }
@@ -884,18 +1234,26 @@ static void _DynGen_Dispatchers()
 {
 	const u8* start = xGetAlignedCallTarget();
 
+	JITCompile = _DynGen_JITCompile(); // 423 in the app: first (see there)
+	xForwardJump32 made;
+
 	// Place the EventTest and DispatcherReg stuff at the top, because they get called the
 	// most and stand to benefit from strong alignment and direct referencing.
 	DispatcherEvent = _DynGen_DispatcherEvent();
+	DispatcherSync = nullptr;
+	made.SetTarget();
 	DispatcherReg = _DynGen_DispatcherReg();
+	if (!DispatcherSync)
+		DispatcherSync = DispatcherReg;
+	else
+		_DynGen_DispatcherShort(); // 423 in the app
 
-	JITCompile = _DynGen_JITCompile();
 	EnterRecompiledCode = _DynGen_EnterRecompiledCode();
 	DispatchBlockDiscard = _DynGen_DispatchBlockDiscard();
 	DispatchPageReset = _DynGen_DispatchPageReset();
 	UnmappedRecLUTPage = _DynGen_UnmappedRecLUTPage();
 
-	recBlocks.SetJITCompile(JITCompile);
+	recBlocks.SetJITCompile(JITCompile, g_forja_short_exits_active);
 
 	Perf::any.Register(start, static_cast<u32>(xGetPtr() - start), "EE Dispatcher");
 }
@@ -1109,6 +1467,20 @@ namespace
 		size_t hot_next = 0;
 	} s_fca;
 
+	// 417 in the app: after a save state's load the game went at 55-70 % for 5 to 10 seconds: it was making its code again while it ran
+	// (Bully's slot 4: 28,000 blocks; the list above is the whole game's, 74,000-106,000, and does not know which ones that place needs).
+	// So each slot has a list of its own: what the game itself had to make in the 20 s after that slot's last loads. At the next load
+	// those are made in the load's own pause (ForjaCodeAheadSlotCatchUp). Checked against the memory's code as always.
+	struct
+	{
+		std::string path;
+		std::vector<ForjaCodeEntry> entries;
+		std::unordered_set<u64> seen;
+		size_t saved = 0;
+		u64 until = 0; // the timer's value where what the game makes stops being noted; 0: not noting
+	} s_fca_slot;
+	constexpr size_t FORJA_CODE_SLOT_MAX = 40000;
+
 
 	u32 ForjaCodeHash(const u32* words, u32 count)
 	{
@@ -1209,13 +1581,21 @@ bool ForjaCodeAheadSave(const char* path, bool force)
 // recRecompile: a block was made (by the game, not ahead).
 static void ForjaCodeAheadRecord(u32 startpc, u32 words)
 {
-	if (s_fca.compiling || !g_forja_code_ahead.load(std::memory_order_relaxed) || !ForjaCodeFits(startpc, words) ||
-		s_fca.entries.size() >= FORJA_CODE_MAX)
+	if (s_fca.compiling || !g_forja_code_ahead.load(std::memory_order_relaxed) || !ForjaCodeFits(startpc, words))
 		return;
 	const u32* source = reinterpret_cast<const u32*>(PSM(startpc));
 	if (!source)
 		return;
 	const u32 hash = ForjaCodeHash(source, words);
+	if (s_fca_slot.until != 0) // 417 in the app
+	{
+		if (Common::Timer::GetCurrentValue() >= s_fca_slot.until || s_fca_slot.entries.size() >= FORJA_CODE_SLOT_MAX)
+			s_fca_slot.until = 0;
+		else if (s_fca_slot.seen.insert((static_cast<u64>(startpc) << 32) | hash).second)
+			s_fca_slot.entries.push_back({startpc, hash, static_cast<u16>(words), 0, 0});
+	}
+	if (s_fca.entries.size() >= FORJA_CODE_MAX)
+		return;
 	if (!s_fca.known.insert((static_cast<u64>(startpc) << 32) | hash).second)
 	{
 		// Compilation 137: a block of the list (same place, same code) the game itself just made: its code is in memory, so the
@@ -1418,6 +1798,98 @@ bool ForjaCodeAheadCatchUp(double budget_ms)
 	return made != 0;
 }
 
+// 417 in the app: the slot's list (s_fca_slot) kept in its file; nothing new, nothing written. With the game paused or at its end.
+bool ForjaCodeAheadSlotSave()
+{
+	if (s_fca_slot.path.empty() || s_fca_slot.entries.size() == s_fca_slot.saved)
+		return false;
+	const std::string temp = s_fca_slot.path + ".nuevo";
+	std::FILE* file = std::fopen(temp.c_str(), "wb");
+	if (!file)
+		return false;
+	const u32 head[4] = {FORJA_CODE_MAGIC, 3, static_cast<u32>(s_fca_slot.entries.size()), 0};
+	bool ok = std::fwrite(head, sizeof(u32), 4, file) == 4;
+	ok = ok && std::fwrite(s_fca_slot.entries.data(), sizeof(ForjaCodeEntry), s_fca_slot.entries.size(), file) == s_fca_slot.entries.size();
+	ok = (std::fclose(file) == 0) && ok;
+	if (!ok || std::rename(temp.c_str(), s_fca_slot.path.c_str()) != 0)
+	{
+		std::remove(temp.c_str());
+		return false;
+	}
+	s_fca_slot.saved = s_fca_slot.entries.size();
+	return true;
+}
+
+// 417 in the app: the end of a save state's load, nothing running: what that slot's list has, up to `budget_ms`, and from here on what
+// the game still has to make by itself is noted for the next time. `path`: the list's file (empty: no list, nothing noted).
+void ForjaCodeAheadSlotCatchUp(const char* path, double budget_ms)
+{
+	ForjaCodeAheadSlotSave(); // the slot loaded before this one
+	s_fca_slot.path = path ? path : "";
+	s_fca_slot.entries.clear();
+	s_fca_slot.seen.clear();
+	s_fca_slot.saved = 0;
+	s_fca_slot.until = 0;
+	if (s_fca_slot.path.empty() || !g_forja_code_ahead.load(std::memory_order_relaxed))
+		return;
+	if (std::FILE* file = std::fopen(path, "rb"))
+	{
+		u32 head[4] = {};
+		if (std::fread(head, sizeof(u32), 4, file) == 4 && head[0] == FORJA_CODE_MAGIC && head[1] == 3 && head[2] <= FORJA_CODE_SLOT_MAX)
+		{
+			s_fca_slot.entries.resize(head[2]);
+			if (head[2] != 0 && std::fread(s_fca_slot.entries.data(), sizeof(ForjaCodeEntry), head[2], file) != head[2])
+				s_fca_slot.entries.clear();
+		}
+		std::fclose(file);
+	}
+	const u64 start = Common::Timer::GetCurrentValue();
+	u32 made = 0, there = 0, other = 0;
+	size_t kept = 0;
+	bool room = s_fca.started && !eeCpuExecuting && !s_fca.compiling && recPtr &&
+		g_orbis_rec_nocount.load(std::memory_order_relaxed) == s_orbis_rec_nocount;
+	const u32 entry_point = VMManager::Internal::GetCurrentELFEntryPoint();
+	const u32 code_before = cpuRegs.code, generation = s_fca.generation;
+	for (size_t i = 0; i < s_fca_slot.entries.size(); i++)
+	{
+		const ForjaCodeEntry e = s_fca_slot.entries[i];
+		if (!ForjaCodeFits(e.pc, e.words))
+			continue;
+		const u32* source = reinterpret_cast<const u32*>(PSM(e.pc));
+		if (!source || ForjaCodeHash(source, e.words) != e.hash)
+		{
+			other++; // the slot was saved again somewhere else: it leaves the list
+			continue;
+		}
+		if (!s_fca_slot.seen.insert((static_cast<u64>(e.pc) << 32) | e.hash).second)
+			continue;
+		s_fca_slot.entries[kept++] = e;
+		if (PC_GETBLOCK(e.pc)->GetFnptr() != (uptr)JITCompile)
+		{
+			there++;
+			continue;
+		}
+		room = room && !eeRecNeedsReset && generation == s_fca.generation && recPtrEnd - recPtr >= static_cast<sptr>(8 * 1024 * 1024) &&
+			Common::Timer::ConvertValueToMilliseconds(Common::Timer::GetCurrentValue() - start) < budget_ms;
+		if (!room || HWADDR(e.pc) == entry_point)
+			continue;
+		s_fca.compiling = true;
+		recRecompile(e.pc);
+		s_fca.compiling = false;
+		made++;
+	}
+	cpuRegs.code = code_before;
+	const size_t before = s_fca_slot.entries.size();
+	s_fca_slot.entries.resize(kept);
+	s_fca_slot.saved = before == kept ? kept : ~static_cast<size_t>(0);
+	s_fca_slot.until = Common::Timer::GetCurrentValue() + Common::Timer::ConvertSecondsToValue(20.0);
+	g_forja_code_ahead_caught.fetch_add(made, std::memory_order_relaxed);
+#if defined(PCSX2_PS4_VM_BOOT)
+	ProbeLog("Code of the slot (417 in the app): %zu blocks in its list, %u made in %.0f ms, %u there already, %u with other code now\n", before, made,
+		Common::Timer::ConvertValueToMilliseconds(Common::Timer::GetCurrentValue() - start), there, other);
+#endif
+}
+
 static void recResetRaw()
 {
 	g_orbis_rec_full_resets.fetch_add(1, std::memory_order_relaxed); // vk-285-27
@@ -1430,20 +1902,38 @@ static void recResetRaw()
 	g_forja_cpu_seamless_active = s_forja_cycle_patchable;
 	// 215 in the app: before the dispatchers below and every block of this buffer.
 	g_forja_cycle_reg_active = g_forja_ee_cycle_reg.load(std::memory_order_relaxed);
+	s_forja_ee_percent = g_forja_ee_percent.load(std::memory_order_relaxed);
 #if defined(PCSX2_PS4_VM_BOOT)
 	if (g_forja_cycle_reg_active)
 		ProbeLog("EE clock in a register (215 in the app): on for this recompiler buffer (r11)\n");
 #endif
+	g_forja_short_exits_active = g_forja_cycle_reg_active && g_forja_ee_short_exits.load(std::memory_order_relaxed); // 423 in the app
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_short_exits_active)
+		ProbeLog("EE short exits (423 in the app): on for this recompiler buffer\n");
+#endif
+	s_forja_hand_functions = g_forja_short_exits_active && g_forja_hand_functions.load(std::memory_order_relaxed) != 0; // 437 in the app
+	s_forja_keys_n = 0;
+	ForjaVu0TakeMode(); // 425 in the app
+	g_forja_fast_add_active = x86Emitter::use_avx ? std::clamp(g_forja_fast_add.load(std::memory_order_relaxed), 0, CHECK_FPU_FULL ? 1 : 2) : 0; // 426, 427 in the app
+#if defined(PCSX2_PS4)
+	s_forja_direct_active = g_forja_direct_addr.load(std::memory_order_relaxed) && g_forja_fastmem_guards && CHECK_FASTMEM;
+#endif
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_vu0_lazy_active || s_forja_direct_active || g_forja_fast_add_active)
+		ProbeLog("EE code (425 and 426 in the app) for this recompiler buffer: VU0 flags %s, addresses %s, additions %s\n",
+			!g_forja_vu0_lazy_active ? "always" : EmuConfig.Speedhacks.vuFlagHack ? "on demand" : "always (the game's mvuFlag = 0)", s_forja_direct_active ? "in the access" : "as before", g_forja_fast_add_active >= 2 ? "from the table, no clamp twice" : g_forja_fast_add_active ? "from the table" : "as before");
+#endif
 	// 216 in the app: likewise, for every block of this buffer.
 	s_forja_trace_mode = std::clamp(g_forja_ee_trace.load(std::memory_order_relaxed), 0, 2);
 	s_forja_trace_active = s_forja_trace_mode != 0;
-	s_forja_trace_buffer = false;
 #if defined(PCSX2_PS4_VM_BOOT)
 	if (s_forja_trace_active)
 		ProbeLog("EE long blocks (%s in the app): on for this recompiler buffer (up to %u branches in %u bytes%s)\n",
 			s_forja_trace_mode >= 2 ? "217" : "216", s_forja_trace_mode >= 2 ? 16u : 8u, s_forja_trace_mode >= 2 ? 1024u : 512u,
 			s_forja_trace_mode >= 2 ? ", likely ones too" : "");
 #endif
+	s_forja_esperas_active = g_forja_ee_esperas.load(std::memory_order_relaxed); // 407 in the app: likewise
 	ForjaCodeAheadOnReset(); // compilation 132
 
 	if (CHECK_EXTRAMEM != extraRam)
@@ -1548,6 +2038,7 @@ static void recResetRaw()
 		memset(s_pInstCache, 0, sizeof(EEINST) * s_nInstCacheSize);
 
 	recBlocks.Reset();
+	s_forja_longest_block = 0; // 421 in the app
 	printf("[dbg] recreset: recBlocks done\n");
 	fflush(stdout);
 	vtlb_ClearLoadStoreInfo();
@@ -1617,8 +2108,8 @@ static void recSafeExitExecution()
 	}
 	else
 	{
-		// IOP might be running, so break out if so.
-		if (psxRegs.iopCycleEE > 0)
+		// IOP might be running, so break out if so. (336 in the app: not when it has its own thread.)
+		if (!ForjaIop::EnHilo() && psxRegs.iopCycleEE > 0)
 		{
 			psxRegs.iopBreak += psxRegs.iopCycleEE; // record the number of cycles the IOP didn't run.
 			psxRegs.iopCycleEE = 0;
@@ -1654,6 +2145,12 @@ static void recExecute()
 		eeRecNeedsReset = false;
 		recResetRaw();
 		ForjaCodeAheadCatchUp(150.0); // compilation 134: what the game was running, before it starts again
+		if (eeRecNeedsReset && s_forja_vu0_needed && g_forja_vu0_lazy_active) // 428 in the app: one of those reads flags from before
+		{
+			eeRecNeedsReset = false;
+			recResetRaw();
+			ForjaCodeAheadCatchUp(150.0);
+		}
 	}
 	// Compilation 128: a CPU speed change waiting for the recompiled code to be left.
 	if (s_forja_repatch_pending)
@@ -1746,88 +2243,21 @@ void R5900::Dynarec::OpcodeImpl::recBREAK()
 }
 
 // Size is in dwords (4 bytes)
+// 421 in the app: only the blocks with code in the range. Since the 216 ("Bloques largos") this went back from the range block by block with
+// a limit that moved back with it, so with one long block in the buffer it never got to it: each call cleared every block of the game before
+// the range (one call for each first access of the game to the hardware's registers, for each piece of code the game changed), and the game had
+// to make them again: most of the slow seconds after a save state's load and many of the hitches of a new area.
 void recClear(u32 addr, u32 size)
 {
 	if ((addr) >= maxrecmem || !(recLUT[(addr) >> 16] + (addr & ~0xFFFFUL)))
 		return;
 	addr = HWADDR(addr);
 
-	int blockidx = recBlocks.LastIndex(addr + size * 4 - 4);
-
-	if (blockidx == -1)
-		return;
-
-	u32 lowerextent = static_cast<u32>(-1), upperextent = 0, ceiling = static_cast<u32>(-1);
-
-	BASEBLOCKEX* pexblock = recBlocks[blockidx + 1];
-	if (pexblock)
-		ceiling = pexblock->startpc;
-
-	int toRemoveLast = blockidx;
-	u32 forja_stop = 0xffffffffu; // 216 in the app
-
-	while ((pexblock = recBlocks[blockidx]))
-	{
-		u32 blockstart = pexblock->startpc;
-		u32 blockend = pexblock->startpc + pexblock->size * 4;
-		BASEBLOCK* pblock = PC_GETBLOCK(blockstart);
-
-		if (pblock == s_pCurBlock)
-		{
-			if (toRemoveLast != blockidx)
-			{
-				recBlocks.Remove((blockidx + 1), toRemoveLast);
-			}
-			toRemoveLast = --blockidx;
-			continue;
-		}
-
-		if (blockend <= addr)
-		{
-			// 216 in the app: a long block can hold a shorter one that ends before it does (the shorter one starts at a branch target
-			// inside it), so one further back may still reach addr. Look on while such a block could start; the blocks passed on the
-			// way are cleared too (harmless: they are made again).
-			bool look_on = false;
-			if (s_forja_trace_buffer)
-			{
-				forja_stop = std::min(forja_stop, blockend > FORJA_TRACE_REACH ? blockend - FORJA_TRACE_REACH : 0u);
-				look_on = blockstart >= forja_stop;
-			}
-			if (!look_on)
-			{
-				lowerextent = std::max(lowerextent, blockend);
-				break;
-			}
-		}
-
-		lowerextent = std::min(lowerextent, blockstart);
-		upperextent = std::max(upperextent, blockend);
-		pblock->SetFnptr((uptr)JITCompile);
-
-		blockidx--;
-	}
-
-	if (toRemoveLast != blockidx)
-	{
-		recBlocks.Remove((blockidx + 1), toRemoveLast);
-	}
-
-	upperextent = std::min(upperextent, ceiling);
-
-	for (int i = 0; (pexblock = recBlocks[i]); i++)
-	{
-		if (s_pCurBlock == PC_GETBLOCK(pexblock->startpc))
-			continue;
-		u32 blockend = pexblock->startpc + pexblock->size * 4;
-		if ((pexblock->startpc >= addr && pexblock->startpc < addr + size * 4) || (pexblock->startpc < addr && blockend > addr)) [[unlikely]]
-		{
-			Console.Error("[EE] Impossible block clearing failure");
-			pxFail("[EE] Impossible block clearing failure");
-		}
-	}
-
-	if (upperextent > lowerextent)
-		ClearRecLUT(PC_GETBLOCK(lowerextent), upperextent - lowerextent);
+	const u32 removed = recBlocks.RemoveOver(addr, addr + size * 4, s_forja_longest_block,
+		[](u32 startpc) { return PC_GETBLOCK(startpc) == s_pCurBlock; },
+		[](u32 startpc) { PC_GETBLOCK(startpc)->SetFnptr((uptr)JITCompile); });
+	g_forja_clear_calls.fetch_add(1, std::memory_order_relaxed);
+	g_forja_clear_blocks.fetch_add(removed, std::memory_order_relaxed);
 }
 
 
@@ -1885,9 +2315,9 @@ void ForjaCodeLoaded(u32 addr, u32 bytes)
 	changed.clear();
 	for (BASEBLOCKEX* b; idx >= 0 && (b = recBlocks[idx]); idx--)
 	{
-		if (b->startpc + b->size * 4 <= first)
+		if (b->startpc + s_forja_longest_block <= first) // 421 in the app: a long block further back may reach it
 			break;
-		if (ForjaBlockChanged(*b))
+		if (b->startpc + b->size * 4 > first && ForjaBlockChanged(*b))
 			changed.emplace_back(b->startpc, b->size);
 	}
 	if (changed.empty())
@@ -1938,6 +2368,31 @@ void SetBranchReg()
 {
 	g_branch = 1;
 
+	if (g_forja_short_exits_active) // 423 in the app: the PC stays in edx (the flush only uses rax); the table's jump goes here
+	{
+		xMOV(edx, eax);
+		xTEST(al, 3);
+		xForwardJNZ32 unaligned;
+
+		iFlushCall(FLUSH_EVERYTHING);
+		ForjaCycleAdd(x86Emitter::r11);
+		xForwardJump32 event(Jcc_Unsigned);
+		xMOV(eax, edx);
+		xSHR(eax, 16);
+		xMOV(rcx, ptrNative[xComplexAddress(rcx, recLUT, rax * wordsize)]);
+		xJMP(ptrNative[rdx * (wordsize / 4) + rcx]);
+
+		event.SetTarget();
+		xMOV(ptr32[&cpuRegs.pc], edx);
+		xJMP(DispatcherEvent);
+
+		unaligned.SetTarget();
+		xMOV(ptr32[&cpuRegs.pc], edx);
+		g_cpuFlushedPC = true;
+		xFastCall((const void*)recError, 1);
+		return;
+	}
+
 	xMOV(ptr32[&cpuRegs.pc], eax);
 
 	// Test for jump to unaligned, only needed for register branches
@@ -1960,11 +2415,12 @@ void SetBranchImm(u32 imm)
 
 	// end the current block
 	iFlushCall(FLUSH_EVERYTHING);
-	xMOV(ptr32[&cpuRegs.pc], imm);
+	if (!g_forja_short_exits_active) // 423 in the app: only on the exit's rare side
+		xMOV(ptr32[&cpuRegs.pc], imm);
 	iBranchTest(imm);
 }
 
-u8* recBeginThunk()
+u8* recBeginThunk(u32 guest_pc)
 {
 	// if recPtr reached the mem limit reset whole mem
 	if (recPtr >= recPtrEnd)
@@ -1975,11 +2431,18 @@ u8* recBeginThunk()
 	recPtr = xGetAlignedCallTarget();
 
 	x86Ptr = recPtr;
+	if (g_forja_short_exits_active) // 423 in the app: the handler's call
+	{
+		s_forja_wrap_pc = guest_pc;
+		g_cpuFlushedPC = false;
+		xCallWrap = ForjaCallWrap;
+	}
 	return recPtr;
 }
 
 u8* recEndThunk()
 {
+	xCallWrap = nullptr;
 	u8* block_end = x86Ptr;
 
 	pxAssert(block_end < SysMemory::GetEERecEnd());
@@ -2253,6 +2716,7 @@ void SaveBranchState()
 	memcpy(s_saveConstRegs, g_cpuConstRegs, sizeof(g_cpuConstRegs));
 	s_saveHasConstReg = g_cpuHasConstReg;
 	s_saveFlushedConstReg = g_cpuFlushedConstReg;
+	s_forja_sx_saved = s_forja_sx; // 425 in the app
 	s_psaveInstInfo = g_pCurInstInfo;
 
 	memcpy(s_saveXMMregs, xmmregs, sizeof(xmmregs));
@@ -2265,6 +2729,7 @@ void LoadBranchState()
 	memcpy(g_cpuConstRegs, s_saveConstRegs, sizeof(g_cpuConstRegs));
 	g_cpuHasConstReg = s_saveHasConstReg;
 	g_cpuFlushedConstReg = s_saveFlushedConstReg;
+	s_forja_sx = s_forja_sx_saved; // 425 in the app
 	g_pCurInstInfo = s_psaveInstInfo;
 
 	memcpy(xmmregs, s_saveXMMregs, sizeof(xmmregs));
@@ -2393,6 +2858,9 @@ static u32 ForjaScaledCycles(const u32 raw, const s8 cyclerate)
 	else if (cyclerate > 1)
 		scale_cycles = raw >> (2 + cyclerate);
 
+	else if (cyclerate == 1 && s_forja_ee_percent)
+		scale_cycles = (raw * 100 + 4 * s_forja_ee_percent) / (8 * s_forja_ee_percent); // the nearest: a short block isn't sped up more than a long one
+
 	else if (cyclerate == 1)
 		scale_cycles = (raw >> 3) / 1.3f; // Adds a mild 30% increase in clockspeed for value 1.
 
@@ -2444,6 +2912,13 @@ static void ForjaEmitCycleAdd(const xRegister64& reg, u32 raw, u32 scaled)
 		xADD(reg, scaled);
 		return;
 	}
+	if (g_forja_short_exits_active && (raw >> 3) <= FORJA_CYCLE_BYTE_MAX && scaled <= 127) // 423 in the app
+	{
+		xOpWrite(reg.GetPrefix16(), 0x83, G1Type_ADD, reg); // add reg, imm8
+		ForjaCycleNote(xGetPtr(), raw | FORJA_CYCLE_BYTE);
+		xWrite8(static_cast<u8>(scaled));
+		return;
+	}
 	xOpWrite(reg.GetPrefix16(), 0x81, G1Type_ADD, reg); // add reg, imm32 (never the 8-bit form)
 	ForjaCycleNote(xGetPtr(), raw);
 	xWrite32(scaled);
@@ -2469,6 +2944,17 @@ void ForjaCycleAddClear(const xIndirect64orLess& mem)
 	ForjaEmitCycleAdd(mem, raw, scaled);
 }
 
+// 423 in the app: the block's cycles so far to the counter, wherever it is.
+void ForjaCycleAddClearMem()
+{
+	if (!g_forja_short_exits_active)
+	{
+		ForjaCycleAddClear(ptr64[&cpuRegs.cycle]);
+		return;
+	}
+	ForjaCycleAddClear(x86Emitter::r11);
+}
+
 void ForjaCycleAddClear(const xRegister64& reg)
 {
 	s_forja_block_cycle_written = true; // 215 in the app
@@ -2481,10 +2967,14 @@ static void ForjaRepatchNow()
 {
 	const s8 rate = EmuConfig.Speedhacks.EECycleRate;
 	const auto start = std::chrono::steady_clock::now();
+	s_forja_ee_percent = g_forja_ee_percent.load(std::memory_order_relaxed); // 406 in the app: every scaled add is written again below
 	for (const ForjaCycleSite& site : s_forja_cycle_sites)
 	{
-		const u32 value = ForjaScaledCycles(site.raw, rate);
-		std::memcpy(site.imm, &value, sizeof(value));
+		const u32 value = ForjaScaledCycles(site.raw & ~FORJA_CYCLE_BYTE, rate);
+		if (site.raw & FORJA_CYCLE_BYTE) // 423 in the app
+			*site.imm = static_cast<u8>(value);
+		else
+			std::memcpy(site.imm, &value, sizeof(value));
 	}
 	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 	Console.WriteLn("Forja SX2: CPU change without a recompiler reset: EE rate %d -> %d, %u cycle adds rewritten in %.2f ms",
@@ -2497,6 +2987,8 @@ bool ForjaEERecRepatchCycleRate(int old_rate, int new_rate)
 {
 	if (!g_forja_cpu_seamless_active || s_forja_cycle_overflow || old_rate > 1 || new_rate > 1 || old_rate < -99 || new_rate < -99)
 		return false;
+	if (g_forja_short_exits_active && new_rate < Pcsx2Config::SpeedhackOptions::MIN_EE_CYCLE_RATE) // 423 in the app: the 8-bit adds go up to there
+		return false;
 	s_forja_repatch_from = old_rate;
 	if (eeCpuExecuting)
 	{
@@ -2507,6 +2999,13 @@ bool ForjaEERecRepatchCycleRate(int old_rate, int new_rate)
 	else
 		ForjaRepatchNow();
 	return true;
+}
+
+// 406 in the app: the per cent of EECycleRate = 1 changed and nothing else (main.cpp, UpdateEERateCan). False: not without a reset.
+bool ForjaEERecRepatchPercent(u32 percent)
+{
+	g_forja_ee_percent.store(percent, std::memory_order_relaxed);
+	return ForjaEERecRepatchCycleRate(EmuConfig.Speedhacks.EECycleRate, EmuConfig.Speedhacks.EECycleRate);
 }
 
 static u32 scaleblockcycles()
@@ -2534,23 +3033,59 @@ static u32 scaleblockcycles()
 	return scaled;
 }
 
-// Forja SX2 (147 in the app): a listed wait loop jumps back. The round just run read memory and wrote registers only (checked when the
-// block was made); when its guard says it called nothing either, the EE's time goes on to the next event at once, as the single-block
-// wait loops do (s_nBlockFF): the interrupt the game polls for comes without the rounds in between, and the round after it sees it.
-static void ForjaWaitLoopForward(u32 config)
+// 407 in the app: an instruction for ForjaEsperas.h, from where the EE's map has it now. Not in memory: 0xffffffff, which no wait has.
+static u32 ForjaEsperaLee(u32 pc)
 {
-	++g_forja_wait_loop_runs;
-	if (config & 0x80000000u)
+	using namespace vtlb_private;
+	if (!vtlbdata.vmap)
+		return 0xffffffffu;
+	const VTLBVirtual mapping = vtlbdata.vmap[pc >> VTLB_PAGE_BITS];
+	return mapping.isHandler(pc) ? 0xffffffffu : *reinterpret_cast<const u32*>(mapping.assumePtr(pc));
+}
+
+// A load of the round done again. RAM and scratchpad, and of the hardware the registers that change with an event: the DMAC's, INTC_STAT and
+// INTC_MASK, the GIF's and the VIFs', as they are stored (no handler: nothing happens for having looked). Not the timers, which count while
+// the loop goes round, nor the VUs' memory or the IOP's, which others write.
+static bool ForjaEsperaCarga(u32 address, u32 bytes, u64& value)
+{
+	using namespace vtlb_private;
+	const VTLBVirtual mapping = vtlbdata.vmap[address >> VTLB_PAGE_BITS];
+	value = 0;
+	if (!mapping.isHandler(address))
 	{
-		const u32 address = cpuRegs.GPR.r[28].UL[0] + static_cast<u32>(static_cast<s32>(static_cast<s16>(config & 0xffff)));
-		if (memRead32(address) != 0)
-			return; // the loop has a call to make: it does its rounds as on the console
+		const uptr host = mapping.assumePtr(address);
+		if (host - reinterpret_cast<uptr>(eeMem->Main) >= Ps2MemSize::ExposedRam && host - reinterpret_cast<uptr>(eeMem->Scratch) >= Ps2MemSize::Scratch)
+			return false;
+		std::memcpy(&value, reinterpret_cast<const void*>(host), bytes);
+		return true;
 	}
-	if (cpuRegs.nextEventCycle > cpuRegs.cycle)
-	{
-		cpuRegs.cycle = cpuRegs.nextEventCycle;
-		++g_forja_wait_loop_forwards;
-	}
+	const u32 phys = mapping.assumeHandlerGetPAddr(address);
+	const bool dmac = phys >= 0x10008000u && phys < 0x1000e060u;
+	const bool gif_vif = phys >= 0x10003000u && phys < 0x10004000u;
+	if (bytes > 4 || !(dmac || gif_vif || phys == 0x1000f000u || phys == 0x1000f010u))
+		return false;
+	std::memcpy(&value, &psHu8(phys), bytes);
+	return true;
+}
+
+// The jump back of a wait: if one round more from here would leave everything as it is, the EE's time goes on to the next event, as the
+// single-block wait loops do (s_nBlockFF); if not (what it waits for came, or this round has something to do), the game goes on as it is.
+static void ForjaEsperaSigue(u32 inicio, u32 salto)
+{
+	++g_forja_espera_vueltas;
+	if (cpuRegs.nextEventCycle <= cpuRegs.cycle)
+		return;
+	ForjaEsperas::Bucle loop;
+	loop.inicio = inicio;
+	loop.salto = salto;
+	loop.n = (salto - inicio) / 4 + 2;
+	u64 gpr[32];
+	for (u32 r = 0; r < 32; r++)
+		gpr[r] = cpuRegs.GPR.r[r].UD[0];
+	if (!ForjaEsperas::Repite(loop, gpr, ForjaEsperaLee, ForjaEsperaCarga))
+		return;
+	cpuRegs.cycle = cpuRegs.nextEventCycle;
+	++g_forja_espera_saltos;
 }
 
 static void PS4FastForwardMultiBlockWait(u32 config)
@@ -2604,6 +3139,48 @@ static bool PS4ResolveCopyRAM(u32 address, u32 length, u8** pointer, bool* scrat
 		return false;
 	*pointer = reinterpret_cast<u8*>(host);
 	return true;
+}
+
+// 437 in the app: the key of a name (ForjaFunciones.h), called at the start of that function's block. 0: nothing done, the game's code goes on.
+// The registers that the function's caller may look at are left as the game's code leaves them; its own frame, below the stack, isn't written.
+static u32 ForjaNameKey(u32 which)
+{
+	const ForjaFunciones::Clave& key = s_forja_keys[which];
+	const u32 from = cpuRegs.GPR.n.a0.UL[0];
+	const u32 to = key.destino;
+	const u32 room = std::min({256u, 4096u - (from & 4095u), 4096u - (to & 4095u)});
+	u8* source;
+	u8* buffer;
+	u8* kinds;
+	bool scratch;
+	ForjaFunciones::ClaveSale out;
+	if ((cpuRegs.GPR.n.ra.UL[0] & 3) || (from - to + 256u) < 512u || !PS4ResolveCopyRAM(from, room, &source, &scratch) ||
+		!PS4ResolveCopyRAM(to, room, &buffer, &scratch) || scratch || !PS4ResolveCopyRAM(key.tabla - 128, 256, &kinds, &scratch) ||
+		!ForjaFunciones::HazClave(source, buffer, kinds + 128, room, out))
+	{
+		g_forja_hand_left.store(g_forja_hand_left.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+		return 0;
+	}
+	cpuRegs.GPR.n.v0.UD[0] = out.clave & 0x7fffffffu;
+	cpuRegs.GPR.n.v1.SD[0] = static_cast<s32>(out.n ? out.antes : to + 1);
+	cpuRegs.GPR.n.a0.SD[0] = static_cast<s32>(to + out.n);
+	cpuRegs.GPR.n.a1.SD[0] = static_cast<s32>(out.clave);
+	cpuRegs.GPR.n.a3.SD[0] = static_cast<s32>(to);
+	cpuRegs.cycle += ForjaScaledCycles(key.raw_fijo + key.raw_letra * out.n, EmuConfig.Speedhacks.EECycleRate);
+	g_forja_hand_calls.store(g_forja_hand_calls.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+	return 1;
+}
+
+static bool ForjaIsNameKey(u32 startpc)
+{
+	if (!s_forja_hand_functions || s_forja_keys_n >= std::size(s_forja_keys) || (startpc & 0xf0000000u) || startpc >= Ps2MemSize::MainRam - 64)
+		return false;
+	const auto code = [](u32 address, int words) {
+		return address < Ps2MemSize::MainRam - words * 4u ? reinterpret_cast<const u32*>(PSM(address)) : nullptr;
+	};
+	const u32 issue = 2 - ((cpuRegs.CP0.n.Config >> 18) & 1); // as recompileNextInstruction counts
+	const auto cost = [issue](u32 word) { return static_cast<u32>(R5900::GetInstruction(word).cycles) * issue; };
+	return ForjaFunciones::EsClave(startpc, code, cost, s_forja_keys[s_forja_keys_n]);
 }
 
 static u32 PS4FastByteCopyLoop(u32 config)
@@ -2768,17 +3345,92 @@ u32 scaleblockcycles_clear()
 //   noDispatch - When set true, then jump to Dispatcher.  Used by the recs
 //   for blocks which perform exception checks without branching (it's enabled by
 //   setting "g_branch = 2";
+// 423 in the app, "Salidas cortas": the jump to the next block, taken as cc says; the two after it for when it isn't (an event is due)
+// or that block isn't made yet.
+static void ForjaShortLink(u32 newpc, JccComparisonType cc)
+{
+	recBlocks.Link(HWADDR(newpc), xJcc32(cc));
+	xMOV(eax, newpc);
+	xJMP(cc == Jcc_Unconditional ? DispatcherGo : DispatcherTest);
+}
+
+// The exits of iBranchTest below, one for one, with the counter in r11 past nextEventCycle.
+static void ForjaShortBranchTest(u32 newpc)
+{
+	if (EmuConfig.Speedhacks.WaitLoop && s_forja_espera && newpc == s_branchTo) // the 407's
+	{
+		ForjaCycleAdd(x86Emitter::r11);
+		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto);
+		xTEST(x86Emitter::r11, x86Emitter::r11);
+		ForjaShortLink(newpc, Jcc_Signed);
+	}
+	else if (EmuConfig.Speedhacks.WaitLoop && s_ps4_multiblock_wait && newpc == s_branchTo)
+	{
+		ForjaCycleAdd(x86Emitter::r11);
+		xFastCall((void*)PS4FastForwardMultiBlockWait, s_ps4_multiblock_wait_config);
+		xMOV(ptr32[&cpuRegs.pc], newpc);
+		xJMP(DispatcherEvent);
+	}
+	else if (EmuConfig.Speedhacks.WaitLoop && s_nBlockFF && newpc == s_branchTo)
+	{
+		if (s_orbis_ff_ext)
+			xADD(ptr64[&g_orbis_waitloop_ext_runs], 1);
+		ForjaCycleAdd(x86Emitter::r11);
+		xMOV(ptr32[&cpuRegs.pc], newpc);
+		xXOR(eax, eax);
+		xTEST(x86Emitter::r11, x86Emitter::r11);
+		xCMOVS(x86Emitter::r11, rax); // the counter up to the event if it wasn't there yet
+		xJMP(DispatcherEvent);
+	}
+	else
+	{
+		ForjaCycleAdd(x86Emitter::r11);
+		if (newpc == 0xffffffff) // the PC is in memory
+		{
+			xJS(DispatcherReg);
+			xJMP(DispatcherEvent);
+		}
+#if defined(PCSX2_PS4_VM_BOOT) && !defined(PCSX2_PS4_VM_EE_BLOCK_PROFILE) && !defined(TRACE_BLOCKS)
+		else if (s_ps4_bytecopy_native && newpc == s_branchTo && g_ps4_skip_smc_checks)
+		{
+			xJS(s_ps4_bytecopy_native);
+			xMOV(eax, newpc);
+			xJMP(DispatcherTest);
+		}
+#endif
+		else
+			ForjaShortLink(newpc, Jcc_Signed);
+	}
+}
+
 static void iBranchTest(u32 newpc)
 {
+	if (g_forja_short_exits_active) // 423 in the app
+	{
+		ForjaShortBranchTest(newpc);
+		return;
+	}
+
 	// Check the Event scheduler if our "cycle target" has been reached.
 	// Equiv code to:
 	//    cpuRegs.cycle += blockcycles;
 	//    if ( cpuRegs.cycle > g_nextEventCycle ) { DoEvents(); }
 
-	if (EmuConfig.Speedhacks.WaitLoop && s_forja_wait_listed && newpc == s_branchTo) // 147 in the app
+	if (EmuConfig.Speedhacks.WaitLoop && s_forja_espera && newpc == s_branchTo) // 407 in the app
 	{
 		ForjaCycleAdd(ptr64[&cpuRegs.cycle]);
-		xFastCall((void*)ForjaWaitLoopForward, s_forja_wait_config);
+		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto);
+		if (g_forja_cycle_reg_active)
+		{
+			xMOV(r11, ptr64[&cpuRegs.cycle]); // the loop's first block is linked below: it takes the counter from r11
+			xCMP(r11, ptr64[&cpuRegs.nextEventCycle]);
+		}
+		else
+		{
+			xMOV(rax, ptr64[&cpuRegs.cycle]);
+			xCMP(rax, ptr64[&cpuRegs.nextEventCycle]);
+		}
+		recBlocks.Link(HWADDR(newpc), xJcc32(Jcc_Signed));
 		xJMP((void*)DispatcherEvent);
 	}
 	else if (EmuConfig.Speedhacks.WaitLoop && s_ps4_multiblock_wait && newpc == s_branchTo)
@@ -3268,7 +3920,9 @@ void recompileNextInstruction(bool delayslot, bool swapped_delay_slot)
 	{
 		//If the COP0 DIE bit is disabled, cycles should be doubled.
 		s_nBlockCycles += opcode.cycles * (2 - ((cpuRegs.CP0.n.Config >> 18) & 0x1));
+		const u32 forja_code = cpuRegs.code; // 425 in the app
 		opcode.recompile();
+		ForjaSignExtended(forja_code);
 	}
 
 	if (!swapped_delay_slot)
@@ -3495,6 +4149,8 @@ static void memory_protect_recompiled_code(u32 startpc, u32 size)
 #if defined(PCSX2_PS4_VM_BOOT)
 			if (!g_ps4_skip_smc_checks)
 			{
+				if (g_forja_short_exits_active) // 423 in the app: a discarded block is made again from cpuRegs.pc
+					xMOV(ptr32[&cpuRegs.pc], startpc);
 				xMOV(arg1regd, inpage_ptr);
 				xMOV(arg2regd, inpage_sz / 4);
 				// (AI-assisted) All RAM blocks use manual checks in this port. Compare
@@ -3619,6 +4275,31 @@ static bool recSkipTimeoutLoop(s32 reg, bool is_timeout_loop)
 	// if new_v0 > 0 { jump to dispatcher because loop exited early }
 	// else new_v0 is 0, so exit loop
 
+	if (g_forja_short_exits_active) // 423 in the app: the same with the counter in r11 past nextEventCycle
+	{
+		xMOV(ptr32[&cpuRegs.pc], s_forja_wrap_pc);
+		xTEST(x86Emitter::r11, x86Emitter::r11);
+		xJcc(Jcc_Unsigned, DispatcherEvent);
+
+		xMOV(edx, ptr32[&cpuRegs.GPR.r[reg].UL[0]]);
+		xLEA(rax, ptrNative[rdx * 8 + x86Emitter::r11]);
+		xXOR(ecx, ecx);
+		xTEST(rax, rax);
+		xCMOVG(rax, rcx); // new_cycles = min(v0 * 8, nextEventCycle)
+		xMOV(rcx, rax);
+		xSUB(rcx, x86Emitter::r11); // the cycles it takes
+		xMOV(x86Emitter::r11, rax);
+		xSHR(rcx, 3);
+		xSUB(rdx, rcx);
+		xMOV(ptr32[&cpuRegs.GPR.r[reg].UL[0]], edx);
+		xJNZ(DispatcherEvent);
+		ForjaShortLink(s_nEndBlock, Jcc_Unconditional);
+
+		g_branch = 1;
+		pc = s_nEndBlock;
+		return true;
+	}
+
 	xMOV(r12, ptr64[&cpuRegs.cycle]); // ebx = cycle
 	xMOV(rcx, ptr64[&cpuRegs.nextEventCycle]); // ecx = nextEventCycle
 	xCMP(r12, rcx);
@@ -3712,6 +4393,7 @@ static u32 ForjaTraceLoopEnd(u32 target)
 
 static void recRecompile(const u32 startpc)
 {
+	ForjaIop::Juntar(ForjaIop::kTraducir); // 336 in the app: both recompilers share iCore.cpp's registers
 	if (0)
 		printf("[dbg] rec: recRecompile pc=%08x\n", startpc); // Orbis: no fflush (hot path; ticker flushes 1/s)
 	{
@@ -3782,6 +4464,14 @@ static void recRecompile(const u32 startpc)
 	pxAssert(s_pCurBlockEx);
 	s_forja_block_calls0 = xCallsEmitted; // 215 in the app
 	s_forja_block_cycle_written = false;
+	s_forja_sx = s_forja_sx_saved = 1; // 425 in the app
+	s_forja_direct_base = startpc < 0x80000000u;
+	if (g_forja_short_exits_active) // 423 in the app: until this block's last byte (below)
+	{
+		s_forja_wrap_pc = startpc;
+		g_cpuFlushedPC = false;
+		xCallWrap = ForjaCallWrap;
+	}
 
 	if (HWADDR(startpc) == EELOAD_START)
 	{
@@ -3826,6 +4516,10 @@ static void recRecompile(const u32 startpc)
 	_initX86regs();
 	_initXMMregs();
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (g_forja_ee_counts)
+		ForjaCountPass(startpc);
+#endif
 #if defined(PCSX2_PS4_VM_EE_BLOCK_PROFILE)
 	// (AI-assisted) One subtract/branch per guest block and one helper call per
 	// roughly 2K-4K blocks. Keep this diagnostic out of normal release builds.
@@ -3857,6 +4551,13 @@ static void recRecompile(const u32 startpc)
 
 	// 216 in the app: long blocks if the buffer's mode says; made again without them if one would hold COP2 code (below).
 	bool forja_trace_allowed = s_forja_trace_active;
+	// 407 in the app: a block of a wait of several blocks is not made long: its jump back has to be the end of a block of its own.
+	if (s_forja_esperas_active && forja_trace_allowed)
+	{
+		ForjaEsperas::Bucle loop;
+		if (ForjaEsperas::Contiene(startpc, ForjaEsperaLee, loop))
+			forja_trace_allowed = false;
+	}
 forja_trace_retry:
 	s_forja_trace_n = 0;
 	s_forja_trace_resume = 0;
@@ -4083,8 +4784,7 @@ StartRecomp:
 	s_orbis_ff_ext = false;
 	s_ps4_multiblock_wait = false;
 	s_ps4_multiblock_wait_config = 0;
-	s_forja_wait_listed = false; // 147 in the app
-	s_forja_wait_config = 0;
+	s_forja_espera = false; // 407 in the app
 	s_ps4_bytecopy_loop = false;
 	s_ps4_bytecopy_config = 0;
 	s_ps4_bytecopy_native = nullptr;
@@ -4271,45 +4971,14 @@ StartRecomp:
 	}
 #endif
 
-	// Forja SX2 (147 in the app): "Esperas sin vueltas". A wait loop of several blocks, listed in the game's profile by the block that
-	// jumps back (GTA San Andreas, 2026-11-19: 0x34dee8-0x34df24 polls two counters an interrupt brings together and a flag, and calls a
-	// function only through a pointer at gp-14376; 18 % of the EE's time in its sessions). Checked here, whatever the profile says: the
-	// jump goes back at most 64 instructions, and from there to here no store, no system call, no COP0 write (EI, DI, ERET, MTC0), and a
-	// call only with a guard.
-	if (!s_nBlockFF && !s_ps4_multiblock_wait && s_branchTo < startpc && startpc - s_branchTo <= 256)
+	// 407 in the app: the end of this block jumps back to a block before it, and what is in between is a wait (ForjaEsperas.h).
+	if (s_forja_esperas_active && !s_nBlockFF && !s_ps4_multiblock_wait && s_branchTo < startpc && s_nEndBlock >= startpc + 8 &&
+		ForjaEsperas::Analiza(s_branchTo, s_nEndBlock - 8, ForjaEsperaLee, s_forja_espera_bucle))
 	{
-		const u32 count = s_forja_wait_count.load(std::memory_order_acquire);
-		for (u32 i = 0; i < count; i++)
-		{
-			if (s_forja_wait_pcs[i] != startpc)
-				continue;
-			const bool guarded = (s_forja_wait_guards[i] & 0x80000000u) != 0;
-			bool clean = true;
-			for (u32 pc = s_branchTo; pc < s_nEndBlock && clean; pc += 4)
-			{
-				const u32 code = memRead32(pc);
-				const u32 op = code >> 26, fn = code & 63, rs = (code >> 21) & 31;
-				if ((op >= 0x28 && op <= 0x2e) || op == 0x1f || op == 0x3f || op == 0x39 || op == 0x3d || op == 0x3e || op == 0x3c)
-					clean = false; // SB SH SWL SW SDL SDR SWR, SQ, SD, SWC1, SDC1, SQC2, SC
-				else if (op == 0 && (fn == 0x0c || fn == 0x0d))
-					clean = false; // SYSCALL, BREAK
-				else if (op == 0x10 && (rs == 4 || rs >= 0x10))
-					clean = false; // MTC0, and the COP0 operations (ERET, EI, DI, TLB)
-				else if (!guarded && (op == 3 || (op == 0 && fn == 9)))
-					clean = false; // JAL, JALR without a guard
-			}
-			if (clean)
-			{
-				s_forja_wait_listed = true;
-				s_forja_wait_config = s_forja_wait_guards[i];
-				if (g_forja_wait_loop_blocks.fetch_add(1, std::memory_order_relaxed) == 0)
-					Console.WriteLn("Wait loop (147 in the app): 0x%08x -> 0x%08x recognized%s", startpc, s_branchTo,
-						guarded ? ", with its call guard" : "");
-			}
-			else
-				Console.WriteLn("Wait loop (147 in the app): 0x%08x listed but it stores, calls or changes COP0: left as it is", startpc);
-			break;
-		}
+		s_forja_espera = true;
+		if (g_forja_espera_bloques.fetch_add(1, std::memory_order_relaxed) < 24)
+			Console.WriteLn("Wait loop (407 in the app): 0x%08x-0x%08x, %u instructions%s", s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto,
+				s_forja_espera_bucle.n, s_forja_espera_bucle.llamada ? ", some rounds call" : "");
 	}
 
 #if defined(PCSX2_PS4_VM_BOOT)
@@ -4382,10 +5051,9 @@ StartRecomp:
 		s_nBlockFF = false;
 		s_orbis_ff_ext = false;
 		s_ps4_multiblock_wait = false;
-		s_forja_wait_listed = false;
+		s_forja_espera = false;
 		s_ps4_bytecopy_loop = false;
 		is_timeout_loop = false;
-		s_forja_trace_buffer = true;
 		g_forja_trace_blocks.fetch_add(1, std::memory_order_relaxed);
 		g_forja_trace_kept.fetch_add(s_forja_trace_n, std::memory_order_relaxed);
 	}
@@ -4432,6 +5100,19 @@ StartRecomp:
 	// eventually we'll want to have a vector of passes or something.
 	if (has_cop2_instructions)
 	{
+		// 425 in the app: this block reads flags from before it: every block again, with them. Made ahead of the game (ForjaCodeAhead), the
+		// reset waits for that to end (428: and then the EE leaves the recompiled code for it).
+		if (!s_forja_vu0_needed && ForjaVu0ReadsEarlierFlags(startpc, s_nEndBlock))
+		{
+			ForjaVu0FlagsNeeded("EE block", startpc);
+			if (g_forja_vu0_lazy_active && !s_fca.compiling)
+			{
+				xCallWrap = nullptr;
+				recRecompile(startpc);
+				return;
+			}
+		}
+
 		COP2MicroFinishPass().Run(startpc, s_nEndBlock, s_pInstCache + 1);
 
 		if (EmuConfig.Speedhacks.vuFlagHack)
@@ -4473,16 +5154,26 @@ StartRecomp:
 		iFlushCall(FLUSH_EVERYTHING | FLUSH_PC);
 		// (AI-assisted) Let the helper consume the final short batch before the
 		// event check; this avoids re-entering C++ once per remaining byte.
+		if (g_forja_short_exits_active) // 423 in the app
+			xTEST(x86Emitter::r11, x86Emitter::r11);
+		else
+		{
 		xMOV(rax, ptr64[&cpuRegs.cycle]);
 		xSUB(rax, ptr64[&cpuRegs.nextEventCycle]);
+		}
 		xForwardJump32 short_deadline(Jcc_Unsigned);
 		xFastCall((void*)PS4FastByteCopyLoop, s_ps4_bytecopy_config);
 		xTEST(eax, eax);
 		xForwardJump32 native_copy(Jcc_Zero);
 		// (AI-assisted) The helper already accounted for executed cycles. Do not
 		// process events early just because a copy ended or reached a page edge.
+		if (g_forja_short_exits_active) // 423 in the app
+			xTEST(x86Emitter::r11, x86Emitter::r11);
+		else
+		{
 		xMOV(rax, ptr64[&cpuRegs.cycle]);
 		xSUB(rax, ptr64[&cpuRegs.nextEventCycle]);
+		}
 		xJS(DispatcherReg);
 		xJMP((void*)DispatcherEvent);
 		short_deadline.SetTarget();
@@ -4491,12 +5182,37 @@ StartRecomp:
 		s_ps4_bytecopy_native = xGetPtr();
 	}
 #endif
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaIsNameKey(startpc)) // 437 in the app
+	{
+		xFastCall((void*)ForjaNameKey, s_forja_keys_n++);
+		xTEST(eax, eax);
+		xForwardJump32 left(Jcc_Zero);
+		// back to the caller, as SetBranchReg
+		xMOV(edx, ptr32[&cpuRegs.GPR.n.ra.UL[0]]);
+		xTEST(x86Emitter::r11, x86Emitter::r11);
+		xForwardJump32 event(Jcc_Unsigned);
+		xMOV(eax, edx);
+		xSHR(eax, 16);
+		xMOV(rcx, ptrNative[xComplexAddress(rcx, recLUT, rax * wordsize)]);
+		xJMP(ptrNative[rdx * (wordsize / 4) + rcx]);
+		event.SetTarget();
+		xMOV(ptr32[&cpuRegs.pc], edx);
+		xJMP(DispatcherEvent);
+		left.SetTarget();
+		ProbeLog("Hand-written function (437 in the app): the key of a name, at 0x%08x\n", startpc);
+	}
+#endif
 	if (doRecompilation)
 	{
 		// Finally: Generate x86 recompiled code!
 		g_pCurInstInfo = s_pInstCache;
 		while (!g_branch && pc < s_nEndBlock)
 		{
+#if defined(PCSX2_PS4_VM_BOOT)
+			if (g_forja_ee_counts && std::find(s_forja_trace_next, s_forja_trace_next + s_forja_trace_n, pc) != s_forja_trace_next + s_forja_trace_n)
+				ForjaCountPass(pc);
+#endif
 #ifdef DUMP_BLOCKS
 			if (dump_block)
 			{
@@ -4545,6 +5261,7 @@ StartRecomp:
 
 	pxAssert((pc - startpc) >> 2 <= 0xffff);
 	s_pCurBlockEx->size = (pc - startpc) >> 2;
+	s_forja_longest_block = std::max(s_forja_longest_block, pc - startpc); // 421 in the app
 	ForjaCodeAheadRecord(startpc, (pc - startpc) >> 2); // compilation 132
 
 	if (HWADDR(pc) <= Ps2MemSize::ExposedRam)
@@ -4553,24 +5270,18 @@ StartRecomp:
 		int i;
 
 		i = recBlocks.LastIndex(HWADDR(pc) - 4);
-		u32 forja_stop = 0xffffffffu; // 216 in the app
 		while ((oldBlock = recBlocks[i--]))
 		{
 			if (oldBlock == s_pCurBlockEx)
 				continue;
 			if (oldBlock->startpc >= HWADDR(pc))
 				continue;
+			// 421 in the app: as in recClear, a long block further back may still reach this one, but none further than the longest (the 216
+			// went over every block of the game before this one, for each block made).
+			if (oldBlock->startpc + s_forja_longest_block <= HWADDR(startpc))
+				break;
 			if ((oldBlock->startpc + oldBlock->size * 4) <= HWADDR(startpc))
-			{
-				// 216 in the app: as in recClear, a long block further back may still reach this one.
-				const u32 end = oldBlock->startpc + oldBlock->size * 4;
-				if (!s_forja_trace_buffer)
-					break;
-				forja_stop = std::min(forja_stop, end > FORJA_TRACE_REACH ? end - FORJA_TRACE_REACH : 0u);
-				if (oldBlock->startpc < forja_stop)
-					break;
 				continue;
-			}
 
 			if (memcmp(&recRAMCopy[oldBlock->startpc], PSM(oldBlock->startpc),
 					oldBlock->size * 4))
@@ -4622,6 +5333,11 @@ StartRecomp:
 			const int numinsts = (pc - startpc) / 4;
 			if (numinsts > 6)
 				SetBranchImm(pc);
+			else if (g_forja_short_exits_active) // 423 in the app
+			{
+				ForjaCycleAdd(x86Emitter::r11);
+				ForjaShortLink(pc, Jcc_Unconditional);
+			}
 			else
 			{
 				xMOV(ptr32[&cpuRegs.pc], pc);
@@ -4638,6 +5354,7 @@ StartRecomp:
 		}
 	}
 
+	xCallWrap = nullptr; // 423 in the app
 	pxAssert(xGetPtr() < SysMemory::GetEERecEnd());
 
 	s_pCurBlockEx->x86size = static_cast<u32>(xGetPtr() - recPtr);
@@ -4658,39 +5375,8 @@ StartRecomp:
 
 	if (0)
 		printf("[dbg] blk: pc=%08x fnptr=%p x86size=%u insns=%u\n", s_pCurBlockEx->startpc, (void*)s_pCurBlockEx->fnptr, s_pCurBlockEx->x86size, s_pCurBlockEx->size);
-	if (s_pCurBlockEx->startpc == 0x00001000 || s_pCurBlockEx->startpc == 0x00005c30 ||
-		s_pCurBlockEx->startpc == 0x0000e530 || s_pCurBlockEx->startpc == 0x0000e4f8)
-	{
-		const u32* ew = (const u32*)PSM(s_pCurBlockEx->startpc);
-		for (u32 w = 0; w < s_pCurBlockEx->size; w++)
-			printf("[dbg] eew+%02x: %08x\n", w * 4, ew[w]);
-		const u8* xb = (const u8*)s_pCurBlockEx->fnptr;
-		u32 xn = s_pCurBlockEx->x86size;
-		for (u32 o = 0; o < xn; o += 16)
-		{
-			printf("[dbg] xb+%03x:", o);
-			for (u32 k = 0; k < 16 && o + k < xn; k++)
-				printf(" %02x", xb[o + k]);
-			printf("\n");
-		}
-	}
-	{
-		// Survey: what does each vmap LEA in the block ACTUALLY address?
-		const u8* b = (const u8*)s_pCurBlockEx->fnptr;
-		u32 n = s_pCurBlockEx->x86size;
-		int hits = 0;
-		for (u32 o = 0; o + 7 < n && hits < 8; o++)
-		{
-			if (b[o] == 0x48 && b[o + 1] == 0x8d && b[o + 2] == 0x14 && b[o + 3] == 0x25)
-			{
-				s32 d = (s32)((u32)b[o + 4] | ((u32)b[o + 5] << 8) | ((u32)b[o + 6] << 16) | ((u32)b[o + 7] << 24));
-				uptr base = (uptr)(b + o + 7) + (sptr)d;
-				printf("[dbg] leaprobe: blkpc=%08x off=%03x lea_base=%p\n", s_pCurBlockEx->startpc, o, (void*)base);
-				hits++;
-			}
-		}
-		fflush(stdout);
-	}
+	// 321 in the app: out, two leftover diagnostics: a printf of four fixed blocks (it copied the system's low-address code words
+	// to the log) and the "Survey: vmap LEA" (it walked each new block's x86 and flushed stdout on every translation).
 	recPtr = xGetPtr();
 
 	pxAssert((g_cpuHasConstReg & g_cpuFlushedConstReg) == g_cpuHasConstReg);

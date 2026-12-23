@@ -21,6 +21,7 @@
 #include "Recording/InputRecording.h"
 #include "VMManager.h"
 #include "VUmicro.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 #include "MTVU.h" // vk-285-90
 
 static const uint EECNT_FUTURE_TARGET = 0x10000000;
@@ -35,6 +36,30 @@ SyncCounter vsyncCounter;
 
 u64 nextStartCounter;	// records the cpuRegs.cycle value of the last call to rcntUpdate()
 s32 nextDeltaCounter;	// delta from nextsCounter, in cycles, until the next rcntUpdate()
+
+// 307 in the app, "Líneas sin parar": the EE's hblank edges (two a scanline, ~31,000 a second) each asked for an event test of their
+// own (Bully, the 305: ~23,000 of its ~190,000 a second, "R5900.cpp" and "Counters.cpp" in the meter). When nothing listens to them --
+// no EE counter counting hblanks or gated by them, no IOP counter counting them or gated by them (IopCounters.cpp), the GS's HSINT
+// masked -- the counters' next event leaves them out, and the next event test that comes for something else (R5900.cpp, right after the
+// counters) runs the edges already past, in order, each with its own cycle (ForjaHlinesCatchUp). With anyone listening, as before.
+// Mode 2: A/B by windows (HostVM.cpp); main.cpp sets it.
+int g_forja_hlines_mode = 0;
+u8 g_forja_hlines_on = 0;
+u64 g_forja_hlines_late = 0; // edges run by the catch-up (an event test that came for something else)
+u64 g_forja_hlines_free = 0; // counter updates with nobody listening (the edges left out of the next event)
+u64 g_forja_hlines_heard = 0; // counter updates with someone listening (the edges kept their own event)
+u32 g_forja_hlines_who = 0; // who listened the last time: bits 1-8 the EE's counters 0-3, 16/32 the IOP's counters 1/3, 64 the IOP's
+							// counter 0's gate, 128 the GS's HSINT unmasked
+extern u32 ForjaIopHlineListeners(); // IopCounters.cpp (307 in the app)
+// 309 in the app, "Líneas con reloj": in Bully the 307 never left an edge out (who=0x8: the EE's counter 3 counts hblanks -- the kernel's
+// alarms). A counter clocked by hblanks only does something seen from outside when it reaches its target or overflows (an interrupt,
+// the return to zero, the overflow); in between only its count moves, and reading or writing a counter (rcntRcount, rcntW*) first runs
+// the edges already past. So when the only listeners are such counters, the counters' next event is the hblank start where the first of
+// them reaches its target or overflows (ForjaHclockFar), not the next edge; an EE counter gated by hblanks, the IOP's counters and the
+// GS's HSINT unmasked still get every edge on time. Same switch and A/B as the 307 (g_forja_hlines_on).
+u64 g_forja_hclock_far = 0; // counter updates that left the edges out up to a target or an overflow
+u64 g_forja_hclock_lines = 0; // the lines up to it, summed (over the above: how far ahead)
+static s64 ForjaHclockFar(); // below, after rcntCanCount
 
 // Forward declarations needed because C/C++ both are wimpy single-pass compilers.
 
@@ -126,6 +151,21 @@ static __fi void _rcntSet(int cntidx)
 }
 
 
+// 307 in the app: who listens to the hblank edges now (0: nobody).
+static __fi u32 ForjaHlineListeners()
+{
+	u32 who = ForjaIopHlineListeners();
+	for (int i = 0; i < 4; i++)
+	{
+		const EECNT_MODE& m = counters[i].mode;
+		if ((m.ClockSource == 3 && m.IsCounting) || (m.EnableGate && m.GateSource == 0))
+			who |= 1u << i;
+	}
+	if (!GSIMR.HSMSK)
+		who |= 128;
+	return who;
+}
+
 static __fi void cpuRcntSet()
 {
 	int i;
@@ -134,10 +174,37 @@ static __fi void cpuRcntSet()
 	nextStartCounter = cpuRegs.cycle;
 	nextDeltaCounter = vsyncCounter.deltaCycles - (cpuRegs.cycle - vsyncCounter.startCycle);
 
-	// Also check next HSync
-	s32 nextHsync = hsyncCounter.deltaCycles - (cpuRegs.cycle - hsyncCounter.startCycle);
-	if (nextHsync < nextDeltaCounter)
-		nextDeltaCounter = nextHsync;
+	// Also check next HSync (307 in the app: not while nobody listens to the edges; ForjaHlinesCatchUp runs them. 309: with only
+	// hblank-clocked EE counters listening, the hblank start where the first of them reaches its target or overflows)
+	bool forja_free = false;
+	s64 forja_far = -1;
+	if (g_forja_hlines_on)
+	{
+		const u32 who = ForjaHlineListeners();
+		g_forja_hlines_who = who;
+		forja_free = who == 0;
+		if (!forja_free)
+		{
+			forja_far = ForjaHclockFar();
+			if (forja_far == -2)
+				forja_free = true;
+		}
+		if (forja_free)
+			g_forja_hlines_free++;
+		else
+			g_forja_hlines_heard++;
+	}
+	if (forja_far >= 0)
+	{
+		if (forja_far < nextDeltaCounter)
+			nextDeltaCounter = static_cast<s32>(forja_far);
+	}
+	else if (!forja_free)
+	{
+		s32 nextHsync = hsyncCounter.deltaCycles - (cpuRegs.cycle - hsyncCounter.startCycle);
+		if (nextHsync < nextDeltaCounter)
+			nextDeltaCounter = nextHsync;
+	}
 
 	for (i = 0; i < 4; i++)
 		_rcntSet(i);
@@ -490,6 +557,7 @@ static __fi void DoFMVSwitch()
 
 static __fi void VSyncStart(u64 sCycle)
 {
+	ForjaIop::Juntar(ForjaIop::kVsync); // 336 in the app: IOP patches, controllers, memory cards, the CD's vsync
 	// End-of-frame tasks.
 	DoFMVSwitch();
 	vu1Thread.OrbisVsyncRefresh(); // PS5 port (vk-285-90): live MTVU settings, once a frame
@@ -569,6 +637,7 @@ static __fi void GSVSync()
 
 static __fi void VSyncEnd(u64 sCycle)
 {
+	ForjaIop::Juntar(ForjaIop::kVsync); // 336 in the app
 	EECNT_LOG("    ================  EE COUNTER VSYNC END (frame: %d)  ================", g_FrameCount);
 
 	g_FrameCount++;
@@ -780,6 +849,85 @@ __fi void rcntUpdate()
 	cpuRcntSet();
 }
 
+// 309 in the app, "Líneas con reloj" (see g_forja_hclock_far): -1 someone needs every edge (an EE counter gated by hblanks, the IOP's
+// counters, the GS's HSINT unmasked); -2 nobody needs them (the hblank-clocked counters are stopped); else the cycles from now to the
+// hblank start where the first hblank-clocked counter reaches its target or overflows. rcntUpdate_hScanline moves the start by fixed
+// lengths (hBlank, hRender) and only the edge pending may be longer (the vsync's rounding error), so the k-th start is exact.
+static s64 ForjaHclockFar()
+{
+	u32 exact = ForjaIopHlineListeners();
+	if (!GSIMR.HSMSK)
+		exact |= 128;
+	u32 lines = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		const Counter& c = counters[i];
+		if (c.mode.EnableGate && c.mode.GateSource == 0)
+			exact |= 1u << i;
+		if (c.mode.ClockSource != 3 || !rcntCanCount(i))
+			continue;
+		const u32 count = c.count;
+		u32 n = count <= 0xffff ? 0x10000 - count : 1; // the overflow (_cpuTestOverflow)
+		if (!(c.target & EECNT_FUTURE_TARGET)) // the target (_cpuTestTarget)
+		{
+			const u32 t = c.target & 0xffff;
+			n = std::min(n, t > count ? t - count : 1u);
+		}
+		n = (n + HBLANK_COUNTER_SPEED - 1) / HBLANK_COUNTER_SPEED;
+		if (lines == 0 || n < lines)
+			lines = n;
+	}
+	if (exact)
+		return -1;
+	if (lines == 0)
+		return -2;
+	// The counts go up at the hblank starts (rcntStartGate), the edge pending with MODE_HRENDER; with MODE_HBLANK the hblank's end
+	// comes first.
+	const s64 line = static_cast<s64>(vSyncInfo.hBlank) + vSyncInfo.hRender;
+	s64 at;
+	if (hsyncCounter.Mode == MODE_HBLANK)
+		at = static_cast<s64>(hsyncCounter.startCycle) + line * lines;
+	else if (lines == 1)
+		at = static_cast<s64>(hsyncCounter.startCycle) + hsyncCounter.deltaCycles;
+	else
+		at = static_cast<s64>(hsyncCounter.startCycle) + vSyncInfo.hRender + line * (lines - 1);
+	g_forja_hclock_far++;
+	g_forja_hclock_lines += lines;
+	return std::max<s64>(0, at - static_cast<s64>(cpuRegs.cycle));
+}
+
+// 309 in the app: the log's look at the EE's counter 3 (mode, count, target).
+void ForjaHclockPeek(u32 out[3])
+{
+	out[0] = counters[3].modeval;
+	out[1] = counters[3].count;
+	out[2] = counters[3].target;
+}
+
+// 307 in the app, "Líneas sin parar": at each event test (R5900.cpp, after the counters' update), the hblank edges already past, in
+// order, each one with its own cycle (rcntUpdate_hScanline moves the start by the edge's length, not to now). If someone listens again,
+// or the A/B went to side A, the counters' next event takes the edges back.
+void ForjaHlinesCatchUp()
+{
+	bool ran = false;
+	while (cpuTestCycle(hsyncCounter.startCycle, hsyncCounter.deltaCycles))
+	{
+		rcntUpdate_hScanline();
+		g_forja_hlines_late++;
+		ran = true;
+	}
+	if (ran && (!g_forja_hlines_on || ForjaHlineListeners() != 0))
+		cpuRcntSet();
+}
+
+// 309 in the app: someone may have started listening (the GS's HSINT unmasked, GS.cpp IMRwrite): the edges already past, then the
+// counters' next event again.
+void ForjaHlinesRecheck()
+{
+	ForjaHlinesCatchUp();
+	cpuRcntSet();
+}
+
 static __fi void _rcntSetGate(int index)
 {
 	if (counters[index].mode.EnableGate)
@@ -892,6 +1040,8 @@ static __fi void rcntEndGate(bool isVblank, u64 sCycle)
 
 static __fi void rcntWmode(int index, u32 value)
 {
+	if (g_forja_hlines_mode) // 309 in the app: the edges already past count with the old mode
+		ForjaHlinesCatchUp();
 	rcntSyncCounter(index);
 
 	// Clear OverflowReached and TargetReached flags (0xc00 mask), but *only* if they are set to 1 in the
@@ -912,6 +1062,8 @@ static __fi void rcntWmode(int index, u32 value)
 	counters[index].startCycle = cpuRegs.cycle & ~((u64)counters[index].rate - 1);
 	_rcntSetGate(index);
 	_rcntSet(index);
+	if (g_forja_hlines_on) // 309 in the app: a new mode moves the edge the counters wait for
+		cpuRcntSet();
 }
 
 static __fi void rcntWcount(int index, u32 value)
@@ -919,6 +1071,8 @@ static __fi void rcntWcount(int index, u32 value)
 	EECNT_LOG("EE Counter[%d] writeCount = %x,   oldcount=%x, target=%x", index, value, counters[index].count, counters[index].target);
 
 	// re-calculate the start cycle of the counter based on elapsed time since the last counter update:
+	if (g_forja_hlines_mode) // 309 in the app: the edges already past, before the new count
+		ForjaHlinesCatchUp();
 	rcntSyncCounter(index);
 
 	counters[index].count = value & 0xffff;
@@ -930,12 +1084,16 @@ static __fi void rcntWcount(int index, u32 value)
 		counters[index].target |= EECNT_FUTURE_TARGET;
 
 	_rcntSet(index);
+	if (g_forja_hlines_on) // 309 in the app: a new count moves the edge the counters wait for
+		cpuRcntSet();
 }
 
 static __fi void rcntWtarget(int index, u32 value)
 {
 	EECNT_LOG("EE Counter[%d] writeTarget = %x", index, value);
 
+	if (g_forja_hlines_mode) // 309 in the app: the edges already past, before the new target
+		ForjaHlinesCatchUp();
 	counters[index].target = value & 0xffff;
 
 	// guard against premature (instant) targeting.
@@ -960,6 +1118,8 @@ __fi u32 rcntRcount(int index)
 {
 	u32 ret;
 
+	if (g_forja_hlines_mode && counters[index].mode.ClockSource == 3) // 309 in the app: the edges already past, before the count is read
+		ForjaHlinesCatchUp();
 	rcntSyncCounter(index);
 
 	ret = counters[index].count;

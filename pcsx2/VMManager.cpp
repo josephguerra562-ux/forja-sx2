@@ -50,6 +50,9 @@
 #include "Vif_Dynarec.h"
 #include "VMManager.h"
 #include "ForjaGameProfile.h"
+#if defined(PCSX2_PS4)
+#include "ForjaSinEE.h" // 344 in the app
+#endif
 #include "OrbisEEProf.h"
 #include "ps2/BiosTools.h"
 
@@ -823,6 +826,10 @@ void VMManager::ApplyGameFixes()
 void VMManager::ApplySettings()
 {
 	Console.WriteLn("Applying settings...");
+#if defined(PCSX2_PS4)
+	if (g_forja_sinee_viva) // 344 in the app, "Cadena sin el EE": what the chain asked for at its start may change now
+		ForjaSinEE::Corta(true);
+#endif
 
 	// If we're running, ensure the threads are synced.
 	if (GetState() == VMState::Running)
@@ -846,6 +853,10 @@ void VMManager::ApplyCoreSettings()
 	// Lightweight version of above, called when ELF changes. This should not get called without an active VM.
 	pxAssertRel(HasValidOrInitializingVM(), "Reloading core settings requires a valid VM.");
 	Console.WriteLn("Applying core settings...");
+#if defined(PCSX2_PS4)
+	if (g_forja_sinee_viva) // 344 in the app (see ApplySettings)
+		ForjaSinEE::Corta(true);
+#endif
 
 	// If we're running, ensure the threads are synced.
 	if (GetState() == VMState::Running)
@@ -2068,6 +2079,10 @@ std::string VMManager::GetCurrentSaveStateFileName(s32 slot, bool backup)
 	return GetSaveStateFileName(s_disc_serial.c_str(), s_disc_crc, slot, backup);
 }
 
+#if defined(PCSX2_PS4)
+extern std::string g_forja_slot_code_path; // SaveState.cpp (417 in the app)
+#endif
+
 bool VMManager::DoLoadState(const char* filename, Error* error)
 {
 	if (GSDumpReplayer::IsReplayingDump())
@@ -2078,6 +2093,10 @@ bool VMManager::DoLoadState(const char* filename, Error* error)
 
 	Host::OnSaveStateLoading(filename);
 
+#if defined(PCSX2_PS4)
+	// 417 in the app: the list of what this slot's place needs of the EE's code (SaveState.cpp, PostLoadPrep). One per state file.
+	g_forja_slot_code_path = fmt::format("/data/ForjaSX2/cache/codigo/ranura {}.bin", Path::GetFileTitle(filename));
+#endif
 	if (!SaveState_UnzipFromDisk(filename, error))
 		return false;
 

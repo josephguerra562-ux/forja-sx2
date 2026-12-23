@@ -9,6 +9,12 @@ namespace PS4GameMenu
 {
 	// CPU thread, after CPUThreadInitialize. Empty path means BIOS; false means exit/error.
 	bool Select(int& pad, std::string& path, GamePlatform& platform);
+	// Forja SX2 (2026-12-22): the automatic test (ForjaAutoprueba.h). ResolveGame finds a serial (SCES-53326) in the library's
+	// folders, without covers, or checks a full path, and opens the image once; it draws nothing. StartDirect is the library's
+	// start without the library: the language, the menu's artwork and the loading screen with status. False only when the GS
+	// did not open (as Select).
+	bool ResolveGame(const std::string& request, std::string& path, GamePlatform& platform, std::string& why);
+	bool StartDirect(const std::string& status);
 	// GS thread only, called from RenderOSD for the launcher or pause panel.
 	bool Render();
 	// CPU thread: update the full-screen boot artwork and its real startup stage.

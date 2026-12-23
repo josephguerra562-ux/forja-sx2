@@ -50,6 +50,11 @@ namespace PerformanceMetrics
 	float GetVUThreadAverageTime();
 	float GetCaptureThreadUsage();
 	float GetCaptureThreadAverageTime();
+	/// Forja SX2 (321 in the app): the EE's and the VU1's use over the real time between their owners' samples, and the length of the
+	/// last update (seconds). NaN when there was no new sample since the last update. Only logged: nothing decides with them yet.
+	double GetCPUThreadUsageExact();
+	double GetVUThreadUsageExact();
+	float GetUpdateSeconds();
 
 	u32 GetGSSWThreadCount();
 	double GetGSSWThreadUsage(u32 index);

@@ -190,6 +190,7 @@ int _allocTempXMMreg(XMMSSEType type)
 	xmmregs[xmmreg].inuse = 1;
 	xmmregs[xmmreg].type = XMMTYPE_TEMP;
 	xmmregs[xmmreg].needed = 1;
+	xmmregs[xmmreg].finite = 0;
 	xmmregs[xmmreg].counter = g_xmmAllocCounter++;
 	g_xmmtypes[xmmreg] = type;
 	return xmmreg;
@@ -264,7 +265,10 @@ int _allocFPtoXMMreg(int fpreg, int mode)
 		{
 			xMOVSSZX(xRegisterSSE(i), ptr[&fpuRegs.fpr[fpreg].f]);
 			xmmregs[i].mode |= MODE_READ;
+			xmmregs[i].finite = 0;
 		}
+		if (mode & MODE_WRITE) // 427 in the app: a load of the game's writes it
+			xmmregs[i].finite = 0;
 
 		g_xmmtypes[i] = XMMT_FPS;
 		xmmregs[i].counter = g_xmmAllocCounter++; // update counter
@@ -278,6 +282,7 @@ int _allocFPtoXMMreg(int fpreg, int mode)
 	g_xmmtypes[xmmreg] = XMMT_FPS;
 	xmmregs[xmmreg].inuse = 1;
 	xmmregs[xmmreg].type = XMMTYPE_FPREG;
+	xmmregs[xmmreg].finite = 0;
 	xmmregs[xmmreg].reg = fpreg;
 	xmmregs[xmmreg].mode = mode;
 	xmmregs[xmmreg].needed = 1;
@@ -336,6 +341,7 @@ int _allocGPRtoXMMreg(int gprreg, int mode)
 
 	xmmregs[xmmreg].inuse = 1;
 	xmmregs[xmmreg].type = XMMTYPE_GPRREG;
+	xmmregs[xmmreg].finite = 0;
 	xmmregs[xmmreg].reg = gprreg;
 	xmmregs[xmmreg].mode = mode;
 	xmmregs[xmmreg].needed = 1;
@@ -422,6 +428,7 @@ int _allocFPACCtoXMMreg(int mode)
 		{
 			xMOVSSZX(xRegisterSSE(i), ptr[&fpuRegs.ACC.f]);
 			xmmregs[i].mode |= MODE_READ;
+			xmmregs[i].finite = 0;
 		}
 
 		g_xmmtypes[i] = XMMT_FPS;
@@ -436,6 +443,7 @@ int _allocFPACCtoXMMreg(int mode)
 	g_xmmtypes[xmmreg] = XMMT_FPS;
 	xmmregs[xmmreg].inuse = 1;
 	xmmregs[xmmreg].type = XMMTYPE_FPACC;
+	xmmregs[xmmreg].finite = 0;
 	xmmregs[xmmreg].mode = mode;
 	xmmregs[xmmreg].needed = 1;
 	xmmregs[xmmreg].reg = 0;
@@ -461,6 +469,7 @@ void _reallocateXMMreg(int xmmreg, int newtype, int newreg, int newmode, bool wr
 	xr.reg = newreg;
 	xr.mode = newmode;
 	xr.needed = true;
+	xr.finite = 0;
 }
 
 // Mark reserved GPR reg as needed. It won't be evicted anymore.
@@ -817,6 +826,7 @@ int _allocVFtoXMMreg(int vfreg, int mode)
 	const int xmmreg = _getFreeXMMreg(iREGCNT_XMM - 1);
 	xmmregs[xmmreg].inuse = true;
 	xmmregs[xmmreg].type = XMMTYPE_VFREG;
+	xmmregs[xmmreg].finite = 0;
 	xmmregs[xmmreg].counter = g_xmmAllocCounter++;
 	xmmregs[xmmreg].needed = true;
 	xmmregs[xmmreg].reg = vfreg;

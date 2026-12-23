@@ -1126,8 +1126,8 @@ tr: 예 (더 느림: 이 게임에는 필요 없음)
 es: FPU exacto:  < %s >
 tr: 정확한 FPU:  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: 테스트: 게임의 FPU 처리를 정확하게 하지만 더 느립니다. 일부 게임(Bully)에서는 특정 문제 때문에 처음부터 켜져 있습니다. 아니요로 하면 더 빨라질 수 있습니다. 문제가 생기면 예로 되돌리세요. 이 게임에 저장됩니다
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: 게임의 소수 계산을 정확하게 하지만 더 느립니다. 일부 게임은 특정 순간에 필요합니다: Bully 에서는 예로 하면 트로피 진열장의 병을 가져올 수 있습니다 (2장, Hattrick 대 Galloway). 그다음 아니요로 되돌리세요. 이 게임에 저장됩니다
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: IOP 빠른 쓰기:  < %s >
@@ -1185,6 +1185,18 @@ tr: 가벼운 그래픽:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: 테스트: 먼 곳용 텍스처 단계(밉맵)를 빼고 색 혼합을 최소로 해서 GS의 일을 줄입니다. 먼 곳이 더 거칠게 보이고 물 색이 바뀔 수 있습니다. 이 게임에 저장됩니다
+
+es: Medir
+tr: 측정
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: 반복 그리기:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: 테스트 (322): 게임이 이전과 같은 상태로 그리기를 반복할 때 (Dragon Ball), GS가 텍스처 검색과 그리기 준비를 건너뛸 수 있습니다. 측정은 세고 비교만 하며 아무것도 바꾸지 않습니다. 예는 사용합니다. A/B는 두 창마다 번갈아 측정합니다. 차이를 찾으면 게임을 다시 시작할 때까지 스스로 꺼집니다. 이 게임에 저장됩니다
 
 es: Código listo al arrancar:  < %s >
 tr: 시작할 때 코드 준비:  < %s >
@@ -1332,6 +1344,9 @@ tr: 동영상에서
 
 es: %d/%m a las %H:%M
 tr: %m월 %d일 %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: 자동 테스트: %d / %d 단계
 
 es: Reportar este juego:  < %s >
 tr: 이 게임 보고:  < %s >
@@ -1620,3 +1635,9 @@ tr: 효과 줄이기: 화면 패스 (실험)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: 게임이 따로 그리는 효과 (빛, 흐림, 반사)를 없앱니다. 중요한 것이 사라지면 끄세요
+
+es: 60 FPS donde quepa:  < %s >
+tr: 가능한 곳에서 60 FPS:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: 게임은 초당 최대 30 프레임입니다. 예로 하면 콘솔이 가능한 곳에서 같은 속도로 30을 넘어 최대 60까지 올라갑니다. 게임이 이상하게 동작하거나 일정한 30이 좋으면 아니요로 하세요. 이 게임에 저장됩니다

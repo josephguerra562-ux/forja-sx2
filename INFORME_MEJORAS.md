@@ -1,3 +1,5 @@
+> **Documento histórico (octubre de 2026).** Las cifras y los pendientes son de entonces. Lo de hoy está en [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+
 # Informe: cómo convertir Forja SX2 en un emulador de PS2 decente para PS4
 
 *14 de octubre de 2026. Basado en mediciones reales en la PS4 Pro de Joseph (Mega Man X Command Mission), en el código fuente de los tres ports existentes y en las fuentes que aparecen al final.*
@@ -218,6 +220,4 @@ Hay **tres formas** de acercarse. Siendo honestos con cada una:
 - Antiguo "Async Mix" del audio de PCSX2 (riesgos de desincronización): https://wiki.pcsx2.net/SPU2-X
 - NetherSX2 en Nintendo Switch (control de frecuencia de cuadros en hardware débil): https://gbatemp.net/threads/nethersx2-switch-port.683038/
 
-**Nuestras mediciones** (en la PC de Joseph)
-- `C:\Users\Usuario\ps4sx2-lab\pruebas\` (registros de cada prueba en la PS4)
-- `C:\Users\Usuario\ps4sx2-lab\AUDITORIA.md` y `HOJA_DE_RUTA_RENDIMIENTO.md`
+**Nuestras mediciones:** los registros de cada prueba en la PS4 quedan en la PC del proyecto; el resumen está en `AUDITORIA.md`.

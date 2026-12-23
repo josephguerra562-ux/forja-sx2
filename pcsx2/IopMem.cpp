@@ -8,6 +8,7 @@
 #include "SPU2/spu2.h"
 #include "DEV9/DEV9.h"
 #include "IopHw.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 #if defined(PCSX2_PS4_VM_BOOT)
 #include <atomic>
 // Forja SX2 (compilation 120): "Escrituras rápidas del IOP" (No tocar; [Forja] IopRapido). Each IOP write into its RAM below
@@ -317,6 +318,24 @@ void iopMemWrite8(u32 mem, u8 value)
 	}
 }
 
+// 336 in the app, "IOP en paralelo": the SBUS control register as the IOP writes it, in one step (the EE changes its bit 0x100).
+template <typename T>
+static void ForjaSbusF240(T* reg, u32 value, u32 temp)
+{
+	T cur = __atomic_load_n(reg, __ATOMIC_RELAXED), next;
+	do
+	{
+		u32 v = cur;
+		if (value & 0x20 || value & 0x80)
+			v = (v & ~0xF000u) | 0x2000u;
+		if (v & temp)
+			v &= ~temp;
+		else
+			v |= temp;
+		next = static_cast<T>(v);
+	} while (!__atomic_compare_exchange_n(reg, &cur, next, false, __ATOMIC_SEQ_CST, __ATOMIC_RELAXED));
+}
+
 void iopMemWrite16(u32 mem, u16 value)
 {
 	mem &= 0x1fffffff;
@@ -360,17 +379,7 @@ void iopMemWrite16(u32 mem, u16 value)
 					{
 						u32 temp = value & 0xF0;
 						// write to ps2 mem
-						if(value & 0x20 || value & 0x80)
-						{
-							psHu16(SBUS_F240) &= ~0xF000;
-							psHu16(SBUS_F240) |= 0x2000;
-						}
-
-
-						if(psHu16(SBUS_F240) & temp)
-							psHu16(SBUS_F240) &= ~temp;
-						else
-							psHu16(SBUS_F240) |= temp;
+						ForjaSbusF240(&psHu16(SBUS_F240), value, temp);
 						return;
 					}
 					case 0x60:
@@ -437,27 +446,17 @@ void iopMemWrite32(u32 mem, u32 value)
 						return;
 
 					case 0x20:		// Bits cleared when written from IOP.
-						psHu32(SBUS_F220) &= ~value;
+						ForjaIop::Quitar(&psHu32(SBUS_F220), value); // 336 in the app: the EE sets them
 						return;
 
 					case 0x30:		// bits set when written from IOP
-						psHu32(SBUS_F230) |= value;
+						ForjaIop::Poner(&psHu32(SBUS_F230), value); // 336 in the app: the EE clears them
 						return;
 
 					case 0x40:		// Control Register
 					{
 						u32 temp = value & 0xF0;
-						if (value & 0x20 || value & 0x80)
-						{
-							psHu32(SBUS_F240) &= ~0xF000;
-							psHu32(SBUS_F240) |= 0x2000;
-						}
-
-
-						if (psHu32(SBUS_F240) & temp)
-							psHu32(SBUS_F240) &= ~temp;
-						else
-							psHu32(SBUS_F240) |= temp;
+						ForjaSbusF240(&psHu32(SBUS_F240), value, temp);
 						return;
 					}
 

@@ -406,6 +406,112 @@ public:
 	void ForjaAbCaptureBegin(u32 pass) override;
 	bool ForjaAbCaptureEnd(u32 pass) override;
 	bool ForjaAbSubmit(const ForjaAbSeg* segs, u32 nsegs, u32 total) override;
+
+	// 322 in the app (test version), "Dibujo repetido" (pcsx2/ForjaGsRepeat.h): draws that went the whole way, kept so the next draw with
+	// the same state can skip the lookups and the configuration (modes 2/3), or only be compared with it (mode 1).
+	// 340: a table of 1,024 (it was 8 per context), found by a hash of the key; nothing in it points into the texture cache.
+	static constexpr u32 kForjaRepSets = 256, kForjaRepWays = 4;
+	static constexpr u32 kForjaRepKeys = 18, kForjaRepRegKeys = 9; // the first ones are the registers
+	struct ForjaRepNow // this draw's
+	{
+		u64 key[kForjaRepKeys]; // ForjaRepLook
+		u64 hash;
+		u64 reg_hash; // of the registers' part
+		GSVector4i r_begin, scissor_begin; // the draw's rectangle and scissor as Draw starts (moved by a target offset: not kept)
+		GSTextureCache::Target* rt; // the ones found for this draw; the whole way must come to the same ones
+		GSTextureCache::Target* ds;
+		GSTextureCache::Source* src;
+		GSTextureCache::ForjaRepTarget* rt_seen;
+		GSTextureCache::ForjaRepTarget* ds_seen;
+		GSVertexTrace::VertexAlpha alpha; // the draw's alpha range, before the alpha test narrows it
+		GSVector2i lod; // m_lod
+		GSTexture* rt_tex_pre; // the target's texture before DrawPrims
+		HWCachedCtx ctx_pre; // m_cached_ctx before DrawPrims
+		HWCachedCtx ctx_post; // ... and after it
+		float target_scale, rtscale, texscale, sx, sy;
+		u32 fm, zm;
+		int decal_fix;
+		bool no_rt, no_ds, rt_no, can_expand, depth_always, rt_scaled_pre;
+		u64 not_kept; // 334 in the app: which conditions keep it from being kept (ForjaGsRepeat::kNotKept)
+	};
+	struct ForjaRepSlot // a kept draw
+	{
+		u64 key[kForjaRepKeys];
+		HWCachedCtx ctx_pre, ctx_post; // TEX0's addresses and palette load are the live ones (kForjaRepTex0Live)
+		float rtscale, texscale, sx, sy;
+		u32 fm, zm;
+		int decal_fix;
+		bool no_rt, no_ds, rt_no, can_expand;
+		bool checked; // some hit of it was already compared: the first one always is, whenever it comes
+		GSHWDrawConfig conf; // from the topology on
+	};
+	struct ForjaRepTable
+	{
+		struct Set // what a look touches first: half a cache line
+		{
+			u32 tag[kForjaRepWays]; // 0 free
+			u32 used[kForjaRepWays]; // m_forja_rep_clock when last used
+		};
+		Set sets[kForjaRepSets] = {};
+		u32 seen[2048] = {}; // states seen once: a draw is only kept the second time (most of a moving scene's never come back)
+		struct { u32 tag, tries; } no_keep[1024] = {}; // states whose draw could not be kept: tried again 1 in 16
+		// Registers seen, the slot + 1 of a draw kept with them, the looks since a hit, and whether their texture was a target's the last
+		// time it had to be made (then it is Draw who makes it).
+		struct { u32 tag, slot, cold, from_target; } regs[2048] = {};
+		u32 kept = 0; // slots in use
+		ForjaRepSlot slots[kForjaRepSets * kForjaRepWays];
+	};
+	std::unique_ptr<ForjaRepTable> m_forja_rep_table; // made the first time it is used (about 1 MB)
+	u32 m_forja_rep_clock = 0;
+	u64 m_forja_rep_t0 = 0; // a timed draw going the whole way: the clock at its start
+	int m_forja_rep_t_at = 2; // ... and where in g_forja_rep_ticks it counts
+	// Draws left until the next timed one, and hits until the next compared one. Odd steps (17, 251 and 61): the contexts take turns.
+	u32 m_forja_rep_time_left = 0;
+	u32 m_forja_rep_check_left[2] = {}; // [1]: the 183's joined draws
+	u32 m_forja_rep_hits[2] = {};
+	ForjaRepNow m_forja_rep_now;
+	u64 m_forja_rep_epoch0 = 0; // the targets' count when this draw began
+	int m_forja_rep_slot = -1; // the kept draw a hit repeats
+	bool m_forja_rep_follow = false; // a draw going the whole way to be compared or kept
+	bool m_forja_rep_check = false; // ... to be compared
+	u32 m_forja_rep_left_at = 0; // 377: the line where the whole way left before its comparison, 0 none
+	bool m_forja_rep_pend = false; // Draw reached DrawPrims with what it decided noted
+	bool m_forja_rep_ab_zero = false; // a preparation of a joined draw: zeroed constant buffers whichever way each slot goes
+	bool m_forja_rep_size_settled = false; // this draw's targets are as large as any draw with its scissor asks for
+	// A check's targets as the draw began (0 the rt, 1 the ds): their valid and drawn areas, for ForjaRepValidSame, and their alpha ranges
+	// (min, max, range), for ForjaRepAlphaSame (a draw to be kept: as DrawPrims began).
+	GSVector4i m_forja_rep_chk_valid[2], m_forja_rep_chk_drawn[2];
+	int m_forja_rep_chk_alpha[2][3] = {};
+	// ... and what the short way would draw: the scissor, the drawn area and the vertices (how many and their positions).
+	GSVector4i m_forja_rep_chk_scissor, m_forja_rep_chk_area;
+	u64 m_forja_rep_chk_xyz = 0;
+	u32 m_forja_rep_chk_next = 0, m_forja_rep_chk_tail = 0;
+	bool ForjaRepBegin();
+	bool ForjaRepTry(int mode);
+	int ForjaRepSpecial();
+	int ForjaRepLook(ForjaRepNow& n, TextureMinMaxResult& tmm, bool& has_tmm);
+	void ForjaRepObjects(u64* k, const GSTextureCache::Target* rt, const GSTextureCache::Target* ds, const GSTextureCache::Source* src) const;
+	int ForjaRepProbe(const ForjaRepSlot& s, const ForjaRepNow& n);
+	int ForjaRepMissed(const ForjaRepNow& n);
+	bool ForjaRepNothingUnder(const GSOffset& off);
+	void ForjaRepFast(const ForjaRepSlot& s, const ForjaRepNow& n, const TextureMinMaxResult* tmm);
+	void ForjaRepAreas(float rtscale, const GSVector2i& rtsize, GSVector4i& scissor, GSVector4i& area);
+	void ForjaRepAlphas(GSTextureCache::Target* rt, GSTextureCache::Target* ds);
+	u64 ForjaRepXyz() const;
+	void ForjaRepTimed();
+	void ForjaRepPend(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* src, u32 fm, u32 zm, bool no_rt,
+		bool no_ds, bool can_expand, float target_scale, bool whole_ok);
+	void ForjaRepPrims(GSTextureCache::Target* rt, GSTextureCache::Target* ds);
+	void ForjaRepAfterSetup(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex, float rtscale,
+		float texscale, float sx, float sy, bool no_rt);
+	int ForjaRepCompare(const ForjaRepSlot& s, const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds,
+		GSTextureCache::Source* tex);
+	bool ForjaRepValidSame(const GSTextureCache::Target* rt, const GSTextureCache::Target* ds) const;
+	bool ForjaRepAreaSame() const;
+	bool ForjaRepAlphaSame(const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds);
+	void ForjaRepMismatch(int diff, bool lost);
+	void ForjaRepForget();
+	void ForjaRepCommit();
 #endif
 
 	void PurgeTextureCache(bool sources, bool targets, bool hash_cache) override;

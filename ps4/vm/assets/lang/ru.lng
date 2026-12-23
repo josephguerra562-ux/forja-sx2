@@ -1126,8 +1126,8 @@ tr: Да (медленнее: этой игре не нужно)
 es: FPU exacto:  < %s >
 tr: Точный FPU:  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: Тест: вычисления игры с дробными числами, точные, но медленнее. База данных игр включает это в некоторых играх (Bully) из-за одной детали. В положении «Нет» игра может идти быстрее; если что-то пойдёт не так, верните «Да». Сохраняется для этой игры
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: Точные, но более медленные дробные вычисления игры. Некоторым играм они нужны в одном месте: в Bully выберите Да, чтобы взять бутылку из витрины с трофеями (глава 2, Hattrick против Galloway), а потом верните Нет. Сохраняется для этой игры
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: Быстрая запись IOP:  < %s >
@@ -1185,6 +1185,18 @@ tr: Облегчённая графика:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Тест: текстуры без уровней для дальних планов (mipmaps) и минимальное смешивание цветов, чтобы у GS было меньше работы. Дальнее выглядит зернистее, а вода может сменить цвет. Сохраняется для этой игры
+
+es: Medir
+tr: Измерять
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: Повтор рисунка:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: Тест (322): когда игра повторяет рисунок с тем же состоянием, что и предыдущий (Dragon Ball), GS может пропустить поиск текстур и подготовку рисунка. «Измерять» только считает и сравнивает, ничего не меняя; «Да» использует это; «A/B» чередует его каждые два окна, чтобы измерить. Если найдена разница, функция сама выключается до перезапуска игры. Сохраняется для этой игры
 
 es: Código listo al arrancar:  < %s >
 tr: Код готов при запуске:  < %s >
@@ -1332,6 +1344,9 @@ tr: В видеороликах
 
 es: %d/%m a las %H:%M
 tr: %d.%m в %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: Автоматический тест: шаг %d из %d
 
 es: Reportar este juego:  < %s >
 tr: Сообщить об игре:  < %s >
@@ -1620,3 +1635,9 @@ tr: Меньше эффектов: экранные проходы (экспер
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Убирает эффекты, которые игра рисует в отдельных изображениях (свечение, размытие, отражения). Если пропало важное — выключите
+
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS где возможно:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Игра делает не больше 30 кадров в секунду. Если выбрать Да, там, где консоль справляется, будет больше 30, до 60, с той же скоростью. Если что-то в игре ведёт себя странно или вам нужны ровные 30, выберите Нет. Сохраняется для этой игры

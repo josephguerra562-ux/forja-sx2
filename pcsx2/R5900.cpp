@@ -43,6 +43,8 @@
 #undef fflush
 #define fflush(f) ((void)0)
 
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+
 #include "fmt/format.h"
 
 using namespace R5900;	// for R5900 disasm tools
@@ -57,6 +59,25 @@ cachedTlbs_t cachedTlbs;
 R5900cpu *Cpu = NULL;
 
 static constexpr uint eeWaitCycles = 3072;
+// 303 in the app, "Eventos a la larga" (A/B by windows, ps4/vm/main.cpp and HostVM.cpp): with nothing due sooner, the next event test
+// 6144 EE cycles on instead of 3072 (and the IOP's own wait 768 IOP cycles instead of 384, R3000A.cpp), but only while the EE sees
+// neither VU running (VPU_STAT): a VU1 thread at work raises its flags (FINISH, SIGNAL, LABEL, E/T bit) at any moment and the EE takes
+// them at its event tests (the 2026-11-26 worry in informes/SHADOW_RUTA_50_FPS). Bully's EE (the 300/301, at 100 %): ~230,000 event
+// tests a second, ~10 % of its thread in them. mode: 0 off, 1 on, 2 A/B; on: this window's side.
+int g_forja_ev_long_mode = 0;
+u8 g_forja_ev_long_on = 0;
+u64 g_forja_ev_long_used = 0, g_forja_ev_long_short = 0;
+// 410 in the app (test version), [Forja] EventosHilo: with the IOP in its own thread, the EE's look every 6144 cycles only hands it its cycles
+// and takes its notices (~300 a second). GTA San Andreas, Bully and God of War II: 40,000-46,000 of their ~60,000-100,000 event tests a second
+// came for nothing else. How many times 3072 then (2: as the 303's).
+u32 g_forja_ev_hilo = 2;
+// 410 in the app (test version), [Forja] SprSinAviso: the scratchpad's DMA (channels 8 and 9) has its data across at once, as always, and its
+// end asked for an event test of its own (GTA 19,000 a second, Bully 11,000-14,000). With this, when nobody takes its interrupt, the end is
+// left for whoever looks: the game reads the channel's CHCR (the clock goes to the end: at most 2048 cycles, what its round of waiting
+// would have taken), D_STAT or CPCOND0 (its end if it is due, else its event as before), or any event test after its time.
+bool g_forja_spr_libre = false;
+u32 g_forja_spr_pend = 0; // the channels left so, by bit
+u64 g_forja_spr_n[4] = {}; // left without an event, ended by the game's look, its event asked for after all, with an event as before
 
 bool eeEventTestIsActive = false;
 EE_intProcessStatus eeRunInterruptScan = INT_NOT_RUNNING;
@@ -76,6 +97,7 @@ uptr g_argPtrs[kMaxArgs];
 
 void cpuReset()
 {
+	ForjaIop::Reinicio(true); // 336 in the app
 	std::memset(&cpuRegs, 0, sizeof(cpuRegs));
 	std::memset(&fpuRegs, 0, sizeof(fpuRegs));
 	std::memset(&tlb, 0, sizeof(tlb));
@@ -89,6 +111,7 @@ void cpuReset()
 	fpuRegs.fprc[31]		= 0x01000001; // fpu Status/Control
 
 	cpuRegs.nextEventCycle = cpuRegs.cycle + 4;
+	g_forja_spr_pend = 0; // 412 in the app
 	EEsCycle = 0;
 	EEoCycle = cpuRegs.cycle;
 
@@ -364,6 +387,14 @@ __fi void cpuClearInt( uint i )
 	OrbisDmaStallStore(cpuRegs.dmastall & ~(1u << i)); // vk-285-99
 }
 
+// 305 in the app: an interrupt still waiting for its time names itself to the meter of what asks for each event test (206; up to the
+// 304 all of them were this file's line, Bully ~25,000 event tests a second).
+static const char* const s_forja_int_why[32] = {"waiting VIF0", "waiting VIF1", "waiting GIF", "waiting fromIPU", "waiting toIPU",
+	"waiting SIF0", "waiting SIF1", "waiting SIF2", "waiting fromSPR", "waiting toSPR", "waiting MFIFO VIF", "waiting MFIFO GIF",
+	"waiting 12", "waiting SIS", "waiting MEIS", "waiting BEIS", "waiting GIF unit", "waiting VU0 finish", "waiting VU1 finish",
+	"waiting IPU", "waiting MTVU", "waiting 21", "waiting 22", "waiting 23", "waiting 24", "waiting 25", "waiting 26", "waiting 27",
+	"waiting 28", "waiting 29", "waiting 30", "waiting 31"};
+
 static __fi void TESTINT( u8 n, void (*callback)() )
 {
 	if( !(cpuRegs.interrupt & (1 << n)) ) return;
@@ -374,7 +405,80 @@ static __fi void TESTINT( u8 n, void (*callback)() )
 		callback();
 	}
 	else
-		cpuSetNextEvent( cpuRegs.sCycle[n], cpuRegs.eCycle[n] );
+		cpuSetNextEvent( cpuRegs.sCycle[n], cpuRegs.eCycle[n], s_forja_int_why[n & 31], 0 );
+}
+
+// 410 in the app: TESTINT for the scratchpad's channels. One left without an event asks for none.
+static __fi void ForjaTestSpr(u8 n, void (*callback)())
+{
+	const u32 bit = 1u << n;
+	if (!(cpuRegs.interrupt & bit))
+		return;
+	if (CHECK_INSTANTDMAHACK || cpuTestCycle(cpuRegs.sCycle[n], cpuRegs.eCycle[n]))
+	{
+		cpuClearInt(n);
+		g_forja_spr_pend &= ~bit;
+		callback();
+	}
+	else if (!(g_forja_spr_pend & bit))
+		cpuSetNextEvent(cpuRegs.sCycle[n], cpuRegs.eCycle[n], s_forja_int_why[n & 31], 0);
+}
+
+// The end of a copy whose data is all across (SPR.cpp). Its event only when something else hangs from it.
+void ForjaSprFin(EE_EventType n, s32 ecycle)
+{
+	const bool aviso = !g_forja_spr_libre || CHECK_INSTANTDMAHACK || CHECK_EETIMINGHACK || ecycle < 4 ||
+					   (psHu32(DMAC_STAT) & (0x10000u << n)) != 0 || // its interrupt goes to the game
+					   dmacRegs.ctrl.MFD != NO_MFD || dmacRegs.ctrl.STS == STS_fromSPR || (cpuRegs.dmastall & (1u << n));
+	if (aviso)
+	{
+		g_forja_spr_n[3]++;
+		g_forja_spr_pend &= ~(1u << n);
+		CPU_INT(n, ecycle);
+		return;
+	}
+	g_forja_spr_n[0]++;
+	g_forja_spr_pend |= 1u << n;
+	cpuRegs.interrupt |= 1u << n;
+	cpuRegs.sCycle[n] = cpuRegs.cycle;
+	cpuRegs.eCycle[n] = ecycle;
+}
+
+// The game looks at the DMAC with a copy left so. `canal`: the one whose CHCR it reads, or 0.
+void ForjaSprMira(u32 canal)
+{
+	for (const u32 n : {static_cast<u32>(DMAC_FROM_SPR), static_cast<u32>(DMAC_TO_SPR)})
+	{
+		const u32 bit = 1u << n;
+		if (!(g_forja_spr_pend & bit))
+			continue;
+		if (!(cpuRegs.interrupt & bit)) // a state loaded, or the game stopped the channel
+		{
+			g_forja_spr_pend &= ~bit;
+			continue;
+		}
+		if (!dmacRegs.ctrl.DMAE || (psHu8(DMAC_ENABLER + 2) & 1)) // the DMAC still: as _cpuTestInterrupts
+			continue;
+		const u64 fin = cpuRegs.sCycle[n] + cpuRegs.eCycle[n];
+		if (static_cast<s64>(fin - cpuRegs.cycle) > 0)
+		{
+			if (canal != n)
+			{
+				g_forja_spr_pend &= ~bit;
+				g_forja_spr_n[2]++;
+				cpuSetNextEvent(cpuRegs.sCycle[n], cpuRegs.eCycle[n], s_forja_int_why[n], 0);
+				continue;
+			}
+			cpuRegs.cycle = fin;
+		}
+		g_forja_spr_pend &= ~bit;
+		g_forja_spr_n[1]++;
+		cpuClearInt(n);
+		if (n == DMAC_FROM_SPR)
+			SPRFROMinterrupt();
+		else
+			SPRTOinterrupt();
+	}
 }
 
 // [TODO] move this function to Dmac.cpp, and remove most of the DMAC-related headers from
@@ -413,8 +517,8 @@ static __fi bool _cpuTestInterrupts()
 			TESTINT(DMAC_TO_IPU, ipu1Interrupt);
 			TESTINT(IPU_PROCESS, ipuCMDProcess);
 
-			TESTINT(DMAC_FROM_SPR, SPRFROMinterrupt);
-			TESTINT(DMAC_TO_SPR, SPRTOinterrupt);
+			ForjaTestSpr(DMAC_FROM_SPR, SPRFROMinterrupt); // 410
+			ForjaTestSpr(DMAC_TO_SPR, SPRTOinterrupt);
 
 			TESTINT(DMAC_MFIFO_VIF, vifMFIFOInterrupt);
 			TESTINT(DMAC_MFIFO_GIF, gifMFIFOInterrupt);
@@ -452,6 +556,13 @@ static __fi void _cpuTestTIMR()
 	{
 		Console.WriteLn( Color_Magenta, "timr intr: %x, %x", cpuRegs.CP0.n.Count, cpuRegs.CP0.n.Compare);
 		cpuException(0x808000, cpuRegs.branch);
+	}
+	// 412 in the app: an event test where Count reaches Compare. Left to the others', it had to fall within the 1000 cycles after it.
+	else if (cpuRegs.CP0.n.Status.val & 0x8000)
+	{
+		const s32 falta = static_cast<s32>(cpuRegs.CP0.n.Compare - cpuRegs.CP0.n.Count);
+		if (falta > 0)
+			cpuSetNextEventDelta(falta);
 	}
 }
 
@@ -507,6 +618,9 @@ static __fi void OrbisPrefetchEventLines()
 static u32 s_orbis_ratio_psxclk = 0;
 static float s_orbis_ratio = 8.0f;
 
+extern int g_forja_hlines_mode; // Counters.cpp (307 in the app, "Líneas sin parar")
+extern void ForjaHlinesCatchUp();
+
 // Shared portion of the branch test, called from both the Interpreter
 // and the recompiler.  (moved here to help alleviate redundant code)
 __fi void _cpuEventTest_Shared()
@@ -538,10 +652,25 @@ __fi void _cpuEventTest_Shared()
 #endif
 	OrbisPrefetchEventLines(); // vk-285-98
 	eeEventTestIsActive = true;
+	if (ForjaIop::EnHilo()) [[unlikely]] // 336 in the app
+		ForjaIop::EmpezarRevision();
 	if (g_forja_ev_why_on.load(std::memory_order_relaxed)) // 206 in the app: what asked for this one
 		ForjaEvWhyCount();
-	cpuRegs.nextEventCycle = cpuRegs.cycle + eeWaitCycles;
-	s_forja_ev_why_file = "EE wait 3072 (nothing sooner)";
+	if (g_forja_ev_long_on && !(VU0.VI[REG_VPU_STAT].UL & 0x101)) // 303 in the app
+	{
+		// 410 in the app: longer with the IOP's thread. 412: not while the VU1's thread has work: its FINISH and SIGNAL reach the game in these
+		// tests, and with the VU1's bit off (Instant VU1) nothing else says that it runs.
+		const bool largo = g_forja_ev_hilo > 2 && ForjaIop::EnHilo() && (!THREAD_VU1 || vu1Thread.IsDone());
+		cpuRegs.nextEventCycle = cpuRegs.cycle + eeWaitCycles * (largo ? g_forja_ev_hilo : 2u);
+		s_forja_ev_why_file = "EE wait 6144 (303, nothing sooner)";
+		g_forja_ev_long_used++;
+	}
+	else
+	{
+		cpuRegs.nextEventCycle = cpuRegs.cycle + eeWaitCycles;
+		s_forja_ev_why_file = "EE wait 3072 (nothing sooner)";
+		g_forja_ev_long_short += g_forja_ev_long_on;
+	}
 	s_forja_ev_why_line = 0;
 	s_forja_ev_why_cycle = cpuRegs.nextEventCycle;
 	cpuRegs.lastEventCycle = cpuRegs.cycle;
@@ -571,12 +700,20 @@ __fi void _cpuEventTest_Shared()
 	//   cpuEventTest, the IOP generally starts to run way ahead of the EE.
 
 	// It's also important to sync up the IOP before updating the timers, since gates will depend on starting/stopping in the right place!
+	// 336 in the app, "IOP en paralelo": with its thread, the EE only does here what the IOP asked for; the cycles go to it at the end.
+	if (ForjaIop::EnHilo()) [[unlikely]]
+		ForjaIop::AtenderAvisos();
+	else
+	{
 	EEsCycle += cpuRegs.cycle - EEoCycle;
 	EEoCycle = cpuRegs.cycle;
 
 #if defined(PCSX2_PS4_VM_BOOT)
 	// Forja SX2 (compilation 67): set before this event by the EE (an interrupt or an event for the IOP) or by the IOP's last turn.
 	const bool forja_iop_called = iopEventAction;
+	const u8 forja_iop_par = ForjaIop::g_activo; // 336 in the app, "IOP en paralelo" (0 from the factory)
+	const u64 forja_iop_since = forja_iop_par ? ForjaIop::EmpezarTurno() : 0;
+	bool forja_iop_ran = false;
 #endif
 	if (EEsCycle > 0)
 		iopEventAction = true;
@@ -613,13 +750,26 @@ __fi void _cpuEventTest_Shared()
 			EEsCycle = psxCpu->ExecuteBlock(EEsCycle);
 
 			iopEventAction = false;
+#if defined(PCSX2_PS4_VM_BOOT)
+			forja_iop_ran = true;
+#endif
 		}
 
 		iopEventTest();
 	}
 #if defined(PCSX2_PS4_VM_BOOT)
+	if (forja_iop_par) [[unlikely]] // 336 in the app
+		ForjaIop::TerminarTurno(forja_iop_since, forja_iop_ran);
+#endif
+	}
+#if defined(PCSX2_PS4_VM_BOOT)
 	event_profile.Checkpoint(PS4EEEventProfile::Phase::IOP);
 #endif
+
+	// 307/309 in the app (Counters.cpp): on both sides of its A/B, the edges left behind; before the counters' update, so the vsync's
+	// rounding error lands on the edge it belongs to.
+	if (g_forja_hlines_mode)
+		ForjaHlinesCatchUp();
 
 	if (cpuTestCycle(nextStartCounter, nextDeltaCounter))
 	{
@@ -684,10 +834,13 @@ __fi void _cpuEventTest_Shared()
 		s_orbis_ratio = static_cast<float>(PS2CLK) / static_cast<float>(PSXCLK);
 	}
 	const float mutiplier = s_orbis_ratio;
-	const int nextIopEventDeta = ((psxRegs.iopNextEventCycle - psxRegs.cycle) * mutiplier);
-	// 8 or more cycles behind and there's an event scheduled
 	g_orbis_ee_evtests.store(g_orbis_ee_evtests.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed); // vk-285-90
-	if (EEsCycle >= nextIopEventDeta)
+	const bool forja_iop_thread = ForjaIop::EnHilo(); // 336 in the app: it runs its events by itself; the wait above (3072 or 6144) is the most
+	const int nextIopEventDeta = forja_iop_thread ? 0 : ((psxRegs.iopNextEventCycle - psxRegs.cycle) * mutiplier);
+	// 8 or more cycles behind and there's an event scheduled
+	if (forja_iop_thread) [[unlikely]]
+		;
+	else if (EEsCycle >= nextIopEventDeta)
 	{
 		// EE's running way ahead of the IOP still, so we should branch quickly to give the
 		// IOP extra timeslices in short order.
@@ -717,6 +870,14 @@ __fi void _cpuEventTest_Shared()
 		cpuRegs.cycle = cpuRegs.nextEventCycle;
 	}
 
+	if (ForjaIop::g_activo) [[unlikely]] // 336 in the app
+	{
+		if (ForjaIop::EnHilo())
+			ForjaIop::TerminarRevision();
+		else
+			ForjaIop::FinMedida();
+	}
+
 	eeEventTestIsActive = false;
 }
 
@@ -731,7 +892,7 @@ __ri void cpuTestINTCInts()
 		return;
 
 	cpuSetNextEventDelta(4);
-	if (eeEventTestIsActive && (psxRegs.iopCycleEE > 0))
+	if (eeEventTestIsActive && !ForjaIop::EnHilo() && (psxRegs.iopCycleEE > 0)) // 336: with its thread, this slice is not the EE's to cut
 	{
 		psxRegs.iopBreak += psxRegs.iopCycleEE; // record the number of cycles the IOP didn't run.
 		psxRegs.iopCycleEE = 0;
@@ -750,7 +911,7 @@ __fi void cpuTestDMACInts()
 		return;
 
 	cpuSetNextEventDelta(4);
-	if (eeEventTestIsActive && (psxRegs.iopCycleEE > 0))
+	if (eeEventTestIsActive && !ForjaIop::EnHilo() && (psxRegs.iopCycleEE > 0)) // 336: with its thread, this slice is not the EE's to cut
 	{
 		psxRegs.iopBreak += psxRegs.iopCycleEE; // record the number of cycles the IOP didn't run.
 		psxRegs.iopCycleEE = 0;
@@ -782,6 +943,103 @@ __fi void CPU_SET_DMASTALL(EE_EventType n, bool set)
 		OrbisDmaStallStore(cpuRegs.dmastall & ~(1u << n));
 }
 
+// 310 in the app, "Uniones sin la espera del IOP": the 306's log (Bully, the zone with the most load): the VIF1's steps under 1024
+// cycles not joined because the IOP's next event test came first, ~10,500 a second, as many as those stopped by a counter; and most of
+// those IOP event tests are only its wait ("IOP wait 384" in the reasons: 384/768 IOP cycles with nothing due), not an event. A step
+// refused there costs an event test of its own ("waiting VIF1", ~15,000 a second). Now a VIF1 or GIF step may join though the IOP's
+// next event test comes first, when that test is only its wait and its real next event comes later (R3000A.cpp ForjaIopOnlyItsWait):
+// no IOP event is later than before; the IOP's wait still gets its event test. Mode 2: A/B by windows (HostVM.cpp); main.cpp sets it.
+int g_forja_join_iopwait_mode = 0;
+u8 g_forja_join_iopwait_on = 0;
+u64 g_forja_join_iopwait_vif1 = 0; // VIF1 steps joined that the IOP's wait would have stopped
+u64 g_forja_join_iopwait_gif = 0; // GIF steps, the same
+u64 g_forja_join_iopwait_real = 0; // stopped all the same: a real IOP event, an interrupt for it, or left behind too far
+extern bool ForjaIopOnlyItsWait(s64 ee_owed); // R3000A.cpp
+
+static __fi bool ForjaJoinPastIopWait(s64 ee_owed, u64* joined)
+{
+	if (!g_forja_join_iopwait_on)
+		return false;
+	if (!ForjaIopOnlyItsWait(ee_owed))
+	{
+		g_forja_join_iopwait_real++;
+		return false;
+	}
+	(*joined)++;
+	return true;
+}
+
+// 306 in the app, "GIF en menos turnos": a GIF DMA step that moved data to the GS (Gif.cpp sets g_forja_gif_step around its GifDMAInt:
+// a chain's piece sent, or the chain's end) and is due in under 1024 cycles runs in the same pass of the event scan, as the VIF1's do
+// (151), when that event test would have had nothing else to do by then: the counters (vsync, hblank, the EE's timers) not due, the IOP
+// not owed an event, and no other DMA or VU interrupt due by the step's time, so the GIF never goes ahead of another channel (PATH3
+// keeps its order against the VIF1's PATH1/PATH2 and its masks). Never a wait (PATH3 blocked, the FIFO full, a stall): those would come
+// straight back with nothing changed. The EE runs those cycles after it. Bully (305): ~58,000 GIF events a second, a third of them all.
+int g_forja_gif_join_mode = 0; // 0 off, 1 on, 2 A/B (HostVM.cpp, a side each Performance window; main.cpp sets it)
+u8 g_forja_gif_join_on = 0;
+bool g_forja_gif_step = false;
+u64 g_forja_gif_joined = 0;
+// Not joined, by why: 0 due in 1024 cycles or more, 1 a counter due, 2 the IOP owed an event, 3 another channel due first, 4 4096 in a
+// row (a safety net), 5 outside the scan (the EE started the DMA) or the GIF stalled.
+u64 g_forja_gif_not_joined[6] = {};
+static u32 s_forja_gif_run = 0;
+
+static bool ForjaGifMayJoin(s32 ecycle)
+{
+	if (eeRunInterruptScan == INT_NOT_RUNNING || (cpuRegs.dmastall & (1u << DMAC_GIF)))
+	{
+		g_forja_gif_not_joined[5]++;
+		return false;
+	}
+	if (ecycle >= 1024)
+	{
+		g_forja_gif_not_joined[0]++;
+		return false;
+	}
+	const u64 due = cpuRegs.cycle + static_cast<u64>(ecycle);
+	if (static_cast<s64>(due - nextStartCounter) >= nextDeltaCounter)
+	{
+		g_forja_gif_not_joined[1]++;
+		return false;
+	}
+	if (!ForjaIop::EnHilo()) [[likely]] // 336 in the app: with its thread the EE owes the IOP no event
+	{
+	const double iop_left = static_cast<double>(static_cast<s64>(psxRegs.iopNextEventCycle - psxRegs.cycle)) * s_orbis_ratio;
+	const s64 owed = static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle);
+	if (static_cast<double>(owed) >= iop_left && !ForjaJoinPastIopWait(owed, &g_forja_join_iopwait_gif)) // 310 in the app
+	{
+		g_forja_gif_not_joined[2]++;
+		return false;
+	}
+	}
+	u32 others = cpuRegs.interrupt & ~(1u << DMAC_GIF);
+	while (others)
+	{
+		const int k = __builtin_ctz(others);
+		others &= others - 1;
+		if (static_cast<s64>(cpuRegs.sCycle[k] + cpuRegs.eCycle[k] - due) <= 0)
+		{
+			g_forja_gif_not_joined[3]++;
+			return false;
+		}
+	}
+	if (++s_forja_gif_run > 4096)
+	{
+		g_forja_gif_not_joined[4]++;
+		return false;
+	}
+	return true;
+}
+
+// The IOP not owed an event by `due`. 336 in the app: never with its own thread ("IOP en paralelo").
+static __fi bool ForjaIopNotOwed(u64 due)
+{
+	if (ForjaIop::EnHilo()) [[unlikely]]
+		return true;
+	const double iop_left = static_cast<double>(static_cast<s64>(psxRegs.iopNextEventCycle - psxRegs.cycle)) * s_orbis_ratio;
+	return static_cast<double>(static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle)) < iop_left;
+}
+
 __fi void CPU_INT( EE_EventType n, s32 ecycle, const char* why_file, int why_line )
 {
 	ORBIS_EEDIAG(OrbisEEDiag::cpu_int[n & 31]++); // vk-285-100
@@ -803,19 +1061,29 @@ __fi void CPU_INT( EE_EventType n, s32 ecycle, const char* why_file, int why_lin
 		// vsync or an IOP event is never later than it would be without this (the VIF1 cycle skip's jumps included: past a counter's
 		// time the next step goes back to the scheduler and that event test runs it).
 		const u64 due = cpuRegs.cycle + static_cast<u64>(ecycle);
-		const double iop_left = static_cast<double>(static_cast<s64>(psxRegs.iopNextEventCycle - psxRegs.cycle)) * s_orbis_ratio;
 		const bool counters_ok = static_cast<s64>(due - nextStartCounter) < nextDeltaCounter;
-		const bool iop_ok = counters_ok && static_cast<double>(static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle)) < iop_left;
+		const s64 owed = static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle);
+		const bool iop_ok = counters_ok &&
+			(ForjaIopNotOwed(due) || ForjaJoinPastIopWait(owed, &g_forja_join_iopwait_vif1)); // 336 and 310 in the app
 		forja_join = iop_ok && ++s_forja_vif1_run <= 4096;
 		if (!forja_join)
 			g_forja_vif1_not_joined[!counters_ok ? 1 : !iop_ok ? 2 : 3]++; // 152 in the app
 	}
 	if (n == DMAC_VIF1 && !forja_join)
 		s_forja_vif1_run = 0;
+	if (n == DMAC_GIF && !forja_join && g_forja_gif_step && g_forja_gif_join_on) // 306 in the app
+		forja_join = ForjaGifMayJoin(ecycle);
+	if (n == DMAC_GIF && !forja_join)
+		s_forja_gif_run = 0;
 	if (forja_join && !(cpuRegs.dmastall & (1 << n)) && eeRunInterruptScan != INT_NOT_RUNNING)
 	{
 		if (ecycle >= 4)
-			g_forja_vif1_fused++;
+		{
+			if (n == DMAC_GIF)
+				g_forja_gif_joined++; // 306 in the app
+			else
+				g_forja_vif1_fused++;
+		}
 		eeRunInterruptScan = INT_REQ_LOOP;
 		cpuRegs.interrupt |= 1 << n;
 		cpuRegs.sCycle[n] = cpuRegs.cycle;
@@ -835,7 +1103,7 @@ __fi void CPU_INT( EE_EventType n, s32 ecycle, const char* why_file, int why_lin
 
 	// Interrupt is happening soon: make sure both EE and IOP are aware.
 
-	if (ecycle <= 28 && psxRegs.iopCycleEE > 0)
+	if (ecycle <= 28 && !ForjaIop::EnHilo() && psxRegs.iopCycleEE > 0) // 336: with its thread, its slice is not the EE's
 	{
 		// If running in the IOP, force it to break immediately into the EE.
 		// the EE's branch test is due to run.
@@ -856,9 +1124,8 @@ int ForjaVif1JoinWould151(s32 ecycle)
 	if (ecycle >= g_forja_vif1_fuse.load(std::memory_order_relaxed))
 		return 0;
 	const u64 due = cpuRegs.cycle + static_cast<u64>(ecycle);
-	const double iop_left = static_cast<double>(static_cast<s64>(psxRegs.iopNextEventCycle - psxRegs.cycle)) * s_orbis_ratio;
 	const bool counters_ok = static_cast<s64>(due - nextStartCounter) < nextDeltaCounter;
-	const bool iop_ok = counters_ok && static_cast<double>(static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle)) < iop_left;
+	const bool iop_ok = counters_ok && ForjaIopNotOwed(due);
 	if (!iop_ok || s_forja_vif1_run + 1 > 4096)
 		return 0;
 	return 2;
@@ -930,6 +1197,9 @@ int ParseArgumentString(u32 arg_block)
 // Called from recompilers; define is mandatory.
 void eeloadHook()
 {
+	// 336 in the app, "IOP en paralelo": called from the recompiled code, between event tests, so the IOP may be running. What follows reads
+	// the disc with the reader the IOP uses (cdvdGetDiscInfo; ELFLoadingOnCPUThread's cdvdLoadElf) and may change EmuConfig.
+	ForjaIop::Juntar(ForjaIop::kOtros);
 	std::string elfname;
 	int argc = cpuRegs.GPR.n.a0.SD[0];
 	if (argc) // calls to EELOAD *after* the first one during the startup process will come here

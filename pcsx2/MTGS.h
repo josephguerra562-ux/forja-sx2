@@ -6,6 +6,9 @@
 #include "GS.h"
 
 #include "common/Threading.h"
+#if defined(PCSX2_PS4)
+#include "ForjaCadenaTramos.h" // 344 in the app
+#endif
 
 #include <functional>
 
@@ -33,6 +36,8 @@ namespace MTGS
 		MTVUGSPacket,
 		InitAndReadFIFO,
 		AsyncCall,
+		ForjaTramo, // 344 in the app, "Cadena sin el EE": a run of a chain's script (its buffer, first entry, how many)
+		ForjaSuelta, // 344 in the app: that chain is over (its buffer, its number)
 	};
 
 	struct FreezeData
@@ -71,6 +76,14 @@ namespace MTGS
 		if (s_forja_mtvu_pending)
 			ForjaFlushMtvu(why);
 	}
+	// 344 in the app, "Cadena sin el EE" (ForjaSinEE.cpp), EE thread: the ring's place, and what the EE sent between two of them (each with the
+	// notices held then) against the copy thread's script (mode 1: 0 the same, 1 another order, 2 other data, 3 not the same with PATH3 packets in
+	// between, 4 something this doesn't read; with 2, det: the script's entry, how many quadwords differ, and the first word that does, the ring's
+	// and the copy's).
+	void ForjaTramo(u32 k, u32 guion0, u32 nguion, u32 weight); // modes 2 and 3; weight: its quadwords and programs, to wake the GS thread
+	void ForjaSuelta(u32 k, u32 seq);
+	u32 ForjaPos();
+	int ForjaCompara(u32 pos, u32 held, u32 end, u32 end_held, const ForjaTramos::EntradaGS* g, u32 n, const u32* copia, u32 det[4]);
 	// (AI-assisted) Timed variant for hang diagnosis. Returns false on timeout.
 	// Needs proper testing - does not replace the infinite WaitGS in steady state.
 	bool TimedWaitGS(u32 timeout_ms, bool syncRegs = false, bool weakWait = false, bool isMTVU = false);
@@ -81,6 +94,7 @@ namespace MTGS
 	void Freeze(FreezeAction mode, FreezeData& data);
 
 	int GetCurrentVsyncQueueSize();
+	void ForjaHangState(char* text, size_t size); // 356 in the app: for the hang log, from any thread
 	void PostVsyncStart(bool registers_written);
 	void InitAndReadFIFO(u8* mem, u32 qwc);
 

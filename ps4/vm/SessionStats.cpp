@@ -65,6 +65,7 @@ namespace
 		uint32_t pads2_windows = 0, pads2_speed[kSpeedBins] = {}, pads1_game_windows = 0, pads1_speed[kSpeedBins] = {};
 		uint32_t two_at_limit = 0;
 		uint32_t hangs = 0;
+		uint32_t gs_saved = 0, game_gs_saved = 0; // 321 in the app: windows with Window::gs_saved_by_skip, all and the game's own
 	};
 
 	std::mutex s_mutex;
@@ -256,6 +257,7 @@ namespace ForjaSession
 			s.game_fps[Bin(fps, kFpsBins)]++;
 			s.game_limits[std::clamp(limit, 0, LimitCount - 1)]++;
 			s.two_at_limit += w.two_at_limit ? 1u : 0u;
+			s.game_gs_saved += w.gs_saved_by_skip ? 1u : 0u; // 321 in the app
 			if (w.pads < 2)
 			{
 				s.pads1_game_windows++;
@@ -291,6 +293,7 @@ namespace ForjaSession
 		s.speed[Bin(speed, kSpeedBins)]++;
 		s.fps[Bin(fps, kFpsBins)]++;
 		s.limits[std::clamp(limit, 0, LimitCount - 1)]++;
+		s.gs_saved += w.gs_saved_by_skip ? 1u : 0u; // 321 in the app
 	}
 
 	void AddHitch(double gap_ms, unsigned ee_blocks_compiled, unsigned ee_rec_resets, unsigned pipelines_created, unsigned disc_kb,
@@ -437,9 +440,13 @@ namespace ForjaSession
 				Percentile(s.scene_speed[ForjaSession::SceneGame], kSpeedBins, game, 0.5),
 				Percentile(s.scene_speed[ForjaSession::SceneGame], kSpeedBins, game, 0.1), Percentile(s.game_fps, kFpsBins, game, 0.5),
 				Percentile(s.game_fps, kFpsBins, game, 0.1));
-			Append(text, "Qué frenó en el juego mismo: GS %u %%, VU1 %u %%, EE %u %%, gráfica %u %%, esperas %u %%; a velocidad completa "
+			// 321 in the app: and the share where the GS was at its top while Saltar cuadros held the speed up.
+			char saved[64] = "";
+			if (s.game_gs_saved > 0)
+				std::snprintf(saved, sizeof(saved), " (%u %% sostenido por Saltar cuadros)", Share(s.game_gs_saved, game));
+			Append(text, "Qué frenó en el juego mismo: GS %u %%%s, VU1 %u %%, EE %u %%, gráfica %u %%, esperas %u %%; a velocidad completa "
 				"el %u %%; dos partes al tope a la vez el %u %%\n",
-				Share(s.game_limits[LimitGS], game), Share(s.game_limits[LimitVU1], game), Share(s.game_limits[LimitEE], game),
+				Share(s.game_limits[LimitGS], game), saved, Share(s.game_limits[LimitVU1], game), Share(s.game_limits[LimitEE], game),
 				Share(s.game_limits[LimitGPU], game), Share(s.game_limits[LimitWait], game), Share(s.game_limits[LimitNone], game),
 				Share(s.two_at_limit, game));
 		}
@@ -464,9 +471,13 @@ namespace ForjaSession
 		Append(text, "Cuadros del juego por segundo: mediana %d, el peor 10 %% %d o menos\n",
 			Percentile(s.fps, kFpsBins, s.windows, 0.5), Percentile(s.fps, kFpsBins, s.windows, 0.1));
 		Append(text, "Qué frenó el juego, del tiempo total: GS %u %%, VU1 %u %%, EE %u %%, gráfica %u %%, esperas %u %%; a velocidad "
-			"completa el %u %%\n",
+			"completa el %u %%",
 			Share(s.limits[LimitGS], s.windows), Share(s.limits[LimitVU1], s.windows), Share(s.limits[LimitEE], s.windows),
 			Share(s.limits[LimitGPU], s.windows), Share(s.limits[LimitWait], s.windows), Share(s.limits[LimitNone], s.windows));
+		// 321 in the app: at the end, so herramientas/historial_juego.py still reads "GS N %, VU1 N %, EE N %".
+		if (s.gs_saved > 0)
+			Append(text, "; el GS al tope, sostenido por Saltar cuadros, el %u %%", Share(s.gs_saved, s.windows));
+		text += "\n";
 		// Compilation 77: how far each part that held the game back was from its time, the median of the windows it held back.
 		{
 			std::string need;

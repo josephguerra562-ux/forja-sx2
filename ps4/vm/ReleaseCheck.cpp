@@ -104,13 +104,14 @@ namespace
 		return {};
 	}
 
-	// "compilacion-31" -> 31; 0 if the tag is not one of ours.
+	// "compilacion-31" -> 31; 0 if the tag is not one of ours. 1.10: only that name: a trial made on the PC (its number is another count)
+	// was read as a newer build than GitHub's.
 	int BuildFromTag(const std::string& tag)
 	{
-		const size_t dash = tag.rfind('-');
-		if (dash == std::string::npos || dash + 1 >= tag.size())
+		constexpr std::string_view prefix = "compilacion-";
+		if (tag.size() <= prefix.size() || tag.compare(0, prefix.size(), prefix) != 0)
 			return 0;
-		return std::atoi(tag.c_str() + dash + 1);
+		return std::atoi(tag.c_str() + prefix.size());
 	}
 
 	// "Forja SX2 v1.01 (prueba 38)" -> "1.01"; empty if the title has no version.

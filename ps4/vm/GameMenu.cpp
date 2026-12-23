@@ -45,6 +45,7 @@
 #include <vector>
 
 extern void ProbeLog(const char* format, ...);
+extern bool g_forja_console_fast_cpu; // main.cpp: a Pro with Boost
 extern void ForjaStartupLogDone(); // main.cpp (compilation 69): the log back to its queue once the library is up
 // PlatformVM.cpp: a "STAGE:" line with the PS4's free flexible memory.
 extern "C" void orbis_stage(const char* stage);
@@ -420,6 +421,7 @@ namespace PS4GameMenu
 			u32 crc = 0;
 			bool own = false; // the player has a profile of their own for it
 			int ee_rate = 0, cpu_auto = -5, gs_skip = 5, upscale = 1, frame_gen = 0; // 149 in the app: native with the automático as fallback
+			int cpu_auto_own_rate = 1; // 442: the automático once the player sets the PS2 CPU here (ForjaGameProfile.h, 440); 1: no change
 		};
 		constexpr int GameSkipChoices[] = {0, 5, 3, 4}; // No, Al vuelo, 1 de 2 rápido, 2 de 3
 
@@ -444,7 +446,18 @@ namespace PS4GameMenu
 				return player.GetIntValue(section, key, out) || factory.GetIntValue(section, key, out);
 			};
 			get_int("EmuCore/Speedhacks", "EECycleRate", &g.ee_rate);
-			get_int("Forja", "CpuAuto", &g.cpu_auto);
+			// 441 in the app: a factory "No" counts as main.cpp counts it: not on a slower console, nor with a PS2 CPU of the player's own in a
+			// game whose factory profile regulates it another way.
+			if (int factory_auto = 0, own_rate = 0, can = 0; !player.GetIntValue("Forja", "CpuAuto", &g.cpu_auto) &&
+				factory.GetIntValue("Forja", "CpuAuto", &factory_auto))
+			{
+				const bool regulated = factory.GetIntValue("Forja", "EEPorcientoSiPuede", &can) &&
+									   !player.GetIntValue("EmuCore/Speedhacks", "EECycleRate", &own_rate);
+				if (factory_auto != 0 || (g_forja_console_fast_cpu && (regulated || can == 0)))
+					g.cpu_auto = factory_auto;
+				if (regulated)
+					g.cpu_auto_own_rate = std::clamp(base.cpu_auto, -6, 0);
+			}
 			int skip = 5;
 			if (get_int("Forja", "SaltarCuadros", &skip))
 				g.gs_skip = skip == 1 ? 5 : skip;
@@ -532,6 +545,10 @@ namespace PS4GameMenu
 				}
 			});
 			g.own = g.own || saved;
+			if (saved && row == 0 && g.cpu_auto_own_rate <= 0)
+				g.cpu_auto = g.cpu_auto_own_rate;
+			if (saved && row <= 1)
+				g.cpu_auto_own_rate = 1; // the row is the player's own now, or already right
 			ProbeLog("Game menu: %s %08X row %u changed from the library, saved=%d\n", g.serial.c_str(), g.crc, row, saved ? 1 : 0);
 		}
 
@@ -941,6 +958,30 @@ namespace PS4GameMenu
 			std::sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.name < b.name; });
 			orbis_stage("game library listed (covers loaded)");
 			return items;
+		}
+
+		// Forja SX2 (2026-12-22): the automatic test's game by its serial: every image in the folder that has it (a mod or a
+		// translation can keep the original's serial). Without covers: Scan decodes every one.
+		void FindSerialInFolder(const char* folder, const std::string& serial, std::vector<Item>& found)
+		{
+			DIR* dir = opendir(folder);
+			if (!dir)
+				return;
+			while (dirent* entry = readdir(dir))
+			{
+				const std::string name(entry->d_name);
+				if (!HasGameExtension(name))
+					continue;
+				const std::string path = std::string(folder) + "/" + name;
+				struct stat info{};
+				if (stat(path.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0)
+					continue;
+				Item item{name.substr(0, name.find_last_of('.')), path, {}, false, {}};
+				ReadImageInfo(item);
+				if (item.serial == serial)
+					found.push_back(std::move(item));
+			}
+			closedir(dir);
 		}
 
 		bool ContainsPath(const std::vector<std::string>& paths, const std::string& path)
@@ -2771,6 +2812,7 @@ namespace PS4GameMenu
 					case ROW_FRAME_PUSH:
 					case ROW_FG_MARGIN: // compilation 136
 					case ROW_LIGHT_GFX: // 224 in the app
+					case ROW_GS_REPEAT: // 322 in the app (test version)
 					case ROW_CPU_SEAMLESS: // a chip with a smooth wave (compilation 128)
 						draw->AddLine(ip(-10, -10), ip(10, -10), icon_line, lw);
 						draw->AddLine(ip(10, -10), ip(10, 10), icon_line, lw);
@@ -2861,6 +2903,7 @@ namespace PS4GameMenu
 						draw->AddTriangleFilled(ip(-5, -6), ip(-5, 6), ip(7, 0), icon_line);
 						break;
 					case ROW_FRAME_GEN:
+					case ROW_FREE_FRAME: // 404 in the app
 					case ROW_FG_PASS: // 229 in the app
 						draw->AddRect(ip(-15, -12), ip(5, 6), icon_line, 2 * scale, lw, 0);
 						draw->AddRect(ip(-5, -6), ip(15, 12), icon_line, 2 * scale, lw, 0);
@@ -2952,7 +2995,7 @@ namespace PS4GameMenu
 					return T("AJUSTAR");
 				if (row == ROW_ASPECT || row == ROW_VIDEO_MODE || row == ROW_CORES || row == ROW_CPU_AUTO || row == ROW_FRAME_GEN || row == ROW_FG_PASS ||
 				    row == ROW_SHARPNESS || row == ROW_DEINTERLACE || row == ROW_TEXTURE_FILTER || row == ROW_GS_SKIP || row == ROW_CROWD || row == ROW_CYCLE_SKIP ||
-				    row == ROW_SPEED_LIMIT || row == ROW_SAFE_MODE)
+				    row == ROW_SPEED_LIMIT || row == ROW_FREE_FRAME || row == ROW_SAFE_MODE)
 					return T("ELEGIR");
 				if (row == ROW_REPORT_ISSUE || row == ROW_REPORT_WHERE) // compilation 82: X sends the report from here too; 98: and the last
 					return T("ELEGIR  ·  X");
@@ -2963,7 +3006,7 @@ namespace PS4GameMenu
 				if (row == ROW_PATCH || row == ROW_CHEATS || row == ROW_CHANGE_DISC || row == ROW_REPORT)
 					return T("ELEGIR  ·  X");
 				if (row == ROW_TEXTURES || row == ROW_DRAW_THREAD || row == ROW_SW_JIT || row == ROW_FPU_EXACT || row == ROW_IOP_FAST ||
-				    row == ROW_IOP_SLEEP || row == ROW_CPU_AUTO_UP || row == ROW_FAST_CODE_CHECK || row == ROW_VU1_FAST || row == ROW_EFFECTS_AHEAD || row == ROW_SKIP_REPEATS || row == ROW_CPU_SEAMLESS || row == ROW_DISC_NO_WAIT || row == ROW_CODE_AHEAD || row == ROW_VU_JUMPS || row == ROW_FRAME_PUSH || row == ROW_FG_MARGIN || row == ROW_LIGHT_GFX) // 122; 124; 126; 127; 128; 130; 132; 136; 224
+				    row == ROW_IOP_SLEEP || row == ROW_CPU_AUTO_UP || row == ROW_FAST_CODE_CHECK || row == ROW_VU1_FAST || row == ROW_EFFECTS_AHEAD || row == ROW_SKIP_REPEATS || row == ROW_CPU_SEAMLESS || row == ROW_DISC_NO_WAIT || row == ROW_CODE_AHEAD || row == ROW_VU_JUMPS || row == ROW_FRAME_PUSH || row == ROW_FG_MARGIN || row == ROW_LIGHT_GFX || row == ROW_GS_REPEAT) // 122; 124; 126; 127; 128; 130; 132; 136; 224; 322
 					return T("ELEGIR");
 				if (row == ROW_NET_MODE || row == ROW_NET_UPNP) // compilation 144
 					return T("ELEGIR");
@@ -2984,15 +3027,15 @@ namespace PS4GameMenu
 			const unsigned total_rows = TAB_FIRST_ROW[TAB_COUNT];
 			// Compilation 131: a hidden row takes no place (PS4GameMenu::RowHidden).
 			const auto row_offset = [&](unsigned row) {
-				return static_cast<float>(TabOfRow(row) + 1) * HEADER_H + static_cast<float>(VisibleIndex(row)) * ROW_PITCH;
+				return static_cast<float>(VisibleTabs(TabOfRow(row))) * HEADER_H + static_cast<float>(VisibleIndex(row)) * ROW_PITCH;
 			};
-			const float content_h = static_cast<float>(TAB_COUNT) * HEADER_H + static_cast<float>(VisibleIndex(total_rows)) * ROW_PITCH;
+			const float content_h = static_cast<float>(VisibleTabs(TAB_COUNT - 1)) * HEADER_H + static_cast<float>(VisibleIndex(total_rows)) * ROW_PITCH;
 			const float view_h = LIST_BOTTOM - LIST_TOP;
 			// The list scrolls only when the cursor would leave it, keeping one row of room (and the section's header for its first row).
 			static float s_list_scroll = 0.0f;
 			{
 				const unsigned sel = std::min(selected_row, total_rows - 1);
-				const bool first_of_tab = sel == TAB_FIRST_ROW[TabOfRow(sel)];
+				const bool first_of_tab = sel == FirstShownRow(TabOfRow(sel));
 				const float top = row_offset(sel) - (first_of_tab ? HEADER_H : ROW_PITCH);
 				const float bottom = row_offset(sel) + ROW_H + ROW_PITCH;
 				if (top < s_list_scroll)
@@ -3004,6 +3047,8 @@ namespace PS4GameMenu
 			draw->PushClipRect(point(0, LIST_TOP), point(PANEL_W, LIST_BOTTOM), true);
 			for (unsigned tab = 0; tab < TAB_COUNT; tab++)
 			{
+				if (TabHidden(tab)) // 405 in the app: "No tocar"
+					continue;
 				const float hy = LIST_TOP + row_offset(TAB_FIRST_ROW[tab]) - HEADER_H - s_list_scroll;
 				if (hy + HEADER_H >= LIST_TOP && hy <= LIST_BOTTOM)
 				{
@@ -3281,5 +3326,99 @@ namespace PS4GameMenu
 			s_loading_status.clear();
 		});
 		MTGS::WaitGS(false);
+	}
+
+	bool ResolveGame(const std::string& request, std::string& path, GamePlatform& platform, std::string& why)
+	{
+		path.clear();
+		platform = GamePlatform::Unknown;
+		if (request.find('/') == std::string::npos)
+		{
+			std::string serial = request;
+			std::transform(serial.begin(), serial.end(), serial.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+			// The same folders as the library (Settings > Juegos: the internal one, the chosen one or both).
+			const ForjaSettings::Values settings = ForjaSettings::Load();
+			std::vector<Item> found;
+			if (settings.games_source != 2)
+				FindSerialInFolder(Directory, serial, found);
+			if (settings.games_source != 1 && settings.games_folder[0] && std::strcmp(settings.games_folder, Directory) != 0)
+				FindSerialInFolder(settings.games_folder, serial, found);
+			if (found.empty())
+			{
+				why = "no image with serial " + serial + " in the library's folders";
+				return false;
+			}
+			// The library's order (by name), so the same image is chosen every time; more than one is said in the log (the
+			// plan can name the full path instead).
+			std::sort(found.begin(), found.end(), [](const Item& a, const Item& b) { return a.name < b.name; });
+			if (found.size() > 1)
+				ProbeLog("Game menu: %zu images have serial %s; the automatic test uses %s (the first by name)\n", found.size(),
+					serial.c_str(), found.front().path.c_str());
+			path = found.front().path;
+			platform = found.front().platform;
+		}
+		else
+		{
+			struct stat info{};
+			if (stat(request.c_str(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size <= 0)
+			{
+				why = "the file " + request + " is not there";
+				return false;
+			}
+			Item item{{}, request, {}, false, {}};
+			ReadImageInfo(item);
+			path = request;
+			platform = item.platform;
+		}
+		// As the library before a start: an image that does not open stays out (Select's "launch rejected").
+		InputIsoFile image;
+		Error image_error;
+		if (!image.Open(path, &image_error))
+		{
+			why = "the image " + path + " does not open: " + image_error.GetDescription();
+			path.clear();
+			return false;
+		}
+		image.Close();
+		return true;
+	}
+
+	bool StartDirect(const std::string& status)
+	{
+		ProbeLog("STAGE: Game menu skipped (automatic test)\n");
+		if (!MTGS::WaitForOpen())
+		{
+			ProbeLog("Game menu: GS initialization failed\n");
+			return false;
+		}
+		ForjaSettings::Values settings = ForjaSettings::Load();
+		if (!ForjaLang::Use(ForjaLang::IndexOf(settings.language)))
+			ProbeLog("Game menu: the file of language %s is missing; Spanish\n", settings.language);
+		LoadUiAssets();
+		PresentStartupLoading(0, 0.0f);
+		sceSystemServiceHideSplashScreen();
+		// The library reads and deletes it (Select); the next library that opens is a new session.
+		std::remove("/data/ForjaSX2/volver-biblioteca");
+		// Select's last step with start = true, the status saying which test runs.
+		MTGS::RunOnGSThread([status]() {
+			s_visible = false;
+			s_sidebar_focused = false;
+			s_exit_dialog_visible = false;
+			s_exit_confirm = false;
+			s_update_dialog_visible = false;
+			s_language_dialog_visible = false;
+			s_folder_dialog_visible = false;
+			s_items.clear();
+			s_status.clear();
+			s_loading_visible = true;
+			s_loading_carousel = false;
+			s_loading_progress = 10u;
+			s_loading_status = status;
+			ClearCoverTextures();
+			GSPresentCurrentFrame();
+		});
+		MTGS::WaitGS(false);
+		g_forja_menu_active.store(false, std::memory_order_relaxed);
+		return true;
 	}
 } // namespace PS4GameMenu

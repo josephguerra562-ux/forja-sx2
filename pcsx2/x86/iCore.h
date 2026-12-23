@@ -147,6 +147,7 @@ struct _xmmregs
 	u8 mode;
 	u8 needed;
 	u16 counter;
+	u8 finite; // 427 in the app: what it holds is a float that is no NaN nor infinity (iFPU.cpp, the FPU's registers only)
 };
 
 void _initXMMregs();

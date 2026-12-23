@@ -390,6 +390,10 @@ public:
 	public:
 		std::unordered_set<Source*, std::hash<Source*>, std::equal_to<Source*>, OrbisNodeAllocator<Source*>> m_surfaces; // vk-285-125
 		std::array<FastList<Source*>, GS_MAX_PAGES> m_map;
+		// 385 in the app: the pages whose list above isn't empty. Every draw asks about its target's pages one by one (~60 of them, nearly
+		// always empty), and each list is a pointer to memory of its own: two cache lines a page to learn there's nothing there.
+		std::array<u64, GS_MAX_PAGES / 64> m_forja_used{};
+		__fi bool Any(u32 page) const { return ((m_forja_used[page >> 6] >> (page & 63)) & 1) != 0; }
 
 		void Add(Source* s, const GIFRegTEX0& TEX0);
 		void SwapTexture(GSTexture* old_tex, GSTexture* new_tex);
@@ -522,6 +526,75 @@ public:
 	size_t OrbisSourceCount() const { return m_src.m_surfaces.size(); }
 	size_t OrbisHashCacheCount() const { return m_hash_cache.size(); }
 	size_t OrbisSurfaceOffsetCount() const { return m_surface_offset_cache.size(); }
+
+	// 322 in the app (test version), "Dibujo repetido" (pcsx2/ForjaGsRepeat.h): a count of the targets' structural changes. Bumped when
+	// a target is created, deleted, moved to another address or its texture resized, a source's texture swapped or replaced, the
+	// temporary Z recycled, and a GS setting changed.
+	// 340: nothing kept by GSRendererHW points into the cache any more. Every draw finds its source and its targets again, in the
+	// cheap way below, so textures and targets can come and go; this count only says when the targets have to be looked for again.
+	inline static u64 s_forja_rep_epoch = 0;
+	inline static u64 s_forja_rep_bumps[6] = {}; // ForjaGsRepeat::Bump
+	static __fi void ForjaRepBump(int why)
+	{
+		s_forja_rep_epoch++;
+		s_forja_rep_bumps[why]++;
+	}
+	// 445 in the app: a target's memory ends somewhere else. Only textureInsideRT looks at that (ForjaRepWalkTargets).
+	static void ForjaRepEndMoved();
+	// 340: the target of a type that starts at an address, and what was last worked out about it. The answers are compared with the
+	// target as it is now (its areas, its size) or with the pages' number, so a new target in the same memory is no trouble.
+	struct ForjaRepTarget
+	{
+		GSVector4i valid = GSVector4i::cxpr(-1); // the valid area as the short way last left it, with the three below
+		Target* target = nullptr;
+		u64 epoch = ~0ull; // s_forja_rep_epoch when it was looked for
+		u64 tex0 = 0;
+		GSVector2i unscaled = {};
+		u32 end_block = 0;
+		u32 bp = ~0u;
+		u32 count = 0; // how many of this type start there: 0, 1 or 2 (several)
+	};
+	ForjaRepTarget m_forja_rep_target[2][64];
+	__fi ForjaRepTarget& ForjaRepFindTarget(int type, u32 bp)
+	{
+		ForjaRepTarget& e = m_forja_rep_target[type][((bp >> 5) ^ (bp >> 11)) & 63];
+		if (e.epoch != s_forja_rep_epoch || e.bp != bp) [[unlikely]]
+			ForjaRepWalkTargets(e, type, bp);
+		return e;
+	}
+	void ForjaRepWalkTargets(ForjaRepTarget& e, int type, u32 bp);
+	// 340: LookupSource's look in the pages' lists, with the same choices. A target's source, or a match that depends on the area the draw
+	// reads when it was not given, is not returned: found says which.
+	enum ForjaRepFound : int
+	{
+		ForjaRepNone = 0, // no source: LookupSource would make one, or look in the targets
+		ForjaRepUsable,
+		ForjaRepFromTarget,
+		ForjaRepNeedsArea,
+	};
+	Source* ForjaRepFindSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector2i& lod,
+		const GSVector4i* area, int& found);
+	__fi bool ForjaRepIsTemporary(const Source* src) const { return src == m_temporary_source; }
+	// 330: the pages some draw found without any source (its targets' memory: nothing to invalidate there after the draw). A source added
+	// on one of them changes the number and all look again.
+	inline static u32 s_forja_rep_page_gen = 1;
+	inline static u8 s_forja_rep_page[GS_MAX_PAGES] = {};
+	struct ForjaRepUnder // 340: by address
+	{
+		u32 bp = ~0u;
+		u32 gen = 0; // s_forja_rep_page_gen when no source was found in the pages from bp
+		u32 pages = 0;
+		u32 wait = 0; // draws before looking again when there was one
+	};
+	ForjaRepUnder m_forja_rep_under[64];
+	bool ForjaRepNoSources(u32 first_page, u32 pages);
+	// 330: the size GetTargetSize gives is already the targets' own (max) for any draw up to bound, so nothing grows: only the list's
+	// order and the age, done here. False: work it out.
+	bool ForjaRepSizeSettled(u32 bp, u32 fbw, u32 psm, const GSVector2i& bound, const GSVector2i& max);
+	// GetTargetSize without its side effects (the list's order, the age, the size it grows to).
+	GSVector2i ForjaRepPeekTargetSize(u32 bp, u32 fbw, u32 psm, s32 min_width, s32 min_height, bool can_expand) const;
+	// The short way leaves the lists as the lookups would: the targets to the front (the source: ForjaRepFindSource).
+	void ForjaRepTouch(Target* rt, Target* ds, bool ds_used);
 
 	GSTextureCache();
 	~GSTextureCache();

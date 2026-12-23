@@ -143,7 +143,7 @@ bool mVUIsReservedCOP2(int hostreg)
 	void recV##f() \
 	{ \
 		iFlushCall(FLUSH_FOR_POSSIBLE_MICRO_EXEC); \
-		ForjaCycleAddClear(ptr64[&cpuRegs.cycle]); \
+		ForjaCycleAddClearMem(); \
 		recCall(V##f); \
 	}
 
@@ -331,9 +331,9 @@ static void COP2_Interlock(bool mBitSync)
 		{
 			iFlushCall(FLUSH_FOR_POSSIBLE_MICRO_EXEC);
 			_freeX86reg(eax);
-			xMOV(rax, ptr64[&cpuRegs.cycle]);
+			ForjaCycleLoad(rax);
 			ForjaCycleAddClear(rax);
-			xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+			ForjaCycleStore(rax); // update cycles
 
 			xTEST(ptr32[&VU0.VI[REG_VPU_STAT].UL], 0x1);
 			xForwardJZ32 skipvuidle;
@@ -366,9 +366,9 @@ static void mVUSyncVU0()
 {
 	iFlushCall(FLUSH_FOR_POSSIBLE_MICRO_EXEC);
 	_freeX86reg(eax);
-	xMOV(rax, ptr64[&cpuRegs.cycle]);
+	ForjaCycleLoad(rax);
 	ForjaCycleAddClear(rax);
-	xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+	ForjaCycleStore(rax); // update cycles
 
 	xTEST(ptr32[&VU0.VI[REG_VPU_STAT].UL], 0x1);
 	xForwardJZ32 skipvuidle;
@@ -827,9 +827,7 @@ void recLQC2()
 	}
 	else
 	{
-		_eeMoveGPRtoR(arg1regd, _Rs_);
-		if (_Imm_ != 0)
-			xADD(arg1regd, _Imm_);
+		ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_); // 425 in the app
 		xAND(arg1regd, ~0xF);
 
 		xmmreg = vtlb_DynGenReadQuad(128, arg1regd.GetId(), alloc_cb);
@@ -863,9 +861,7 @@ void recSQC2()
 	}
 	else
 	{
-		_eeMoveGPRtoR(arg1regd, _Rs_);
-		if (_Imm_ != 0)
-			xADD(arg1regd, _Imm_);
+		ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_); // 425 in the app
 		xAND(arg1regd, ~0xF);
 
 		vtlb_DynGenWrite(128, true, arg1regd.GetId(), ftreg);

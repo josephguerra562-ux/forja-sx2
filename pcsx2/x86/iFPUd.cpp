@@ -5,6 +5,7 @@
 #include "R5900OpcodeTables.h"
 #include "common/emitter/x86emitter.h"
 #include "iR5900.h"
+#include "x86/ForjaSumas.h"
 
 /* This is a version of the FPU that emulates an exponent of 0xff and overflow/underflow flags */
 
@@ -336,6 +337,23 @@ FPURECOMPILE_CONSTCODE(ABS_S, XMMINFO_WRITED | XMMINFO_READS);
 //------------------------------------------------------------------
 void FPU_ADD_SUB(int tempd, int tempt) //tempd and tempt are overwritten, they are floats
 {
+	// 445 in the app, "Sumas sin saltos" with "FPU exacto" (157 editions ask for it): the same two masks from the table (ForjaSumas.h), as
+	// iFPU.cpp does. What is added, in double precision, is the caller's.
+	if (g_forja_fast_add_active)
+	{
+		const xRegisterSSE d(tempd), t(tempt), a(_allocTempXMMreg(XMMT_FPS)), b(_allocTempXMMreg(XMMT_FPS));
+		xPAND(a, d, ptr128[s_forja_exponent]);
+		xPAND(b, t, ptr128[s_forja_exponent]);
+		xPSUB.D(a, b); // the difference in bits 23-31
+		xPSRL.D(a, 21); // times 4, modulo 512
+		xMOVD(eax, a);
+		xAND.PS(d, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.d), rax)]);
+		xAND.PS(t, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.t), rax)]);
+		_freeXMMreg(a.GetId());
+		_freeXMMreg(b.GetId());
+		return;
+	}
+
 	const int xmmtemp = _allocTempXMMreg(XMMT_FPS); //temporary for anding with regd/regt
 	xMOVD(ecx, xRegisterSSE(tempd)); //receives regd
 	xMOVD(eax, xRegisterSSE(tempt)); //receives regt

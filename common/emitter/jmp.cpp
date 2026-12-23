@@ -25,17 +25,29 @@ namespace x86Emitter
 	{
 		// Jumps are always wide and don't need the rex.W
 		if (!isJmp)
+		{
 			xCallsEmitted++; // 215 in the app
+			if (xCallWrap) // 423 in the app
+				xCallWrap(true);
+		}
 		xOpWrite(0, 0xff, isJmp ? 4 : 2, absreg.GetNonWide());
+		if (!isJmp && xCallWrap)
+			xCallWrap(false);
 	}
 	void xImpl_JmpCall::operator()(const xIndirectNative& src) const
 	{
 		// Jumps are always wide and don't need the rex.W
 		if (!isJmp)
+		{
 			xCallsEmitted++; // 215 in the app
+			if (xCallWrap) // 423 in the app
+				xCallWrap(true);
+		}
 		EmitRex(0, xIndirect32(src.Base, src.Index, 1, 0));
 		xWrite8(0xff);
 		EmitSibMagic(isJmp ? 4 : 2, src);
+		if (!isJmp && xCallWrap)
+			xCallWrap(false);
 	}
 
 	const xImpl_JmpCall xJMP = {true};

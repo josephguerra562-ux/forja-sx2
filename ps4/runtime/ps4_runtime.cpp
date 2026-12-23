@@ -22,6 +22,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
 #include <atomic>
 #include <sys/types.h>
@@ -36,6 +37,7 @@ int32_t sceKernelMapNamedFlexibleMemory(void** addr, size_t len, int32_t prot, i
 int32_t sceKernelMapNamedSystemFlexibleMemory(void** addr, size_t len, int32_t prot, int32_t flags,
                                               const char* name);
 size_t sceKernelGetDirectMemorySize(void);
+int32_t sceKernelReleaseDirectMemory(off_t start, size_t len);
 int32_t sceKernelAllocateDirectMemory(off_t start, off_t end, size_t len, size_t align, int32_t type,
                                       off_t* physOut);
 int32_t sceKernelMapDirectMemory(void** addr, size_t len, int32_t prot, int32_t flags, off_t phys,
@@ -187,6 +189,29 @@ mspace mapAndCreate(bool systemPool, size_t size) {
     return createMspace(systemPool ? "system flexible memory" : "flexible memory", base, size);
 }
 
+// Forja SX2 (418 in the app, "Memoria en páginas grandes"): the heap on direct memory, 2 MiB aligned in both addresses: the kernel maps it with
+// its 2 MiB pages, one entry of the TLB instead of 512. The threads' queues (VU1, GIF, GS), the VU's memory and the recompilers' tables live
+// here. /data/ForjaSX2/vm-monton-chico keeps the flexible memory. Direct memory is a pool apart (the GPU's); it is not cleared by the kernel.
+mspace mapLargePages(size_t size) {
+    off_t phys = 0;
+    if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), size, 2 * MB, 0, &phys) != 0)
+        return nullptr;
+    void* guard = reserveAwayFromKernel(size + 4 * MB); // 2 MiB or more in front stay inaccessible, as in mapAndCreate
+    if (!guard) {
+        sceKernelReleaseDirectMemory(phys, size); // 1.10: the GPU's pool gets it back
+        return nullptr;
+    }
+    void* base = reinterpret_cast<void*>((reinterpret_cast<uintptr_t>(guard) + 4 * MB - 1) & ~(uintptr_t(2 * MB) - 1));
+    const int32_t ret = sceKernelMapDirectMemory(&base, size, PROT_CPU_RW, MAP_FIXED_FLAG, phys, 2 * MB);
+    if (ret != 0) {
+        heapLog("[dolphin] heap: mapping %zu MiB in large pages failed (0x%x)\n", size / MB, ret);
+        sceKernelReleaseDirectMemory(phys, size);
+        return nullptr;
+    }
+    memset(base, 0, size);
+    return createMspace("direct memory in large pages", base, size);
+}
+
 // Last resort (PSChrome's heap): direct memory.
 mspace createDirectHeap(size_t size) {
     off_t phys = 0;
@@ -214,6 +239,10 @@ mspace createHeap() {
     // Not all of it: the kernel's own objects ("ScePthread internal memory") and the system libc
     // heap that Sony modules (Piglet's shader compiler) grow on demand come from the same pool.
     // With a 1 GiB heap, compiling Dolphin's larger shaders ran the system out of memory.
+    if (access("/data/ForjaSX2/vm-monton-chico", F_OK) != 0) {
+        if (mspace msp = mapLargePages(512 * MB))
+            return msp;
+    }
     const size_t systemSizes[] = {512 * MB, 384 * MB, 256 * MB, 192 * MB, 128 * MB};
     for (size_t size : systemSizes) {
         if (mspace msp = mapAndCreate(true, size))

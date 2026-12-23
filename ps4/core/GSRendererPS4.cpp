@@ -3,6 +3,7 @@
 
 // (AI-assisted) PS4 build variant based on the upstream shared GS renderer.
 
+#include "ps4/core/ThreadAffinityPS4.h"
 #include "ImGui/FullscreenUI.h"
 #include "ImGui/ImGuiManager.h"
 #include "GS/Renderers/Common/GSRenderer.h"
@@ -173,6 +174,10 @@ extern void ProbeLog(const char* format, ...);
 static u32 s_forja_pace[6] = {}; // frames of the game that lasted 1, 2, 3, 4, 5 and 6+ vsyncs
 static u32 s_forja_pace_logged[6] = {};
 static u32 s_forja_pace_run = 0;
+// 321 in the app: the frames of the game Saltar cuadros left out (not drawn), counted in VSync next to g_forja_gs_skipped_frames (which the
+// EE thread empties with exchange). The frame pacing counts every frame of the game, drawn or not: left_out says how many weren't drawn.
+// Both on the GS thread, never reset.
+static u32 s_forja_left_out_total = 0, s_forja_left_out_logged = 0;
 
 void ForjaLogFramePacing()
 {
@@ -184,12 +189,20 @@ void ForjaLogFramePacing()
 		s_forja_pace_logged[i] = s_forja_pace[i];
 		frames += counts[i];
 	}
+	const u32 left_out = s_forja_left_out_total - s_forja_left_out_logged; // 321 in the app
+	s_forja_left_out_logged = s_forja_left_out_total;
 	if (frames < 10)
 		return;
 	// The share of frames of the most common length: 100 % is even pacing.
 	const u32 top = *std::max_element(counts, counts + 6);
-	ProbeLog("Frame pacing: game frames that lasted 1/2/3/4/5/6+ vsyncs: %u %u %u %u %u %u (even: %.0f %%)\n", counts[0], counts[1],
-		counts[2], counts[3], counts[4], counts[5], 100.0 * top / frames);
+	ProbeLog("Frame pacing: game frames that lasted 1/2/3/4/5/6+ vsyncs: %u %u %u %u %u %u (even: %.0f %%) left_out=%u\n", counts[0],
+		counts[1], counts[2], counts[3], counts[4], counts[5], 100.0 * top / frames, left_out);
+}
+
+// 321 in the app: the frames left out so far, for the session's summary (HostVM.cpp, on the GS thread too).
+u32 ForjaGsLeftOutTotal()
+{
+	return s_forja_left_out_total;
 }
 
 // GS thread, GSRendererHW::Draw: whether a draw's framebuffer is one the TV is showing these days (ForjaNoteDisplayed).
@@ -794,6 +807,9 @@ static void CompressAndWriteScreenshot(std::string filename, u32 width, u32 heig
 	std::unique_lock lock(s_screenshot_threads_mutex);
 	s_screenshot_threads.emplace_back([key = std::move(key), filename = std::move(filename), image = std::move(image),
 										  quality = GSConfig.ScreenshotQuality]() {
+		// 2026-12-22: it inherited the GS thread's core and took half of it for 20 s. 414 in the app: with the helpers' priority it took
+		// turns with the flip, the disc reader and the log, and the game went at 3-5 FPS for the 12 s that a picture took.
+		PS4ThreadAffinity::PinCurrentThreadToSpareTime("screenshot");
 		if (image.SaveToFile(filename.c_str(), quality))
 		{
 			if (!GSDumpReplayer::IsRunner())
@@ -1216,6 +1232,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				if (g_forja_gs_skip_drawing)
 				{
 					g_forja_gs_skipped_frames.fetch_add(1, std::memory_order_relaxed);
+					s_forja_left_out_total++; // 321 in the app: for the frame pacing line (GS thread)
 					if (guard)
 						s_forja_guard.Chosen(s_forja_hidden_total);
 					// Compilation 146: the picture on the TV is the one this frame draws into: hidden from now (its draws mark it cut).

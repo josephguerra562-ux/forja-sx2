@@ -3,6 +3,8 @@
 
 // (AI-assisted) Small POSIX host layer for the OpenOrbis interpreter POC.
 
+#include "MemoryMapPS4.h"
+
 #include "common/Assertions.h"
 #include "common/HostSys.h"
 
@@ -23,8 +25,14 @@ extern "C" size_t sceKernelGetDirectMemorySize(void);
 extern "C" int sceKernelReserveVirtualRange(void** addr, size_t size, int flags, size_t alignment);
 extern "C" int sceKernelMmap(void* addr, size_t size, int prot, int flags, int fd, off_t offset, void** result);
 extern "C" int sceKernelMunmap(void* addr, size_t size);
+extern "C" int sceKernelMprotect(const void* addr, size_t size, int prot);
 
 static constexpr size_t ORBIS_FASTMEM_AREA_SIZE = 0x100000000ULL;
+// 425 in the app, "Direcciones directas" (iR5900.cpp, ForjaDirectAddress): the EE's code may reach up to 2 GiB below the area (a register
+// with an address from 0x80000000 up, sign extended) and 32 KiB to either side (the instruction's offset). Both sides are address space
+// kept with nothing in it, so such an access is a fault as any other of the fast memory's (vtlb.cpp, vtlb_BackpatchLoadStore).
+static constexpr size_t FORJA_FASTMEM_BELOW = 0x80200000ULL, FORJA_FASTMEM_ABOVE = 0x200000ULL;
+bool g_forja_fastmem_guards = false;
 static constexpr int ORBIS_MAP_FIXED = 0x10;
 
 // (AI-assisted) Minimal PS4 frontends can link this backend; a frontend's diagnostic logger overrides it.
@@ -79,7 +87,8 @@ void HostSys::MemProtect(void* baseaddr, size_t size, const PageProtectionMode& 
 	if (mode.CanExecute())
 		prot |= PROT_EXEC;
 
-	if (mprotect(baseaddr, size, prot) != 0)
+	// 418 in the app: the PS2's memory may be direct memory now; if the plain call does not take it, the kernel library's.
+	if (mprotect(baseaddr, size, prot) != 0 && sceKernelMprotect(baseaddr, size, prot) != 0)
 		pxFail("mprotect() failed on PS4");
 }
 
@@ -131,7 +140,12 @@ SharedMemoryMappingArea::~SharedMemoryMappingArea()
 {
 	pxAssertRel(m_num_mappings == 0, "Shared views must be removed before area release");
 	if (m_size == ORBIS_FASTMEM_AREA_SIZE)
-		pxAssertRel(sceKernelMunmap(m_base_ptr, m_size) == 0, "Cannot release PS4 Fastmem virtual range");
+	{
+		const bool guards = g_forja_fastmem_guards; // 425 in the app
+		g_forja_fastmem_guards = false;
+		pxAssertRel(sceKernelMunmap(guards ? m_base_ptr - FORJA_FASTMEM_BELOW : m_base_ptr, guards ? m_size + FORJA_FASTMEM_BELOW + FORJA_FASTMEM_ABOVE : m_size) == 0,
+			"Cannot release PS4 Fastmem virtual range");
+	}
 	else
 		pxAssertRel(munmap(m_base_ptr, m_size) == 0, "Cannot release PS4 shared mapping area");
 }
@@ -145,7 +159,16 @@ std::unique_ptr<SharedMemoryMappingArea> SharedMemoryMappingArea::Create(size_t 
 	if (size == ORBIS_FASTMEM_AREA_SIZE)
 	{
 		void* base = nullptr;
-		const int rc = sceKernelReserveVirtualRange(&base, size, 0, 0);
+		int rc = sceKernelReserveVirtualRange(&base, size + FORJA_FASTMEM_BELOW + FORJA_FASTMEM_ABOVE, 0, 0x200000); // 425 in the app
+		g_forja_fastmem_guards = rc == 0 && base;
+		if (g_forja_fastmem_guards)
+			base = static_cast<u8*>(base) + FORJA_FASTMEM_BELOW;
+		else
+		{
+			std::printf("[PS4] Fastmem with room on both sides (425): 0x%x, without it\n", static_cast<unsigned>(rc));
+			base = nullptr;
+			rc = sceKernelReserveVirtualRange(&base, size, 0, 0x200000); // 418 in the app: 2 MiB aligned, for its large pages
+		}
 		std::printf("[PS4] Fastmem virtual reservation: size=%zu rc=0x%x base=%p\n", size,
 			static_cast<unsigned>(rc), rc == 0 ? base : nullptr);
 		std::fflush(stdout);
@@ -169,6 +192,13 @@ u8* SharedMemoryMappingArea::Map(void* file_handle, size_t file_offset, void* ma
 	const int prot = (mode.CanRead() ? PROT_READ : 0) | (mode.CanWrite() ? PROT_WRITE : 0) | (mode.CanExecute() ? PROT_EXEC : 0);
 	if (m_size == ORBIS_FASTMEM_AREA_SIZE)
 	{
+		if (file_handle == FORJA_DIRECT_MEMORY_HANDLE) // 418 in the app
+		{
+			if (!ForjaMapDirectView(map_base, file_offset, map_size, prot))
+				return nullptr;
+			m_num_mappings++;
+			return static_cast<u8*>(map_base);
+		}
 		const int fd = file_handle ? static_cast<int>(reinterpret_cast<intptr_t>(file_handle)) : -1;
 		const int flags = (file_handle ? MAP_SHARED : MAP_PRIVATE | MAP_ANONYMOUS) | MAP_FIXED;
 		void* mapped = map_base;

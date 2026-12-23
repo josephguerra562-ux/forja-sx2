@@ -3,6 +3,7 @@
 
 #include "Common.h"
 #if defined(PCSX2_PS4)
+#include "ForjaSinEE.h" // 344 in the app
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
 #endif
 #include "GS.h"
@@ -27,6 +28,9 @@ void vif0Reset()
 void vif1Reset()
 {
 #if defined(PCSX2_PS4)
+	if (g_forja_sinee_viva) // 344 in the app
+		ForjaSinEE::Corta();
+	ForjaSinEE::Rearma(); // a game starts: its first chains are checked first
 	ForjaVifT::Discard(); // 196 in the app (195: drained only)
 #endif
 	/* Reset the whole VIF, meaning the internal pcsx2 vars, and all the registers */
@@ -54,6 +58,12 @@ bool SaveStateBase::vif0Freeze()
 bool SaveStateBase::vif1Freeze()
 {
 #if defined(PCSX2_PS4)
+	if (IsLoading()) // 344 in the app: the chain running is another one's, and the game's place too (cut before: SaveState.cpp, PreLoadPrep)
+	{
+		if (g_forja_sinee_viva)
+			ForjaSinEE::Corta();
+		ForjaSinEE::Rearma();
+	}
 	if (IsLoading())
 		ForjaVifT::Discard(); // 196 in the app: the state is replaced
 	else
@@ -362,6 +372,8 @@ _vifT __fi bool vifWrite32(u32 mem, u32 value)
 #if defined(PCSX2_PS4)
 	if (idx)
 		ForjaVifT::FullDrain(1); // 195 in the app
+	if (idx && g_forja_sinee_viva) // 344 in the app: the game writes the VIF1 with a chain running: the usual way until its end
+		ForjaSinEE::Toca();
 #endif
 	vifStruct& vif = GetVifX;
 

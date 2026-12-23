@@ -7,6 +7,7 @@
 #include "IopDma.h"
 #include "Common.h"
 #include "R3000A.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 using namespace R3000A;
 
@@ -47,6 +48,9 @@ void spu2Irq()
 
 void iopIntcIrq(uint irqType)
 {
+	// 336 in the app: before the write, so that an access from the EE nobody joined for is seen (and joined) here even with the interrupt
+	// masked: iopTestIntc returns before its own look then.
+	(void)ForjaIop::SoyElIop();
 	psxHu32(HW_ISTAT) |= 1 << irqType;
 	iopTestIntc();
 }

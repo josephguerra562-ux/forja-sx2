@@ -14,6 +14,13 @@ extern std::atomic<int> g_forja_vu1_mano;
 // done by hand too when no triangle needs the real clipper. 0 off, 1 on, 2 A/B through "Copia A/B" (B with it). Its own comparisons:
 // armed after 64 clean ones; a mismatch turns off only this part.
 extern std::atomic<int> g_forja_vu1_mano_recorte;
+// 331 in the app, "Recortador a mano" ([Forja] VU1RecorteMano): over that one, the runs with a triangle for the real clipper by hand
+// too. 0 off, 1 only compared with microVU (whose result is kept), 2 used once 256 of them came out the same in everything (memory,
+// registers, XGKICKs and cycles), one run in 256 still compared, 3 A/B through "Copia A/B" (B with it). The first difference turns off
+// only this part.
+extern std::atomic<int> g_forja_vu1_recorte_real;
+// 331: null but inside a comparison: mVU_XGKICK_ calls it with the address before it sends the packet.
+extern void (*g_forja_vu1_kick_hook)(u32 addr);
 
 // The VU thread, before a run that starts at 0x05b0 (MTVU.cpp). true: the run was done here (by hand, or by microVU inside a
 // comparison) and VU1.cycle holds its cycles; false: run microVU as always.

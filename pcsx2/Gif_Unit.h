@@ -21,6 +21,11 @@ extern std::atomic<u32> g_forja_gif_exceeded;
 // 218 in the app, "XGKICK en una pasada" ([Forja] VU1XgkickUnaPasada; Gif_Unit.cpp; read by mVU_XGKICK_ on the VU thread): the
 // packet's tags are walked once in VU1 memory. Counts written only by the VU thread (plain stores), for the main.cpp meter.
 extern std::atomic<bool> g_forja_xgkick_one;
+// 379 in the app (test version), "VU1 ligero" ([Forja] VU1Ligero, ps4/vm/main.cpp): the VU thread's own costs around each program, less.
+// Here, a packet of one tag whose registers are already known to have no A+D is measured without taking the tag apart.
+extern std::atomic<int> g_forja_vu1_ligero;
+extern u32 g_forja_quick_checked, g_forja_quick_wrong;
+extern s32 g_forja_pend_read, g_forja_pend; // 381: PATH1's packets the VU thread hasn't told the MTGS yet (their bytes, how many)
 extern std::atomic<u64> g_forja_xgk_packets, g_forja_xgk_ad, g_forja_xgk_handler;
 
 struct GS_Packet;
@@ -252,6 +257,7 @@ struct Gif_Path
 	GIF_PATH_STATE state;        // Path State
 	Gif_Path_MTVU mtvu;          // Must be last for saved states
 
+	static void ForjaLayout(); // 381 in the app: checks that no member came after mtvu (Gif_Unit.cpp)
 	Gif_Path() { Reset(); }
 	~Gif_Path() { _aligned_free(buffer); }
 
@@ -290,7 +296,25 @@ struct Gif_Path
 	}
 
 	bool isMTVU() const { return !idx && THREAD_VU1; }
-	s32 getReadAmount() { return readAmount.load(std::memory_order_acquire) + gsPack.readAmount; }
+	s32 getReadAmount() { return readAmount.load(std::memory_order_acquire) + gsPack.readAmount + (idx ? 0 : g_forja_pend_read); }
+
+	// 381 in the app, "VU1 ligero": the packets of up to 8 of a list's programs told to the MTGS at once (readAmount and semaXGkick are on
+	// lines the GS thread also writes: two locked adds a program). The VU thread's; ForjaFlushBatchMTVU before it waits on anything.
+	// NO member may be added to this struct: gifPathFreeze saves all of it but mtvu, and every save state would stop loading.
+	void ForjaFlushBatchMTVU(); // MTVU.cpp
+	__fi void ForjaFinishBatchMTVU()
+	{
+		g_forja_pend_read += gsPack.size + gsPack.readAmount;
+		while (!mtvu.gsPackQueue.push(gsPack))
+		{
+			ForjaFlushBatchMTVU();
+			_mm_pause();
+		}
+		gsPack.Reset();
+		gsPack.offset = curOffset;
+		if (++g_forja_pend >= 8)
+			ForjaFlushBatchMTVU();
+	}
 	bool hasDataRemaining() const { return curOffset < curSize; }
 	bool isDone() const { return isMTVU() ? !g_orbis_gif_fake.count[GIF_PATH_1] : (!hasDataRemaining() && (state == GIF_PATH_IDLE || state == GIF_PATH_WAIT)); }
 
@@ -303,6 +327,8 @@ struct Gif_Path
 	void mtgsReadWait(s32 target)
 	{
 		const unsigned long long wait_t0 = __builtin_ia32_rdtsc();
+		if (!idx && (g_forja_pend_read || g_forja_pend)) // 381 in the app
+			ForjaFlushBatchMTVU();
 		const bool waited = !isMTVU() && Gif_MTGS_WaitRead(readAmount, gsPack.readAmount, target);
 		g_forja_gif_wait_ticks[idx] += __builtin_ia32_rdtsc() - wait_t0;
 		if (waited)
@@ -697,6 +723,27 @@ struct Gif_Unit
 				return curSize;
 			}
 		}
+	}
+
+	// 379 in the app, "VU1 ligero": ForjaXgkickWalk's size for one PACKED tag with EOP and a register list seen before without A+D; 0: walk it.
+	__fi u32 ForjaXgkickQuick(u8* pMem, u32 offset)
+	{
+		// 381: the first word by itself (the program has just written it: a wider read would wait for that write to reach the cache).
+		u32 first, up;
+		u64 regs;
+		std::memcpy(&first, &pMem[offset & 0x3fffu], 4);
+		std::memcpy(&up, &pMem[(offset & 0x3fffu) + 4], 4);
+		if (!(first & 0x8000u) || (up & 0x0c000000u)) // no EOP, or not PACKED
+			return 0;
+		std::memcpy(&regs, &pMem[(offset & 0x3fffu) + 8], 8);
+		const u32 nreg = up >> 28, nregs = nreg ? nreg : 16;
+		u64 x = regs ^ 0xeeeeeeeeeeeeeeeeull; // a digit of the list that is A+D (0xe) becomes 0
+		if (nreg)
+			x |= ~0ull << (nreg * 4);
+		if ((x - 0x1111111111111111ull) & ~x & 0x8888888888888888ull)
+			return 0;
+		const u32 size = 16 + (first & 0x7fffu) * nregs * 16;
+		return size < 0x4000 ? size : 0;
 	}
 
 	// Returns GS Packet Size in bytes

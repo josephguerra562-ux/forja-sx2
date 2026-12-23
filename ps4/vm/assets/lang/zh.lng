@@ -1126,8 +1126,8 @@ tr: 是(更慢:此游戏不需要)
 es: FPU exacto:  < %s >
 tr: 精确 FPU：  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: 测试：游戏的小数运算，精确但更慢。游戏数据库会在部分游戏（Bully）中为一个具体细节打开它。设为否可能更快；如果出现问题，请改回是。仅为此游戏保存
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: 游戏的小数计算，精确但更慢。有些游戏在某个地方需要它：在 Bully 中，选择“是”才能拿到奖杯柜里的瓶子（第 2 章，Hattrick 对 Galloway），之后再改回“否”。为此游戏保存
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: IOP 快速写入：  < %s >
@@ -1185,6 +1185,18 @@ tr: 轻量画面:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: 测试：纹理不用远处的层级（mipmaps），颜色混合降到最低，让 GS 的工作更少。远处会显得更粗糙，水的颜色可能改变。仅为此游戏保存
+
+es: Medir
+tr: 测量
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: 重复绘制:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: 测试 (322)：当游戏以与上一次相同的状态重复绘制时（Dragon Ball），GS 可以跳过纹理查找和绘制准备。测量只计数和比较，不改变任何东西；是 则使用它；A/B 每两个窗口切换一次以便测量。如果发现差异，会自动关闭，直到重新启动游戏。仅为此游戏保存
 
 es: Código listo al arrancar:  < %s >
 tr: 启动时准备程序：  < %s >
@@ -1332,6 +1344,9 @@ tr: 在视频中
 
 es: %d/%m a las %H:%M
 tr: %m月%d日 %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: 自动测试：第 %d 步，共 %d 步
 
 es: Reportar este juego:  < %s >
 tr: 报告此游戏：  < %s >
@@ -1620,3 +1635,9 @@ tr: 减少特效：屏幕后处理（实验）
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: 去掉游戏在单独图像中绘制的特效（光晕、模糊、反射）。如果缺了重要内容，请关闭
+
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS（能达到时）：  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: 游戏每秒最多 30 帧。选择“是”时，在主机能力足够的地方会超过 30，最高 60，速度不变。如果游戏出现异常，或你更喜欢稳定的 30，请选择“否”。为此游戏保存

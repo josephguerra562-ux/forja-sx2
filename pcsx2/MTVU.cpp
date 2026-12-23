@@ -4,7 +4,10 @@
 #include "Common.h"
 #if defined(PCSX2_PS4)
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
+#include "ForjaSinEE.h" // 344 in the app, "Cadena sin el EE"
 #include "ForjaVU1Mano.h" // 235 in the app, "VU1 a mano"
+#include "ForjaVU1Mano2120.h" // 347 in the app, "VU1 a mano (Bully)"
+#include "ForjaVU1ManoShadow.h" // 362 in the app, "VU1 a mano (Shadow)"
 #endif
 #include "Gif_Unit.h"
 #include "MTVU.h"
@@ -94,6 +97,9 @@ namespace
 		u32 runs = 0;
 	};
 	ForjaVU1Program s_forja_vu1_programs[2048]; // by start address / 8
+	u32 s_forja_vu1_ligero_pick = 0x2545f491u; // 379 in the app
+	u64 s_forja_upk_pasos = 0, s_forja_upk_slow = 0; // 379 in the app: the lists' steps, and their UNPACKs that went the usual way
+	u32 s_forja_upk_checked = 0, s_forja_upk_wrong = 0, s_forja_upk_tramos = 0; // 395 in the app: the quick ones looked for the old way too
 	u64 s_forja_vu1_programs_since = 0;
 } // namespace
 
@@ -119,31 +125,39 @@ namespace
 			return;
 		const double seconds = static_cast<double>(now - s_forja_vu1_programs_since) / 1600000000.0;
 		s_forja_vu1_programs_since = now;
+		if (static u32 s_ligero_logs = 0; g_forja_vu1_ligero.load(std::memory_order_relaxed) || g_forja_quick_wrong || s_forja_upk_wrong) // 379 in the app
+			if ((s_ligero_logs++ & 3) == 0)
+				printf("[vu1ligero] %s | pasos %llu, UNPACK por el camino de siempre %llu, comprobados %u, malos %u | paquetes medidos de una vez, "
+					   "comprobados %u, malos %u\n",
+					g_forja_vu1_ligero.load(std::memory_order_relaxed) ? "usando" : "APAGADO por una diferencia",
+					static_cast<unsigned long long>(s_forja_upk_pasos), static_cast<unsigned long long>(s_forja_upk_slow), s_forja_upk_checked,
+					s_forja_upk_wrong, g_forja_quick_checked, g_forja_quick_wrong);
 		u64 total = 0;
 		for (const ForjaVU1Program& program : s_forja_vu1_programs)
 			total += program.ticks;
 		if (total == 0)
 			return;
-		// The 8 costliest, highest first (insertion into a short sorted list).
-		unsigned top[8] = {};
+		// The 24 costliest (396 in the app; the menu keeps 8), highest first (insertion into a short sorted list).
+		constexpr unsigned kTop = 24;
+		unsigned top[kTop] = {};
 		unsigned found = 0;
 		for (unsigned i = 0; i < 2048; i++)
 		{
 			const u64 ticks = s_forja_vu1_programs[i].ticks;
-			if (ticks == 0 || (found == 8 && ticks <= s_forja_vu1_programs[top[7]].ticks))
+			if (ticks == 0 || (found == kTop && ticks <= s_forja_vu1_programs[top[kTop - 1]].ticks))
 				continue;
-			unsigned at = found < 8 ? found : 7;
+			unsigned at = found < kTop ? found : kTop - 1;
 			while (at > 0 && s_forja_vu1_programs[top[at - 1]].ticks < ticks)
 			{
 				top[at] = top[at - 1];
 				at--;
 			}
 			top[at] = i;
-			if (found < 8)
+			if (found < kTop)
 				found++;
 		}
-		char line[640];
-		int len = std::snprintf(line, sizeof(line), "VU1 programs: run_time_pct=%.1f top8(start=share/runs_per_s/kcycles_per_s):",
+		char line[1280];
+		int len = std::snprintf(line, sizeof(line), "VU1 programs: run_time_pct=%.1f top24(start=share/runs_per_s/kcycles_per_s):",
 			static_cast<double>(total) * 100.0 / (seconds * 1600000000.0));
 		for (unsigned k = 0; k < found && len > 0 && len < static_cast<int>(sizeof(line)); k++)
 		{
@@ -153,6 +167,7 @@ namespace
 				static_cast<double>(program.cycles) / seconds / 1000.0);
 		}
 		ProbeLog("%s\n", line);
+		found = std::min(found, 8u);
 		for (unsigned k = 0; k < found; k++)
 		{
 			const u32 permille = static_cast<u32>(s_forja_vu1_programs[top[k]].ticks * 1000 / total);
@@ -339,7 +354,9 @@ enum MTVU_EVENT
 	MTVU_FORJA_CADENA_FIN, // 249 in the app: that chain ended (what the EE has then)
 	MTVU_FORJA_UPK_COPIA,  // 254 in the app, "UNPACK desde la copia": the chain's next UNPACKs, from its copy (255: two words, the second how many)
 	MTVU_FORJA_MPG_COPIA,  // 257 in the app, "MPG desde la copia": the chain's next MPG piece (address, bytes), from its copy
-	MTVU_FORJA_DIRECT_COPIA // 259 in the app, "DIRECT desde la copia": the chain's next DIRECT (its words; top bit: send it to the GS)
+	MTVU_FORJA_DIRECT_COPIA, // 259 in the app, "DIRECT desde la copia": the chain's next DIRECT (its words; top bit: send it to the GS)
+	MTVU_FORJA_SUELTA, // 344 in the app, "Cadena sin el EE": a chain's end (its buffer and number, when the EE got there)
+	MTVU_FORJA_TRAMO // 344 in the app: a run of the chain's steps (buffer, first, how many, CYCLE, MASK, FBRST)
 };
 
 // Calls the vif unpack functions from the MTVU thread
@@ -677,7 +694,7 @@ static bool CadCopyWait(u32 upto, u32& st)
 	if (pr->avail.load(std::memory_order_acquire) >= upto)
 		return true;
 	// 253: 0,1 s (the EE gives up at 50 ms past the chain's end); 254: 2 s in a chain whose unpacks may come from the walk
-	const u64 t0 = GetCPUTicks(), limit = s_cw.handoff ? GetTickFrequency() * 2 : GetTickFrequency() / 10;
+	const u64 t0 = GetCPUTicks(), limit = s_cw.handoff ? GetTickFrequency() * 5 : GetTickFrequency() / 10; // 356: 5 s (the EE waits 4)
 	bool ok = false;
 	for (;;)
 	{
@@ -1788,14 +1805,21 @@ bool SaveStateBase::mtvuFreeze()
 	else
 		ForjaVifT::FullDrain(5);
 #endif
+#if defined(PCSX2_PS4)
+	// 344 in the app: nothing should be left in the ring here (PreLoadPrep waited for it); if anything wrote in it since, the thread goes
+	// through it before its place is put back to 0 (this assert does nothing in the console's build).
+	if (!IsSaving() && !vu1Thread.IsDone())
+		vu1Thread.WaitVU();
+#endif
 	pxAssert(vu1Thread.IsDone());
 	if (!IsSaving())
 	{
 		vu1Thread.Reset();
 		vu1Thread.WriteCol(vif1);
 		vu1Thread.WriteRow(vif1);
-		vu1Thread.WriteMicroMem(0, VU1.Micro, 0x4000);
-		vu1Thread.WriteDataMem(0, VU1.Mem, 0x4000);
+		// 419 in the app: not VU1.Micro and VU1.Mem. The state's own (vu1MicroMem.bin, vu1Memory.bin) are read after this, straight into the
+		// memory both threads use, and what was queued here (the memory from before the load) went over them when GS.bin woke this thread.
+		// Most games send their VU1 programs again all the time and nobody noticed; Crash Nitro Kart sends them once: its states stayed black.
 		vu1Thread.WriteVIRegs(&VU1.VI[0]);
 		vu1Thread.WriteVFRegs(&VU1.VF[0]);
 	}
@@ -1876,11 +1900,27 @@ void VU_Thread::Reset()
 	s_ev.fbrst_sent = ~0u;
 	m_orbis_batch = g_orbis_mtvu_batch.load(std::memory_order_relaxed) != 0; // vk-285-90
 	m_orbis_ring_limit = OrbisRingLimitWords(buffer_size);
+	ForjaSinEE::ReinicioVU(); // 344 in the app: nothing of its chains is left in the ring
 	std::memset(&vif, 0, sizeof(vif));
 	std::memset(&vifRegs, 0, sizeof(vifRegs));
 	for (size_t i = 0; i < 4; ++i)
 		vu1Thread.vuCycles[i] = 0;
 	vu1Thread.mtvuInterrupts = 0;
+}
+
+// 381 in the app, "VU1 ligero" (Gif_Unit.h)
+void Gif_Path::ForjaFlushBatchMTVU()
+{
+	if (g_forja_pend_read)
+	{
+		readAmount.fetch_add(g_forja_pend_read, std::memory_order_acq_rel);
+		g_forja_pend_read = 0;
+	}
+	if (const s32 n = g_forja_pend)
+	{
+		g_forja_pend = 0;
+		vu1Thread.semaXGkick.Post(n);
+	}
 }
 
 void VU_Thread::ExecuteRingBuffer()
@@ -1894,9 +1934,66 @@ void VU_Thread::ExecuteRingBuffer()
 #endif
 	// 256 in the app, "Programas desde la copia": a program's run (MTVU_VU_EXECUTE's, with VU1.cycle, TOP, ITOP and vuFBRST set), also for
 	// the programs a count marker brings from the walk. hist_pos: the ring position the history shows.
+	bool forja_batch = false; // 381 in the app: inside a list's steps with "VU1 ligero": its programs' packets told in batches
 	const auto forja_run_exec = [&](s32 addr, s32 hist_pos) {
 					if (addr != -1)
 						VU1.VI[REG_TPC].UL = addr & 0x7FF;
+#if defined(PCSX2_PS4_VM_BOOT)
+					// 379 in the app, "VU1 ligero": a program written by hand, without the history, the run lengths and the clocks around it.
+					bool forja_hand_tried = false;
+					if (g_forja_vu1_ligero.load(std::memory_order_relaxed) && !g_forja_direct_open_vu &&
+						!g_orbis_vu1_dump_request.load(std::memory_order_relaxed)) [[likely]]
+					{
+						const u32 program = VU1.VI[REG_TPC].UL & 2047;
+						if (!((g_forja_vu1_skip[program >> 5].load(std::memory_order_relaxed) >> (program & 31)) & 1)) [[likely]]
+						{
+							VU1.start_pc = VU1.VI[REG_TPC].UL << 3; // SetStartPC
+							s_forja_vu1_ligero_pick = s_forja_vu1_ligero_pick * 1664525u + 1013904223u;
+							const u32 pick = s_forja_vu1_ligero_pick >> 29; // one run in 8 timed, at random (208)
+							const u64 t0 = pick == 0 ? __builtin_ia32_rdtsc() : 0;
+							bool done = false;
+							if (program == (0x5b0 / 8) && g_forja_vu1_mano.load(std::memory_order_relaxed) != 0)
+							{
+								forja_hand_tried = true;
+								done = ForjaVU1Mano(vu1RunCycles, vifRegs.top);
+							}
+							else if ((program == (0x2120 / 8) || program == 0) && g_forja_vu1_mano_bully.load(std::memory_order_relaxed) != 0)
+							{
+								forja_hand_tried = true;
+								done = ForjaVU1ManoBully(vu1RunCycles, vifRegs.top, vifRegs.itop, program * 8);
+							}
+							if (!done && g_forja_vu1_mano_shadow.load(std::memory_order_relaxed) != 0)
+							{
+								forja_hand_tried = true;
+								done = ForjaVU1ManoShadow(vu1RunCycles, vifRegs.top, vifRegs.itop, program * 8);
+							}
+							if (done)
+							{
+								ForjaVU1Program& p = s_forja_vu1_programs[program];
+								p.cycles += VU1.cycle;
+								p.runs++;
+								if (pick == 0)
+								{
+									const u64 t1 = __builtin_ia32_rdtsc();
+									p.ticks += (t1 - t0) * 8;
+									ForjaVU1ProgramsLog(t1);
+								}
+								if (forja_batch) [[likely]]
+									gifUnit.gifPath[GIF_PATH_1].ForjaFinishBatchMTVU();
+								else
+								{
+									gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
+									semaXGkick.Post();
+								}
+								vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
+								vuCycleIdx = (vuCycleIdx + 1) & 3;
+								g_orbis_vu1_cycles.store(g_orbis_vu1_cycles.load(std::memory_order_relaxed) + VU1.cycle, std::memory_order_relaxed);
+								g_orbis_vu1_runs.store(g_orbis_vu1_runs.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+								return;
+							}
+						}
+					}
+#endif
 					// vk-285-80: the lighting program's count, checked before it runs.
 					if (addr != -1 && (addr & 0x7ff) == (0xb0 >> 3))
 					{
@@ -1960,8 +2057,21 @@ void VU_Thread::ExecuteRingBuffer()
 						g_forja_vu1_skipped_runs.fetch_add(1, std::memory_order_relaxed);
 					// 235 in the app, "VU1 a mano" ([Forja] VU1AMano; ForjaVU1Mano.cpp): Shadow of the Colossus's program 0x05b0 by hand, or
 					// compared with microVU. It checks the code at the addresses the run goes through; false: microVU as always.
-					else if (forja_program == (0x5b0 / 8) && g_forja_vu1_mano.load(std::memory_order_relaxed) != 0 &&
+					else if (!forja_hand_tried && forja_program == (0x5b0 / 8) && g_forja_vu1_mano.load(std::memory_order_relaxed) != 0 &&
 							 ForjaVU1Mano(vu1RunCycles, vifRegs.top))
+					{
+					}
+					// 347 in the app, "VU1 a mano (Bully)" ([Forja] VU1ManoBully; ForjaVU1Mano2120.cpp): the same for Bully's draws that start at
+					// 0x2120 and at that microcode's own 0x0000.
+					else if (!forja_hand_tried && (forja_program == (0x2120 / 8) || forja_program == 0) &&
+							 g_forja_vu1_mano_bully.load(std::memory_order_relaxed) != 0 &&
+							 ForjaVU1ManoBully(vu1RunCycles, vifRegs.top, vifRegs.itop, forja_program * 8))
+					{
+					}
+					// 362 in the app, "VU1 a mano (Shadow)" ([Forja] VU1ManoShadow; ForjaVU1ManoShadow.cpp): the same for the rest of Shadow of
+					// the Colossus's programs, by a table with their starts. Off, only the key is read.
+					else if (!forja_hand_tried && g_forja_vu1_mano_shadow.load(std::memory_order_relaxed) != 0 &&
+							 ForjaVU1ManoShadow(vu1RunCycles, vifRegs.top, vifRegs.itop, forja_program * 8))
 					{
 					}
 					else
@@ -1983,6 +2093,8 @@ void VU_Thread::ExecuteRingBuffer()
 						}
 					}
 #endif
+					if (forja_batch) // 381 in the app
+						gifUnit.gifPath[GIF_PATH_1].ForjaFlushBatchMTVU();
 					gifUnit.gifPath[GIF_PATH_1].FinishGSPacketMTVU();
 					semaXGkick.Post(); // Tell MTGS a path1 packet is complete
 					vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
@@ -2053,6 +2165,135 @@ void VU_Thread::ExecuteRingBuffer()
 						g_orbis_vu1_dump_request.store(0, std::memory_order_relaxed);
 						OrbisVU1Dump();
 					}
+	};
+
+	// 395 in the app: MTVU_FORJA_TRAMO's steps in a function of their own (as a case of the ring's loop, its registers went to the stack and
+	// back at each step: ~80,000 steps a frame in Shadow of the Colossus).
+	const auto forja_tramo = [&]() __attribute__((noinline)) {
+		using namespace ForjaTramos;
+		const u32 k = Read();
+		const Paso* p = ForjaSinEE::Pasos(k) + Read();
+		const Paso* const end = p + Read();
+		u32 cycle = buffer[m_read_pos] & 0xffff; // cl | wl << 8
+		vifRegs.cycle.cl = static_cast<u8>(cycle & 0xff);
+		vifRegs.cycle.wl = static_cast<u8>(cycle >> 8);
+		m_read_pos++;
+		vifRegs.mask = Read();
+		vuFBRST = Read();
+		const u32* const copia = ForjaSinEE::CopiaDe(k);
+		const u32* const aparte = ForjaSinEE::AparteDe(k);
+		OrbisHist(5, k, static_cast<u32>(end - p), 0, 0);
+		// Its bytes: the copy's or the side area's by the ref's top bit, which stays in it (so the side area is taken from 2^31 words before).
+		const uptr sitios[2] = {reinterpret_cast<uptr>(copia), reinterpret_cast<uptr>(aparte) - (static_cast<uptr>(REF_APARTE) << 2)};
+		const auto dato = [&sitios](u32 ref) { return reinterpret_cast<const u32*>(sitios[ref >> 31] + (static_cast<uptr>(ref) << 2)); };
+		// The copy thread writes the copy past the caches: each step's data is a read from memory. Asked for some steps ahead (about two
+		// programs), so those reads go on while the programs before them run.
+		constexpr s32 kAntes = 6;
+		const auto pide = [&dato](const Paso& q) {
+			if (const u32 d = q.d) // 399: 0 when it has none
+			{
+				const u32* const w = dato(q.b);
+				__builtin_prefetch(w);
+				__builtin_prefetch(w + (d >> 16)); // where its next line may start
+			}
+		};
+		const bool ligero = g_forja_vu1_ligero.load(std::memory_order_relaxed) != 0; // 379 in the app
+		const u32 numero = ligero ? PASO_NUMERO : 0; // 399: number 0 has no routine: every step goes below
+		const uptr mem = reinterpret_cast<uptr>(VU1.Mem);
+		u32 lentos = 0;
+		forja_batch = ligero;
+		for (s32 i = 0; i < kAntes && i < end - p; i++)
+			pide(p[i]);
+		// 399: in one tramo out of 16, one of its UNPACKs is looked for as dVifUnpack does too.
+		const Paso* prueba = nullptr;
+		s_forja_upk_pasos += static_cast<u64>(end - p);
+		if ((++s_forja_upk_tramos & 15) == 0 && end != p)
+			prueba = p + (s_forja_upk_tramos >> 4) % static_cast<u32>(end - p);
+		const Paso* const pide_fin = end - p > kAntes ? end - kAntes : p;
+		for (; p != end; ++p)
+		{
+			if (p < pide_fin)
+				pide(p[kAntes]);
+			const u32 a = p->a;
+			// 379 in the app, "VU1 ligero": an UNPACK straight to its routine. 399: by its number (Vif_Dynarec.h); any other step has none.
+			if (const u32 code = g_forja_upk_code[p->d & numero]) [[likely]]
+			{
+				if (p == prueba) [[unlikely]]
+				{
+					if (!ForjaUpkCheck(a, cycle & 0xff, cycle >> 8, vifRegs.mask, code) || (a & 7) != PASO_UNPACK)
+					{
+						s_forja_upk_wrong++;
+						g_forja_vu1_ligero.store(0, std::memory_order_relaxed); // the usual way from the next run on
+					}
+					s_forja_upk_checked++;
+				}
+				reinterpret_cast<nVifrecCall>(g_forja_upk_base + code)(mem + ((a << 1) & 0x3ff0), reinterpret_cast<uptr>(dato(p->b)));
+				continue;
+			}
+			if ((a & 7) == PASO_UNPACK)
+			{
+				const PasoUnpack u = LeeUnpack(*p);
+				vif.tag.addr = u.addr << 4;
+				vif.tag.size = u.words;
+				vif.tag.cmd = u.cmd;
+				vif.cmd = static_cast<int>(u.cmd);
+				vif.pass = 1;
+				vif.cl = 0;
+				vif.usn = static_cast<u8>(u.usn);
+				vif.start_aligned = static_cast<u8>(u.sa);
+				vifRegs.mode = u.mode;
+				vifRegs.num = u.num;
+				vifRegs.top = u.top;
+				vifRegs.itop = u.itop;
+				MTVU_Unpack(const_cast<u32*>(dato(u.ref)), vifRegs);
+				if (ligero && newVifDynaRec) // 379 in the app
+				{
+					ForjaUpkLearn(p->d & numero, a, cycle & 0xff, cycle >> 8, vifRegs.mask);
+					lentos++;
+				}
+				continue;
+			}
+			switch (a & 7)
+			{
+				case PASO_ESTADO:
+					cycle = a >> 16;
+					vifRegs.cycle.cl = static_cast<u8>(cycle & 0xff);
+					vifRegs.cycle.wl = static_cast<u8>(cycle >> 8);
+					vifRegs.mask = p->b;
+					break;
+				case PASO_PROGRAMA:
+					VU1.cycle = 0;
+					vifRegs.top = p->b & 0xffff;
+					vifRegs.itop = p->b >> 16;
+					forja_run_exec((a & 8) ? -1 : static_cast<s32>(a >> 4), m_read_pos);
+					break;
+				case PASO_MPG: // as MTVU_VU_WRITE_MICRO
+				{
+					const u32 addr = a >> 3, bytes = p->c;
+					const u32* const d = dato(p->b);
+					if (!bytes || addr + bytes > 0x4000)
+						break;
+					g_forja_mpg_total++;
+					if (g_forja_vu1_ahorro.load(std::memory_order_relaxed) && std::memcmp(&VU1.Micro[addr], d, bytes) == 0)
+					{
+						g_forja_mpg_same++;
+						break;
+					}
+					CpuVU1->Clear(addr, bytes);
+					std::memcpy(&VU1.Micro[addr], d, bytes);
+					break;
+				}
+				case PASO_FILA:
+					std::memcpy((a & 8) ? &vif.MaskCol : &vif.MaskRow, dato(p->b), 16);
+					break;
+				default:
+					ForjaSinEE::Mal(a);
+					break;
+			}
+		}
+		s_forja_upk_slow += lentos;
+		forja_batch = false; // 381 in the app
+		gifUnit.gifPath[GIF_PATH_1].ForjaFlushBatchMTVU();
 	};
 
 	for (;;)
@@ -2130,6 +2371,16 @@ void VU_Thread::ExecuteRingBuffer()
 					ForjaCadenaDirectCopia(h);
 					break;
 				}
+				case MTVU_FORJA_SUELTA: // 344 in the app, "Cadena sin el EE"
+				{
+					const u32 k = Read();
+					const u32 seq = Read();
+					ForjaSinEE::FinVU(k, seq, Read());
+					break;
+				}
+				case MTVU_FORJA_TRAMO: // 344 in the app: each step as the EE's command would have been (same state, same calls), from the copy
+					forja_tramo();
+					break;
 				case MTVU_VU_WRITE_MICRO:
 				{
 					u32 vu_micro_addr = Read();
@@ -2750,6 +3001,164 @@ void VU_Thread::ForjaExecuteVUFromVifThread(u32 vu_addr, u32 vif_top, u32 vif_it
 		const u32 skip_cycles = std::min(cycles, 3000u);
 		ForjaVifT::g_skip_cycles.fetch_add(skip_cycles * cycle_skip16 / 16, std::memory_order_relaxed);
 	}
+}
+#endif
+
+#if defined(PCSX2_PS4)
+// 344 in the app, "Cadena sin el EE" (MTVU.h).
+u32 VU_Thread::ForjaSalto16()
+{
+	const int fine = g_forja_skip16.load(std::memory_order_relaxed);
+	return fine >= 0 ? static_cast<u32>(fine) : (EmuConfig.Speedhacks.EECycleSkip * 4u + EmuConfig.Speedhacks.EECycleSkipQuarters) * 4u;
+}
+
+void VU_Thread::ForjaSuelta(u32 k, u32 seq, u32 t_ee)
+{
+	ReserveSpace(4);
+	Write(MTVU_FORJA_SUELTA);
+	Write(k);
+	Write(seq);
+	Write(t_ee);
+	CommitWritePos();
+	KickAfterWrite();
+}
+
+void VU_Thread::ForjaTramo(u32 k, u32 paso0, u32 npasos, u32 cycle, u32 mask, u32 fbrst)
+{
+	ReserveSpace(7);
+	Write(MTVU_FORJA_TRAMO);
+	Write(k);
+	Write(paso0);
+	Write(npasos);
+	Write(cycle);
+	Write(mask);
+	Write(fbrst);
+	CommitWritePos();
+	s_ev.fbrst_sent = fbrst; // 256 in the app
+	KickAfterWrite();
+}
+
+int VU_Thread::ForjaCompara(s32 pos, u64 laps, s32 end, u64 end_laps, const ForjaTramos::Paso* p, u32 n, u32 cycle, u32 mask, const u32* copia,
+	const u32* aparte, u32 det[4]) const
+{
+	using namespace ForjaTramos;
+	if (m_orbis_wraps - laps > 1 || (m_orbis_wraps != laps && m_write_pos >= pos))
+		return 3;
+	const auto dato = [&](u32 ref) { return (ref & REF_APARTE) ? aparte + (ref & ~REF_APARTE) : copia + ref; };
+	u32 k = 0, a = 0, b = 0;
+	bool datos = false;
+	const auto mal = [&](u32 que, u32 anillo, u32 lista) {
+		det[0] = k;
+		det[1] = que;
+		det[2] = anillo;
+		det[3] = lista;
+		return 1;
+	};
+	while (pos != end || laps != end_laps)
+	{
+		const u32* w = &buffer[pos];
+		const u32 tag = w[0];
+		if (tag == MTVU_NULL_PACKET)
+		{
+			pos = 0;
+			laps++;
+			continue;
+		}
+		if (tag == MTVU_VU_WRITE_DATA) // the game's own write to the VU1's memory
+		{
+			pos += 3 + size_u32(w[2]);
+			continue;
+		}
+		if (tag == MTVU_VU_WRITE_MICRO && w[2] == 0) // an MPG that ended exactly at the micro memory's end leaves one
+		{
+			pos += 3;
+			continue;
+		}
+		if (tag != MTVU_VU_EXECUTE && tag != MTVU_VU_WRITE_MICRO && tag != MTVU_VIF_WRITE_COL && tag != MTVU_VIF_WRITE_ROW && tag != MTVU_VIF_UNPACK)
+			return det[0] = tag, 4;
+		while (k < n && (p[k].a & 7) == PASO_ESTADO)
+		{
+			cycle = p[k].a >> 16;
+			mask = p[k].b;
+			k++;
+		}
+		if (k >= n)
+			return mal(100, tag, 0);
+		const Paso& e = p[k];
+		const u32 tipo = e.a & 7;
+		switch (tag)
+		{
+			case MTVU_VU_EXECUTE:
+				if (tipo != PASO_PROGRAMA)
+					return mal(1, tag, tipo);
+				a = w[1] == ~0u ? 0x8000u : (w[1] & 0x7ff), b = (e.a & 8) ? 0x8000u : ((e.a >> 4) & 0x7ff);
+				if (a != b)
+					return mal(2, a, b);
+				a = (w[2] & 0xffff) | (w[3] << 16);
+				if (a != e.b)
+					return mal(3, a, e.b);
+				pos += 5;
+				break;
+			case MTVU_VU_WRITE_MICRO:
+				if (tipo != PASO_MPG)
+					return mal(1, tag, tipo);
+				if (w[1] != e.a >> 3 || w[2] != e.c)
+					return mal(4, w[1] | (w[2] << 16), (e.a >> 3) | (e.c << 16));
+				if (std::memcmp(w + 3, dato(e.b), w[2]) != 0 && !datos)
+					datos = true, mal(5, w[1], w[2]);
+				pos += 3 + size_u32(w[2]);
+				break;
+			case MTVU_VIF_WRITE_COL:
+			case MTVU_VIF_WRITE_ROW:
+				if (tipo != PASO_FILA || ((e.a >> 3) & 1) != (tag == MTVU_VIF_WRITE_COL ? 1u : 0u))
+					return mal(1, tag, tipo);
+				if (std::memcmp(w + 1, dato(e.b), 16) != 0 && !datos)
+					datos = true, mal(6, w[1], dato(e.b)[0]);
+				pos += 5;
+				break;
+			default: // MTVU_VIF_UNPACK
+			{
+				if (tipo != PASO_UNPACK)
+					return mal(1, tag, tipo);
+				const PasoUnpack u = LeeUnpack(e);
+				static_assert(offsetof(vifStruct, StructEnd) - offsetof(vifStruct, tag) == 30 && sizeof(VIFregistersMTVU) == 24);
+				const VIFregistersMTVU& r = *reinterpret_cast<const VIFregistersMTVU*>(w + 9);
+				const u32 size = w[15];
+				a = w[1], b = u.addr << 4;
+				if (a != b)
+					return mal(7, a, b);
+				a = (w[3] & 0x7f) | ((w[8] & 0xff) << 8) | ((w[8] >> 8) << 16), b = u.cmd | (u.usn << 8) | (u.sa << 16);
+				if (a != b)
+					return mal(8, a, b);
+				a = *reinterpret_cast<const u32*>(&r.cycle) & 0xffff;
+				if (a != cycle)
+					return mal(9, a, cycle);
+				if (r.mask != mask)
+					return mal(10, r.mask, mask);
+				a = r.num | (r.mode << 16), b = u.num | (u.mode << 16);
+				if (a != b)
+					return mal(11, a, b);
+				a = (r.top & 0xffff) | (r.itop << 16), b = u.top | (u.itop << 16);
+				if (a != b)
+					return mal(12, a, b);
+				if (size < u.words * 4)
+					return mal(13, size, u.words);
+				if (std::memcmp(w + 16, dato(u.ref), u.words * 4) != 0 && !datos)
+				{
+					u32 i = 0;
+					while (w[16 + i] == dato(u.ref)[i])
+						i++;
+					datos = true, mal(14 | (i << 8), w[16 + i], dato(u.ref)[i]);
+				}
+				pos += 16 + size_u32(size);
+				break;
+			}
+		}
+		k++;
+	}
+	if (k != n)
+		return mal(101, 0, k < n ? p[k].a : 0);
+	return datos ? 2 : 0;
 }
 #endif
 

@@ -364,7 +364,7 @@ __fi void mVUanalyzeR2(mV, int Ft, bool canBeNOP)
 //------------------------------------------------------------------
 // Sflag - Status Flag Opcodes
 //------------------------------------------------------------------
-__ri void flagSet(mV, bool setMacFlag)
+__ri bool flagSet(mV, bool setMacFlag) // 425 in the app: false when no instruction before it in its block sets the flags it reads
 {
 	int curPC = iPC;
 	int calcOPS = 0;
@@ -397,6 +397,19 @@ __ri void flagSet(mV, bool setMacFlag)
 
 	iPC = curPC;
 	setCode();
+	return calcOPS != 0;
+}
+
+// 425 in the app, "Banderas del VU0 a pedido" (iR5900Analysis.cpp): a VU0 program that may read flags the EE's COP2 code left. The
+// sticky bits and the divider's (FSAND's bits 4-11; FSEQ and FSOR take them all) can come from before the program; the rest only where
+// no instruction before in the block sets them (flagSet's answer).
+extern void ForjaVu0FlagsNeeded(const char* why, u32 where);
+
+static void ForjaVu0ProgramReads(mV, bool status, bool made_here)
+{
+	const bool sticky = status && ((mVU.code >> 25) != 0x16 || (_Imm12_ & 0xff0) != 0);
+	if (isVU0 && (sticky || !made_here))
+		ForjaVu0FlagsNeeded(sticky ? "VU0 program, sticky flags" : "VU0 program, flags from before its block", xPC);
 }
 
 __ri void mVUanalyzeSflag(mV, int It)
@@ -411,7 +424,7 @@ __ri void mVUanalyzeSflag(mV, int It)
 	{
 		//mVUsFlagHack = 0; // Don't Optimize Out Status Flags for this block
 		mVUinfo.swapOps = 1;
-		flagSet(mVU, 0);
+		ForjaVu0ProgramReads(mVU, true, flagSet(mVU, 0)); // 425 in the app
 		if (mVUcount < 4)
 		{
 			if (!(mVUpBlock->pState.needExactMatch & 1)) // The only time this should happen is on the first program block
@@ -445,7 +458,7 @@ __ri void mVUanalyzeMflag(mV, int Is, int It)
 	else
 	{
 		mVUinfo.swapOps = 1;
-		flagSet(mVU, 1);
+		ForjaVu0ProgramReads(mVU, false, flagSet(mVU, 1)); // 425 in the app
 		if (mVUcount < 4)
 		{
 			if (!(mVUpBlock->pState.needExactMatch & 2)) // The only time this should happen is on the first program block

@@ -10,6 +10,7 @@
 #include "PerformanceMetrics.h"
 
 #include <atomic>
+#include <limits>
 
 #include "GS.h"
 #include "GS/GSCapture.h"
@@ -58,6 +59,36 @@ static float s_vu_thread_usage = 0.0f;
 static float s_vu_thread_time = 0.0f;
 static float s_capture_thread_usage = 0.0f;
 static float s_capture_thread_time = 0.0f;
+// Forja SX2 (321 in the app): EE_pct_exact and VU1_pct_exact of the Performance line. EE_pct and VU1_pct divide the CPU time between two
+// samples by the half second of the update, while their owners sample every 100 ms (up to ~110 ms off at each end, more when the owner
+// blocks); these divide by the time between the samples themselves. The length of the last update, for HostVM.cpp's window means.
+static double s_cpu_thread_usage_exact = std::numeric_limits<double>::quiet_NaN();
+static double s_vu_thread_usage_exact = std::numeric_limits<double>::quiet_NaN();
+static float s_update_seconds = 0.0f;
+#if defined(PCSX2_PS4_VM_BOOT)
+struct ForjaExactUse
+{
+	u64 cpu_us = 0, at = 0;
+};
+static ForjaExactUse s_ee_exact, s_vu_exact; // GS thread only
+// Reset runs on the EE/VM thread (an ELF starting on a fast boot, a resume) and may meet the GS thread's Update: it only asks, and Update
+// (GS thread) clears the baselines, so a half-cleared one can't turn a whole session's CPU time into one update's use.
+static std::atomic<bool> s_exact_reset{false};
+
+// GS thread: the use since the last new sample (the baseline stays while there's no new one).
+static double ForjaExactUsePct(PS4ThreadCPUMetrics::Role role, ForjaExactUse& e)
+{
+	u64 cpu = 0, at = 0;
+	if (!PS4ThreadCPUMetrics::ReadWithTime(role, &cpu, &at) || cpu == 0 || at == 0 || at == e.at)
+		return std::numeric_limits<double>::quiet_NaN();
+	double pct = std::numeric_limits<double>::quiet_NaN();
+	if (e.at != 0 && at > e.at && cpu >= e.cpu_us)
+		pct = static_cast<double>(cpu - e.cpu_us) * 1e-4 / Common::Timer::ConvertValueToSeconds(at - e.at); // us -> s, and percent
+	e.cpu_us = cpu;
+	e.at = at;
+	return pct;
+}
+#endif
 
 static PerformanceMetrics::FrameTimeHistory s_frame_time_history;
 static u32 s_frame_time_history_pos = 0;
@@ -129,6 +160,7 @@ void PerformanceMetrics::Reset()
 	s_last_cpu_time = PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::EE);
 	s_last_gs_time = PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::GS);
 	s_last_vu_time = THREAD_VU1 ? PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::VU1) : 0;
+	s_exact_reset.store(true, std::memory_order_relaxed); // 321 in the app: a new baseline on the next update (cleared there)
 #else
 	s_last_cpu_time = s_cpu_thread_handle.GetCPUTime();
 	s_last_gs_time = MTGS::GetThreadHandle().GetCPUTime();
@@ -176,6 +208,7 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 		return;
 
 	s_last_update_time.ResetTo(now_ticks);
+	s_update_seconds = time; // 321 in the app
 	s_minimum_frame_time = std::exchange(s_minimum_frame_time_accumulator, 0.0f);
 	s_average_frame_time = std::exchange(s_average_frame_time_accumulator, 0.0f) / static_cast<float>(s_unskipped_frames_since_last_update);
 	s_maximum_frame_time = std::exchange(s_maximum_frame_time_accumulator, 0.0f);
@@ -223,6 +256,14 @@ void PerformanceMetrics::Update(bool gs_register_write, bool fb_blit, bool is_sk
 	const u64 cpu_time = PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::EE);
 	const u64 gs_time = PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::GS);
 	const u64 vu_time = THREAD_VU1 ? PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::VU1) : 0;
+	// 321 in the app: only for the log (EE_pct_exact, VU1_pct_exact); EE_pct and VU1_pct below stay as they were.
+	if (s_exact_reset.exchange(false, std::memory_order_relaxed))
+	{
+		s_ee_exact = {};
+		s_vu_exact = {};
+	}
+	s_cpu_thread_usage_exact = ForjaExactUsePct(PS4ThreadCPUMetrics::Role::EE, s_ee_exact);
+	s_vu_thread_usage_exact = THREAD_VU1 ? ForjaExactUsePct(PS4ThreadCPUMetrics::Role::VU1, s_vu_exact) : 0.0;
 #else
 	const u64 cpu_time = s_cpu_thread_handle.GetCPUTime();
 	const u64 gs_time = MTGS::GetThreadHandle().GetCPUTime();
@@ -427,6 +468,21 @@ double PerformanceMetrics::GetGPUAverageVSInvocations()
 double PerformanceMetrics::GetGPUAveragePSInvocations()
 {
 	return s_average_gpu_ps_invocations;
+}
+
+double PerformanceMetrics::GetCPUThreadUsageExact()
+{
+	return s_cpu_thread_usage_exact;
+}
+
+double PerformanceMetrics::GetVUThreadUsageExact()
+{
+	return s_vu_thread_usage_exact;
+}
+
+float PerformanceMetrics::GetUpdateSeconds()
+{
+	return s_update_seconds;
 }
 
 const PerformanceMetrics::FrameTimeHistory& PerformanceMetrics::GetFrameTimeHistory()

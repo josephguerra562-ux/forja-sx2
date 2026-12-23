@@ -33,6 +33,19 @@ namespace ForjaVkRec
 {
 	extern bool g_on;
 	void Drain();
+	// 383 in the app (test version), "Grabador completo" ([Forja] GSGrabadorCompleto, main.cpp): also what isn't a hardware draw goes through
+	// the queue: the passes' beginnings and ends, the images' transitions and the utility draws. The GS thread made those itself, after waiting
+	// for the queue to empty. Whoever else writes the command buffer still goes through GetCurrentCommandBuffer, which drains: asked again after
+	// any of these (a handle kept from before doesn't wait for what they queue).
+	extern std::atomic<bool> g_more;
+	extern u32 g_direct; // DirectScope: not while somebody keeps the handle
+	inline bool More() { return g_on && !g_direct && g_more.load(std::memory_order_relaxed); }
+	struct DirectScope
+	{
+		DirectScope() { g_direct++; }
+		~DirectScope() { g_direct--; }
+	};
+	void QueueImageBarrier(VkCommandBuffer cmd, VkPipelineStageFlags src_stages, VkPipelineStageFlags dst_stages, const VkImageMemoryBarrier& barrier);
 	void FrameBoundary();
 	void Shutdown();
 	void DeviceCreated();
@@ -123,6 +136,7 @@ public:
 #endif
 		return m_current_command_buffer;
 	}
+	__fi VkCommandBuffer ForjaCommandBufferNoWait() const { return m_current_command_buffer; } // 383: only for what goes to the queue
 	__fi VKStreamBuffer& GetTextureUploadBuffer() { return m_texture_stream_buffer; }
 	VkCommandBuffer GetCurrentInitCommandBuffer();
 
@@ -334,6 +348,7 @@ private:
 	// The default; /data/ForjaSX2/vm-cpu-flip (or vm-sync-flip) keeps the CPU flip above. GS thread only.
 	bool m_ps4_gpu_flip = true;
 	bool m_ps4_gpu_flip_next = false;
+	bool m_ps4_flip_thread_only = false; // 377: the hang guard was found: no GPU-side flips this session, only the flip thread's (or the CPU flip)
 	bool m_ps4_gpu_flip_guard = false; // flip-gpu-en-prueba written, until 300 GPU flips got through
 	u32 m_ps4_gpu_flips_ok = 0;
 #endif

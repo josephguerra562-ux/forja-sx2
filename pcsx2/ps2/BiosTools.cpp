@@ -12,6 +12,7 @@
 #include "Common.h"
 #include "BiosTools.h"
 #include "Config.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 static constexpr u32 MIN_BIOS_SIZE = 4 * _1mb;
 static constexpr u32 MAX_BIOS_SIZE = 8 * _1mb;
@@ -57,6 +58,7 @@ void ReadOSDConfigParames()
 
 	ParamsRead = true;
 
+	ForjaIop::Juntar(ForjaIop::kOtros); // 336 in the app: the console's settings are the CDVD's (the IOP's side)
 	u8 params[16];
 	cdvdReadLanguageParams(params);
 

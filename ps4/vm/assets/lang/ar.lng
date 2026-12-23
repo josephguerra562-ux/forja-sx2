@@ -1126,8 +1126,8 @@ tr: نعم (أبطأ: هذه اللعبة لا تحتاجه)
 es: FPU exacto:  < %s >
 tr: FPU دقيق:  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: تجربة: حسابات اللعبة بالأعداد العشرية، دقيقة لكنها أبطأ. تفعّلها قاعدة بيانات الألعاب في بعض الألعاب (Bully) لتفصيل محدد. مع لا قد تعمل أسرع؛ إذا حدث خطأ، أعدها إلى نعم. تُحفظ لهذه اللعبة
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: حسابات اللعبة العشرية، دقيقة لكنها أبطأ. بعض الألعاب تحتاجها في لحظة معينة: في Bully اختر نعم لأخذ الزجاجة من خزانة الكؤوس (الفصل 2، Hattrick ضد Galloway) ثم عد إلى لا. يُحفظ لهذه اللعبة
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: كتابة سريعة للـ IOP:  < %s >
@@ -1185,6 +1185,18 @@ tr: رسوم خفيفة:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: تجربة: الأنسجة بلا مستويات البعيد (mipmaps) ومزج الألوان في حده الأدنى، ليقل عمل الـ GS. يبدو البعيد أخشن وقد يتغير لون الماء. تُحفظ لهذه اللعبة
+
+es: Medir
+tr: قياس
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: الرسم المكرر:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: تجربة (322): عندما تكرر اللعبة رسما بنفس حالة الرسم السابق (Dragon Ball)، يمكن لـ GS تخطي البحث عن الخامات وتجهيز الرسم. قياس يعد ويقارن فقط دون تغيير أي شيء؛ نعم يستخدمه؛ A/B يبدل كل نافذتين لقياسه. إذا وجد فرقا، يتوقف تلقائيا حتى إعادة تشغيل اللعبة. تُحفظ لهذه اللعبة
 
 es: Código listo al arrancar:  < %s >
 tr: الكود جاهز عند البدء:  < %s >
@@ -1332,6 +1344,9 @@ tr: في الفيديوهات
 
 es: %d/%m a las %H:%M
 tr: %d/%m الساعة %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: اختبار تلقائي: الخطوة %d من %d
 
 es: Reportar este juego:  < %s >
 tr: الإبلاغ عن هذه اللعبة:  < %s >
@@ -1620,3 +1635,9 @@ tr: مؤثرات أقل: معالجات الشاشة (تجريبي)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: يزيل مؤثرات ترسمها اللعبة في صور منفصلة (توهج، تمويه، انعكاسات). إذا اختفى شيء مهم فأطفئه
+
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS حيث يمكن:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: اللعبة تعرض 30 إطارًا في الثانية على الأكثر. مع نعم، حيث يستطيع الجهاز تتجاوز 30 حتى 60 بنفس السرعة. إذا حدث شيء غريب في اللعبة أو كنت تفضل 30 ثابتة، اختر لا. يُحفظ لهذه اللعبة

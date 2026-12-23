@@ -64,7 +64,7 @@ alignas(16) extern const u32 g_maxvals[4];
 extern bool g_recompilingDelaySlot;
 
 // Used for generating backpatch thunks for fastmem.
-u8* recBeginThunk();
+u8* recBeginThunk(u32 guest_pc); // 423 in the app: the instruction the thunk is for
 u8* recEndThunk();
 
 // used when processing branches
@@ -88,6 +88,11 @@ u32 scaleblockcycles_clear();
 // Forja SX2 (compilation 128): "CPU sin tirones": the add of the block's cycles so far, rewritable when only the CPU speed changes.
 void ForjaCycleAddClear(const x86Emitter::xIndirect64orLess& mem);
 void ForjaCycleAddClear(const x86Emitter::xRegister64& reg);
+// 423 in the app, "Salidas cortas" (iR5900.cpp): the EE's clock for the code of an instruction, in memory or in r11.
+void ForjaCycleLoad(const x86Emitter::xRegister64& reg);
+void ForjaCycleStore(const x86Emitter::xRegister64& reg);
+void ForjaCycleAddClearMem();
+void ForjaEventNow(); // an event test at the block's end
 
 namespace R5900
 {
@@ -123,6 +128,10 @@ extern u32 g_cpuHasConstReg, g_cpuFlushedConstReg;
 
 // finds where the GPR is stored and moves lower 32 bits to EAX
 void _eeMoveGPRtoR(const x86Emitter::xRegister32& to, int fromgpr, bool allow_preload = true);
+// 425 in the app, "Direcciones directas" (iR5900.cpp): to = the register + imm; the register with a load's or store's address.
+void ForjaMoveGPRtoRAdd(const x86Emitter::xRegister32& to, int fromgpr, s32 imm);
+int ForjaDirectAddress(int rs, s32 imm, s16* disp);
+extern int g_forja_fast_add_active; // 426 in the app: "Sumas sin saltos", for the code of this recompiler buffer; 427: 2 also without the clamps that change nothing
 void _eeMoveGPRtoR(const x86Emitter::xRegister64& to, int fromgpr, bool allow_preload = true);
 void _eeMoveGPRtoM(uptr to, int fromgpr); // 32-bit only
 

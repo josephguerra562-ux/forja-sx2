@@ -1126,8 +1126,8 @@ tr: はい(遅くなる:このゲームには不要)
 es: FPU exacto:  < %s >
 tr: 正確なFPU：  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: テスト：ゲームのFPUの処理を正確に行いますが、遅くなります。一部のゲーム（Bully）では、ある細かい問題のために最初からオンです。「いいえ」なら速くなることがあります。問題が出たら「はい」に戻してください。このゲーム用に保存
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: ゲームの小数計算を正確に行いますが、遅くなります。一部のゲームでは特定の場面で必要です：Bully では「はい」にするとトロフィー棚のボトルを取れます（第2章、Hattrick 対 Galloway）。その後「いいえ」に戻してください。このゲームに保存されます
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: IOPの高速書き込み：  < %s >
@@ -1185,6 +1185,18 @@ tr: 軽いグラフィック:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: テスト：テクスチャの遠く用の段階（ミップマップ）をなくし、色の合成を最小にして、GSの処理を減らします。遠くが粗く見え、水の色が変わることがあります。このゲーム用に保存
+
+es: Medir
+tr: 計測
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: 描画の繰り返し:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: テスト (322)：ゲームが前回と同じ状態で描画を繰り返すとき（Dragon Ball）、GS はテクスチャの検索と描画の準備を省けます。「計測」は数えて比べるだけで何も変えません。「はい」は使います。「A/B」は2ウィンドウごとに切り替えて計測します。違いが見つかると、ゲームを再起動するまで自動で止まります。このゲーム用に保存
 
 es: Código listo al arrancar:  < %s >
 tr: 起動時にコードを準備:  < %s >
@@ -1332,6 +1344,9 @@ tr: 動画
 
 es: %d/%m a las %H:%M
 tr: %m月%d日 %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: 自動テスト：ステップ %d / %d
 
 es: Reportar este juego:  < %s >
 tr: このゲームを報告：  < %s >
@@ -1620,3 +1635,9 @@ tr: エフェクト削減：画面のパス処理（実験的）
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: ゲームが別の画像に描く効果（光、ぼかし、反射）を消します。大事なものが消えたらオフに
+
+es: 60 FPS donde quepa:  < %s >
+tr: 可能な場所で60 FPS：  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: ゲームは毎秒最大30フレームです。「はい」にすると、本体に余裕がある場所では同じ速度のまま30を超え、最大60になります。ゲームの動きがおかしい場合や、安定した30が良い場合は「いいえ」にしてください。このゲームに保存されます

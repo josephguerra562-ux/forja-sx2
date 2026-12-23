@@ -79,9 +79,7 @@ static void recLoadQuad(u32 bits, bool sign)
 	{
 		// Load ECX with the source memory address that we're reading from.
 		_freeX86reg(arg1regd);
-		_eeMoveGPRtoR(arg1reg, _Rs_);
-		if (_Imm_ != 0)
-			xADD(arg1regd, _Imm_);
+		ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_); // 425 in the app
 
 		// force 16 byte alignment on 128 bit reads
 		xAND(arg1regd, ~0x0F);
@@ -123,11 +121,10 @@ static void recLoad(u32 bits, bool sign)
 	{
 		// Load arg1 with the source memory address that we're reading from.
 		_freeX86reg(arg1regd);
-		_eeMoveGPRtoR(arg1regd, _Rs_);
-		if (_Imm_ != 0)
-			xADD(arg1regd, _Imm_);
+		s16 disp; // 425 in the app
+		const int address = ForjaDirectAddress(_Rs_, _Imm_, &disp);
 
-		x86reg = vtlb_DynGenReadNonQuad(bits, sign, false, arg1regd.GetId(), alloc_cb);
+		x86reg = vtlb_DynGenReadNonQuad(bits, sign, false, address, alloc_cb, disp);
 	}
 
 	// if there was a constant, it should have been invalidated.
@@ -177,23 +174,19 @@ static void recStore(u32 bits)
 	}
 	else
 	{
-		if (_Rs_ != 0)
-		{
-			// TODO(Stenzek): Preload Rs when it's live. Turn into LEA.
-			_eeMoveGPRtoR(arg1regd, _Rs_);
-			if (_Imm_ != 0)
-				xADD(arg1regd, _Imm_);
-		}
-		else
-		{
+		s16 disp = 0; // 425 in the app
+		int address = arg1regd.GetId();
+		if (_Rs_ == 0)
 			xMOV(arg1regd, _Imm_);
-		}
+		else if (bits == 128)
+			ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_);
+		else
+			address = ForjaDirectAddress(_Rs_, _Imm_, &disp);
 
 		if (bits == 128)
 			xAND(arg1regd, ~0x0F);
 
-		// TODO(Stenzek): Use Rs directly if imm=0. But beware of upper bits.
-		vtlb_DynGenWrite(bits, xmm, arg1regd.GetId(), regt);
+		vtlb_DynGenWrite(bits, xmm, address, regt, disp);
 	}
 }
 
@@ -431,7 +424,7 @@ void recSWL()
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 		iFlushCall(FLUSH_FULLVTLB);
 
-	xForwardJE8 skip;
+	xForwardJE32 skip; // 423 in the app: there may be a handler's call in between, and it is longer now
 	xSHL(temp, 3);
 
 	vtlb_DynGenReadNonQuad(32, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
@@ -457,7 +450,7 @@ void recSWL()
 		xADD(arg1regd, _Imm_);
 	xAND(arg1regd, ~3);
 
-	xForwardJump8 end;
+	xForwardJump32 end;
 	skip.SetTarget();
 	_eeMoveGPRtoR(arg2regd, _Rt_, false);
 	end.SetTarget();
@@ -506,7 +499,7 @@ void recSWR()
 	if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 		iFlushCall(FLUSH_FULLVTLB);
 
-	xForwardJE8 skip;
+	xForwardJE32 skip; // 423 in the app: there may be a handler's call in between, and it is longer now
 	xSHL(temp, 3);
 
 	vtlb_DynGenReadNonQuad(32, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
@@ -532,7 +525,7 @@ void recSWR()
 		xADD(arg1regd, _Imm_);
 	xAND(arg1regd, ~3);
 
-	xForwardJump8 end;
+	xForwardJump32 end;
 	skip.SetTarget();
 	_eeMoveGPRtoR(arg2regd, _Rt_, false);
 	end.SetTarget();
@@ -647,7 +640,7 @@ void recLDL()
 		xAND(temp1, 0x7);
 		xCMP(temp1, 7);
 		xCMOVE(treg, rax); // swap register with memory when not shifting
-		xForwardJE8 skip;
+		xForwardJE32 skip; // 423 in the app: there may be a handler's call in between, and it is longer now
 		// Calculate the shift from top bit to lowest.
 		xADD(temp1, 1);
 		xMOV(edx, 64);
@@ -733,7 +726,7 @@ void recLDR()
 	{
 		xAND(temp1, 0x7);
 		xCMOVE(treg, rax); // swap register with memory when not shifting
-		xForwardJE8 skip;
+		xForwardJE32 skip; // 423 in the app: there may be a handler's call in between, and it is longer now
 		// Calculate the shift from top bit to lowest.
 		xMOV(edx, 64);
 		xSHL(temp1, 3);
@@ -842,7 +835,7 @@ void recSDL()
 		if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 			iFlushCall(FLUSH_FULLVTLB);
 
-		xForwardJE8 skip;
+		xForwardJE32 skip; // 423 in the app: there may be a handler's call in between, and it is longer now
 		xADD(temp1, 1);
 		vtlb_DynGenReadNonQuad(64, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
 
@@ -928,7 +921,7 @@ void recSDR()
 		if (!CHECK_FASTMEM || vtlb_IsFaultingPC(pc))
 			iFlushCall(FLUSH_FULLVTLB);
 
-		xForwardJE8 skip;
+		xForwardJE32 skip; // 423 in the app: there may be a handler's call in between, and it is longer now
 		vtlb_DynGenReadNonQuad(64, false, false, arg1regd.GetId(), RETURN_READ_IN_RAX);
 
 		xMOV(edx, 64);
@@ -980,11 +973,10 @@ void recLWC1()
 	else
 	{
 		_freeX86reg(arg1regd);
-		_eeMoveGPRtoR(arg1regd, _Rs_);
-		if (_Imm_ != 0)
-			xADD(arg1regd, _Imm_);
+		s16 disp; // 425 in the app
+		const int address = ForjaDirectAddress(_Rs_, _Imm_, &disp);
 
-		vtlb_DynGenReadNonQuad(32, false, true, arg1regd.GetId(), alloc_cb);
+		vtlb_DynGenReadNonQuad(32, false, true, address, alloc_cb, disp);
 	}
 
 	EE::Profiler.EmitOp(eeOpcode::LWC1);
@@ -1007,11 +999,10 @@ void recSWC1()
 	else
 	{
 		_freeX86reg(arg1regd);
-		_eeMoveGPRtoR(arg1regd, _Rs_);
-		if (_Imm_ != 0)
-			xADD(arg1regd, _Imm_);
+		s16 disp; // 425 in the app
+		const int address = ForjaDirectAddress(_Rs_, _Imm_, &disp);
 
-		vtlb_DynGenWrite(32, true, arg1regd.GetId(), regt);
+		vtlb_DynGenWrite(32, true, address, regt, disp);
 	}
 
 	EE::Profiler.EmitOp(eeOpcode::SWC1);

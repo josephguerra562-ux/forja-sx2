@@ -6,6 +6,9 @@
 #include "Vif.h"
 #include "Vif_Dma.h"
 #include "VUmicro.h"
+#if defined(PCSX2_PS4)
+#include "ForjaCadenaTramos.h" // 344 in the app
+#endif
 
 #include <thread>
 
@@ -66,6 +69,7 @@ class VU_Thread final {
 public:
 	alignas(16)  vifStruct        vif;
 	alignas(16)  VIFregisters     vifRegs;
+	int ForjaRingPos(bool write) const { return (write ? m_ato_write_pos : m_ato_read_pos).load(std::memory_order_relaxed); } // 356: the hang log
 	Threading::UserspaceSemaphore semaXGkick;
 	alignas(__cachelinesize) std::atomic<unsigned int> vuCycles[4]; // Used for VU cycle stealing hack (own line: the VU thread writes it per program)
 	u32 vuCycleIdx;  // Used for VU cycle stealing hack
@@ -171,6 +175,16 @@ public:
 	// 259 in the app, "DIRECT desde la copia" (MTVU.cpp): a chain's DIRECT's marker; 0 sent whole, 1 from the copy. data: the DIRECT's data
 	// (261, "Avisos a tiempo": the EE reads its GIF tags' headers and A+D registers).
 	int ForjaDirect(bool hl, u32 words, u32 avail, const u8* data);
+	// 344 in the app, "Cadena sin el EE" (ForjaSinEE.cpp), EE thread: ExecuteVU's cycle skip in sixteenths and the recent programs' cycles;
+	// the ring's place, and what the EE wrote there between two of them against the copy thread's steps (mode 1: 0 the same, 1 another order
+	// or field, 2 other data, 3 the ring went round over it, 4 something this doesn't read); the chain's end, for the clock.
+	static u32 ForjaSalto16();
+	u32 ForjaMedia() { return Get_vuCycles(); }
+	s32 ForjaPos() const { return m_write_pos; }
+	int ForjaCompara(s32 pos, u64 laps, s32 end, u64 end_laps, const ForjaTramos::Paso* p, u32 n, u32 cycle, u32 mask, const u32* copia,
+		const u32* aparte, u32 det[4]) const;
+	void ForjaSuelta(u32 k, u32 seq, u32 t_ee);
+	void ForjaTramo(u32 k, u32 paso0, u32 npasos, u32 cycle, u32 mask, u32 fbrst); // modes 2 and 3: a run of steps from buffer k's list
 #endif
 
 private:

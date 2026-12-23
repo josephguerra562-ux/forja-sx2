@@ -6,9 +6,14 @@
 #include "common/Perf.h"
 #include "common/StringUtil.h"
 
+alignas(64) u32 g_forja_upk_code[FORJA_UPK_NUMEROS]; // 399 in the app (Vif_Dynarec.h)
+uptr g_forja_upk_base = 0; // one byte before the VIF1's code, so that no routine's offset is 0
+
 void dVifReset(int idx)
 {
 	nVif[idx].vifBlocks.reset();
+	if (idx)
+		std::memset(g_forja_upk_code, 0, sizeof(g_forja_upk_code));
 
 	const size_t offset = idx ? HostMemoryMap::VIF1recOffset : HostMemoryMap::VIF0recOffset;
 	const size_t size = idx ? HostMemoryMap::VIF1recSize : HostMemoryMap::VIF0recSize;
@@ -16,8 +21,43 @@ void dVifReset(int idx)
 	nVif[idx].recEndPtr = nVif[idx].recWritePtr + (size - _256kb);
 }
 
+// dVifUnpack's keys (nVifBlock's hash_key, key0 and key1), from a step's first word and cl/wl/MASK.
+static const nVifBlock* ForjaUpkFind(u32 a, u32 cl, u32 wl, u32 mask)
+{
+	const u32 up = (a >> 22) & 0x3f; // the VN/VL and mask bits, USN above them: upkType
+	nVifBlock block;
+	block.hash_key = (up << 8) | ((a >> 13) & 0xff);
+	block.key1 = (wl << 24) | (cl << 16) | ((((a >> 28) & 3) + 1) << 8) | (a >> 30);
+	if ((up & 0xf) != 9)
+		block.key1 &= 0xffff01ffu;
+	block.key0 = (cl < (wl ? wl : 256u) || (up & 0x10)) ? mask : 0;
+	const nVifBlock* const b = nVif[1].vifBlocks.find(block);
+	return b && b->startPtr ? b : nullptr;
+}
+
+void ForjaUpkLearn(u32 n, u32 a, u32 cl, u32 wl, u32 mask)
+{
+	if (!n || n >= FORJA_UPK_NUMEROS)
+		return;
+	const nVifBlock* const b = ForjaUpkFind(a, cl, wl, mask);
+	if (!b)
+		return;
+	g_forja_upk_base = reinterpret_cast<uptr>(SysMemory::GetCodePtr(HostMemoryMap::VIF1recOffset)) - 1;
+	const uptr code = b->startPtr - g_forja_upk_base;
+	if (code < 0x100000000ull)
+		g_forja_upk_code[n] = static_cast<u32>(code);
+}
+
+bool ForjaUpkCheck(u32 a, u32 cl, u32 wl, u32 mask, u32 code)
+{
+	const nVifBlock* const b = ForjaUpkFind(a, cl, wl, mask);
+	return b && b->startPtr - g_forja_upk_base == code;
+}
+
 void dVifRelease(int idx)
 {
+	if (idx)
+		std::memset(g_forja_upk_code, 0, sizeof(g_forja_upk_code));
 	nVif[idx].vifBlocks.clear();
 }
 

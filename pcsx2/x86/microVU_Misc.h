@@ -311,6 +311,7 @@ static constexpr bool doJumpAsSameProgram = false; // Set to true to treat jumps
 
 // Handling of D-Bit in Micro Programs
 static constexpr bool doDBitHandling = false;
+extern std::atomic<bool> g_forja_vu1_bit_t; // 445 in the app (microVU.cpp): a VU1 program with the T bit was translated
 // This flag shouldn't be enabled in released versions of games. Any games which
 // need this method of pausing the VU should be using the T-Bit instead, however
 // this could prove useful for VU debugging.

@@ -1,3 +1,5 @@
+> **Documento histórico (octubre de 2026).** Las cifras y los pendientes son de entonces. Lo de hoy está en [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+
 # Auditoría de rendimiento de Forja SX2 (14-oct-2026)
 
 ## 1. Expectativa realista: Forja SX2 frente a un PS2 Classic en PKG

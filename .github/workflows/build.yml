@@ -74,11 +74,16 @@ jobs:
           export VM_SOURCE_STAGE="$RUNNER_TEMP/ps4sx2-src"
           export VM_BUILD_DIR="$RUNNER_TEMP/ps4sx2-build"
           export PCSX2_VM_JIT=ON PCSX2_VM_FASTMEM=ON PCSX2_VM_MTVU=ON
+          # Forja SX2 1.10: linked with lld 21 and ThinLTO, as the builds tested on the PS4 (the SDK's lld 12 can't read clang 21's
+          # bitcode, so ThinLTO stayed off here). The check below stops a build that fell back to the old linker.
+          export FORJA_CMAKE_LINKER=/usr/bin/ld.lld-21 FORJA_LTO=ON
           chmod +x "$OPENORBIS"/bin/*
           bash ps4/vm/build-wsl.sh 2 2>&1 | tee ci-output/compile.log
+          grep -q 'Forja SX2: ThinLTO ON' ci-output/compile.log || { echo "::error::ThinLTO is off: this is not the configuration tested on the PS4"; exit 1; }
           cp ps4/vm/build/{eboot.bin,vm_boot,vm_boot.oelf} ci-output/
           printf 'Commit: %s\nSDK SHA256: %s\n' "$GITHUB_SHA" "$PS4_SDK_SHA256" > ci-output/build-info.txt
           clang-21 --version >> ci-output/build-info.txt
+          grep -m1 -o 'Forja SX2: ThinLTO.*' ci-output/compile.log >> ci-output/build-info.txt
 
       # Forja SX2: a failed compile's first errors as annotations, which the public API shows without signing in (the job log
       # and the artifacts need a GitHub login).

@@ -89,6 +89,11 @@ static __fi void IMRwrite(u32 value)
 		gsIrq();
 
 	GSIMR._u32 = (value & 0x1f00)|0x6000;
+
+	extern u8 g_forja_hlines_on; // Counters.cpp (307/309 in the app): the HSINT unmasked needs every hblank edge again
+	extern void ForjaHlinesRecheck();
+	if (g_forja_hlines_on)
+		ForjaHlinesRecheck();
 }
 
 __fi void gsWrite8(u32 mem, u8 value)

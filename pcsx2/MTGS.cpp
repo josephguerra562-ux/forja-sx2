@@ -7,11 +7,14 @@
 #include "MTGS.h"
 #include "ps4/core/WorkerProfilePS4.h"
 #include "MTVU.h"
+#include "ForjaSinEE.h" // 344 in the app
+#include "ForjaLecturas.h" // 415 in the app
 #include "Host.h"
 #include "IconsFontAwesome.h"
 #include "VMManager.h"
 #include "OrbisEEProf.h"
 #include "ForjaGsPhase.h" // compilation 110
+#include "GS/ForjaGsDosHilos.h" // 335 in the app
 
 #include "common/FPControl.h"
 #include "common/ScopedGuard.h"
@@ -23,6 +26,7 @@
 #include <list>
 #include <mutex>
 #include <thread>
+#include <type_traits>
 #if defined(PCSX2_GS_MTGS_PROBE)
 #include "GS/GS.h"
 #include <cstdlib>
@@ -31,6 +35,9 @@
 #include "ps4/core/ThreadAffinityPS4.h"
 // (AI-assisted) GSDeviceVK.cpp: flips a completed deferred VideoOut frame without waiting (280: with the VM paused, waiting for it).
 extern void PS4GSPollDeferredFlip(bool paused);
+#endif
+#if defined(PCSX2_PS4_VM_BOOT) && !defined(PCSX2_GS_MTGS_PROBE)
+#define FORJA_GS_TWO_THREADS 1 // 335 in the app, "GS en dos hilos": its mode 2 (GS/ForjaGsDosHilos.h)
 #endif
 #if defined(PCSX2_PS4)
 // ps4/vm/PlatformVM.cpp: a "STAGE:" line with the PS4's free flexible memory.
@@ -65,6 +72,47 @@ namespace MTGS
 
 	static void ThreadEntryPoint();
 	static void MainLoop();
+	// 335 in the app: MainLoop's loop. As always it runs in the GS thread (kFront false) until the GS closes. With "GS en dos hilos" in mode
+	// 2 it runs in the front's thread (true) while the GS thread runs its packets, and either ends when the mode asks for the other one.
+	enum class RingEnd
+	{
+		Closed,
+		OtherThread
+	};
+	template <bool kFront>
+	static RingEnd RingLoop(bool resume);
+	static s32 s_ring_credits = 0; // RingLoop's orbis_xgkick_credits, between one thread and the other
+
+#if defined(PCSX2_PS4) && !defined(PCSX2_GS_MTGS_PROBE)
+	// 335 in the app, "GS en dos hilos" (GS/ForjaGsDosHilos.h): off, both are what they were. The ring's GIF packets (path as
+	// GSState::Transfer's), and anything else, which needs the renderer's state whole.
+	static __fi void RingGif(int path, u8* mem, u32 qwc)
+	{
+		if (ForjaGsDos::g_mode != ForjaGsDos::Off) [[unlikely]]
+			ForjaGsDos::Transfer(path, mem, qwc);
+		else if (path == 3)
+			GSgifTransfer(mem, qwc);
+		else if (path == 2)
+			GSgifTransfer3(mem, qwc);
+		else
+			GSgifTransfer2(mem, qwc);
+	}
+	template <typename F>
+	static __fi void RingCommand(F&& f, bool vsync = false)
+	{
+		ForjaGsDos::Command(std::forward<F>(f), vsync);
+	}
+#else
+	static __fi void RingGif(int path, u8* mem, u32 qwc)
+	{
+		GSgifTransfer(mem, qwc);
+	}
+	template <typename F>
+	static __fi void RingCommand(F&& f, bool vsync = false)
+	{
+		f();
+	}
+#endif
 
 	static void GenericStall(uint size);
 
@@ -299,9 +347,16 @@ void MTGS::ResetGS(bool hardware_reset)
 	SendSimplePacket(Command::Reset, static_cast<int>(hardware_reset), 0, 0);
 
 	if (hardware_reset)
+	{
+#if !defined(PCSX2_GS_MTGS_PROBE)
+		ForjaSinEE::ReinicioGS(); // 344 in the app: the ends of chains the ring had, sent again
+#endif
 		SetEvent();
+	}
 }
 
+// 356 in the app: where the ring's reader is (0 running, 1 asleep for a VU1 XGKICK) and what is left everywhere, for the hang log.
+static std::atomic<int> s_forja_ring_at{0};
 int MTGS::GetCurrentVsyncQueueSize()
 {
 	return s_QueuedFrameCount.load(std::memory_order_acquire);
@@ -373,7 +428,8 @@ void MTGS::PostVsyncStart(bool registers_written)
 
 void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 {
-	if (EmuConfig.GS.HWDownloadMode >= GSHardwareDownloadMode::Unsynchronized && GSIsHardwareRenderer())
+	if (EmuConfig.GS.HWDownloadMode >= GSHardwareDownloadMode::Unsynchronized && GSIsHardwareRenderer() &&
+		!ForjaLecturas::Mira(vif1.BITBLTBUF.SBP, vif1.BITBLTBUF.SBW, vif1.BITBLTBUF.SPSM, vif1.TRXREG.RRW, vif1.TRXREG.RRH)) // 415 in the app
 	{
 		if (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Unsynchronized)
 			GSReadLocalMemoryUnsync(mem, qwc, vif1.BITBLTBUF._u64, vif1.TRXPOS._u64, vif1.TRXREG._u64);
@@ -405,6 +461,70 @@ union PacketTagType
 unsigned long long g_orbis_gs_idle_ticks, g_orbis_ee_waitgs_ticks, g_orbis_ee_stall_ticks, g_orbis_ee_waitgs_n, g_orbis_ee_stall_n;
 void MTGS::MainLoop()
 {
+	s_ring_credits = 0;
+#if defined(FORJA_GS_TWO_THREADS)
+	static const ForjaGsDos::Host forja_host = {
+		[]() { return RingLoop<true>(true) == RingEnd::Closed; },
+		[]() { PS4ThreadAffinity::PlaceCurrentThreadAsGsFront(ForjaGsDos::g_core.load(std::memory_order_relaxed)); },
+		[]() { // what RingLoop does before it waits for work
+			PS4GSPollDeferredFlip(VMManager::GetState() == VMState::Paused);
+			PS4ThreadAffinity::RepinIfPlanChanged("GS", 4);
+		},
+		&g_orbis_gs_idle_ticks};
+	RingEnd end = RingLoop<false>(false);
+	while (end == RingEnd::OtherThread)
+		end = ForjaGsDos::RunThreads(forja_host) ? RingEnd::Closed : RingLoop<false>(true);
+#else
+	RingLoop<false>(false);
+#endif
+
+#if defined(PCSX2_PS4) && !defined(PCSX2_GS_MTGS_PROBE)
+	ForjaGsDos::Close(); // 335 in the app
+#endif
+
+	// Unblock any threads in WaitGS in case MTGS gets cancelled while still processing work
+	s_ReadPos.store(s_WritePos.load(std::memory_order_acquire), std::memory_order_relaxed);
+#if !defined(PCSX2_GS_MTGS_PROBE)
+	ForjaSinEE::CierraGS(); // 344 in the app
+#endif
+	s_sem_event.Kill();
+}
+
+template <bool kFront>
+MTGS::RingEnd MTGS::RingLoop(bool resume)
+{
+#if defined(FORJA_GS_TWO_THREADS)
+	// The mode changes only with a command: looked at after each one, and here.
+	bool forja_look = true;
+	const auto forja_other_thread = [&forja_look]() {
+		if (!forja_look) [[likely]]
+			return false;
+		forja_look = false;
+		return (ForjaGsDos::g_mode == ForjaGsDos::Threads) != kFront;
+	};
+	// ForjaGsPhase is the GS thread's.
+	struct NoPhase
+	{
+		explicit NoPhase(ForjaGsPhase::Phase) {}
+	};
+	// And with the key on, how long each wait for the VU1 was (ForjaGsDosHilos.h, g_vu_look_ns).
+	struct RingPhase : std::conditional_t<kFront, NoPhase, ForjaGsPhase::Scope>
+	{
+		const Common::Timer::Value start;
+		explicit RingPhase(ForjaGsPhase::Phase phase)
+			: std::conditional_t<kFront, NoPhase, ForjaGsPhase::Scope>(phase)
+			, start(phase == ForjaGsPhase::WaitVU && ForjaGsDos::g_key.load(std::memory_order_relaxed) != 0 ? Common::Timer::GetCurrentValue() : 0)
+		{
+		}
+		~RingPhase()
+		{
+			if (start != 0)
+				ForjaGsDos::WaitedForVU1(static_cast<u64>(Common::Timer::ConvertValueToNanoseconds(Common::Timer::GetCurrentValue() - start)), kFront);
+		}
+	};
+#else
+	using RingPhase = ForjaGsPhase::Scope;
+#endif
 	// Threading info: run in MTGS thread
 	// m_ReadPos is only update by the MTGS thread so it is safe to load it with a relaxed atomic
 
@@ -418,7 +538,7 @@ void MTGS::MainLoop()
 	// but not yet given back to readAmount (the VU thread's room check); given back before this thread
 	// waits on anything, so the VU thread never waits on bytes this thread already read.
 #if !defined(PCSX2_GS_MTGS_PROBE)
-	s32 orbis_xgkick_credits = 0;
+	s32 orbis_xgkick_credits = s_ring_credits;
 	u32 orbis_path1_read = 0;
 	const auto orbis_flush_path1_read = [&orbis_path1_read]() {
 		if (orbis_path1_read)
@@ -427,18 +547,96 @@ void MTGS::MainLoop()
 			orbis_path1_read = 0;
 		}
 	};
+	// One VU1 program's packets off PATH1's queue (Command::MTVUGSPacket's; 344 in the app: also a "Cadena sin el EE" script's), waiting for the
+	// program if it hasn't ended.
+	const auto orbis_take_packet = [&]() __attribute__((always_inline)) {
+		// PS5 port (vk-285-85): the per-packet handoff from the VU thread (~26,000 packets a
+		// frame in Shadow of the Colossus; ~3.5% of the GS thread in vk-285-84's profile, in
+		// atomics on lines the VU thread writes per program). Only this thread takes XGKICK
+		// posts, so it claims every post there is at once and counts them down itself; a post
+		// means the VU thread pushed its packet first, so the queue needs no empty check then.
+		// PATH1's readAmount is given back in batches (orbis_flush_path1_read, before any
+		// wait). Before sleeping on a post it spins ~20 us with the lock released.
+		// Needs proper testing.
+		if (orbis_xgkick_credits > 0)
+			orbis_xgkick_credits--;
+		else
+		{
+			s32 got = vu1Thread.semaXGkick.TryWaitAll();
+			if (got == 0)
+			{
+				PS4_WORKER_SCOPE(GSWaitVU);
+				RingPhase forja_phase(ForjaGsPhase::WaitVU);
+				orbis_flush_path1_read();
+				mtvu_lock.unlock();
+				for (u32 waited = 0; waited < 20000 && got == 0;)
+				{
+					waited += ShortSpin();
+					got = vu1Thread.semaXGkick.TryWaitAll();
+				}
+				if (got == 0)
+				{
+					// Wait for MTVU to complete vu1 program
+					s_forja_ring_at.store(1, std::memory_order_relaxed);
+					vu1Thread.semaXGkick.Wait();
+					s_forja_ring_at.store(0, std::memory_order_relaxed);
+					got = 1;
+				}
+				mtvu_lock.lock();
+			}
+			orbis_xgkick_credits = got - 1;
+		}
+		Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
+		GS_Packet gsPack = path.mtvu.gsPackQueue.front(); // vu1 program's xgkick packet(s)
+		// PS5 port (vk-285-92): with another XGKICK already claimed, the next program's packet is
+		// complete (the VU thread pushes before it posts): start pulling its first lines over from
+		// the VU thread's cache while this one is parsed. Reading VU1's vertices as they arrived
+		// was a string of cross-core misses in vk-285-90's GS profile (Transfer and the vertex
+		// handlers). Needs proper testing.
+		if (orbis_xgkick_credits > 0)
+		{
+			const GS_Packet& next = path.mtvu.gsPackQueue.peek(1);
+			if (next.size)
+			{
+				const char* p = reinterpret_cast<const char*>(&path.buffer[next.offset]);
+				const u32 lines = std::min<u32>((next.size + 63) / 64, 16);
+				for (u32 i = 0; i < lines && i < 4; i++)
+					_mm_prefetch(p + i * 64, _MM_HINT_T0);
+				for (u32 i = 4; i < lines; i++)
+					_mm_prefetch(p + i * 64, _MM_HINT_T1);
+			}
+		}
+		if (gsPack.size)
+			RingGif(3, (u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
+		orbis_path1_read += gsPack.size + gsPack.readAmount;
+		if (orbis_path1_read >= (64u << 10))
+			orbis_flush_path1_read();
+		path.PopGSPacketMTVU(); // Should be done last, for proper Gif_MTGS_Wait()
+	};
 #endif
 
 	while (true)
 	{
 #if !defined(PCSX2_GS_MTGS_PROBE)
 		orbis_flush_path1_read(); // vk-285-85: before an idle present or a wait for work
+#if defined(FORJA_GS_TWO_THREADS)
+		if (forja_other_thread()) [[unlikely]]
+		{
+			s_ring_credits = orbis_xgkick_credits;
+			return RingEnd::OtherThread;
+		}
+#endif
 		if (s_run_idle_flag.load(std::memory_order_acquire) && VMManager::GetState() != VMState::Running && GSHasDisplayWindow())
 		{
 			if (!s_sem_event.CheckForWork())
 			{
-				GSPresentCurrentFrame();
-				GSThrottlePresentation();
+				RingCommand([]() {
+					GSPresentCurrentFrame();
+					GSThrottlePresentation();
+				});
+#if defined(FORJA_GS_TWO_THREADS)
+				forja_look = true;
+#endif
 			}
 		}
 		else
@@ -448,18 +646,29 @@ void MTGS::MainLoop()
 			// 280 in the app: with the VM paused the menu draws one frame per button press, and nothing comes after it to flip it: a
 			// check without waiting left it held and the screen one press behind (vm-cpu-flip, 2026-12-13). The game is stopped
 			// then, so the wait (the menu frame's GPU time, at most 100 ms) costs nothing.
+			if constexpr (!kFront)
+			{
 			PS4GSPollDeferredFlip(VMManager::GetState() == VMState::Paused);
 			// Forja SX2: a game's profile can move the GS (its cores plan, the L3+R3 menu's Núcleos row).
 			PS4ThreadAffinity::RepinIfPlanChanged("GS", 4);
+			}
+			else
+				PS4ThreadAffinity::PlaceCurrentThreadAsGsFront(ForjaGsDos::g_core.load(std::memory_order_relaxed));
 #endif
+			if (resume) // 335: the ring goes on where the other thread left it, and its notice of work is gone
+				resume = false;
+			else
+			{
 			mtvu_lock.unlock();
 			{
 				const unsigned long long t0 = __builtin_ia32_rdtsc();
-				ForjaGsPhase::Scope forja_phase(ForjaGsPhase::WaitWork);
+				RingPhase forja_phase(ForjaGsPhase::WaitWork);
 				s_sem_event.WaitForWork();
-				g_orbis_gs_idle_ticks += __builtin_ia32_rdtsc() - t0;
+				if constexpr (!kFront)
+					g_orbis_gs_idle_ticks += __builtin_ia32_rdtsc() - t0;
 			}
 			mtvu_lock.lock();
+			}
 		}
 
 		if (!s_open_flag.load(std::memory_order_acquire))
@@ -473,6 +682,14 @@ void MTGS::MainLoop()
 		unsigned int orbis_write_pos = s_WritePos.load(std::memory_order_acquire);
 		for (;;)
 		{
+#if defined(FORJA_GS_TWO_THREADS)
+			if (forja_other_thread()) [[unlikely]]
+			{
+				orbis_flush_path1_read();
+				s_ring_credits = orbis_xgkick_credits;
+				return RingEnd::OtherThread;
+			}
+#endif
 			if (s_ReadPos.load(std::memory_order_relaxed) == orbis_write_pos)
 			{
 				orbis_write_pos = s_WritePos.load(std::memory_order_acquire);
@@ -615,7 +832,7 @@ void MTGS::MainLoop()
 						s_probe_wrapped_gs_commands++;
 #endif
 					if (offset != ~0u)
-						GSgifTransfer((u8*)&path.buffer[offset], size / 16);
+						RingGif(3, (u8*)&path.buffer[offset], size / 16);
 					path.readAmount.fetch_sub(size, std::memory_order_acq_rel);
 #if defined(PCSX2_GS_MTGS_PROBE)
 					if (offset == ~0u)
@@ -639,70 +856,38 @@ void MTGS::MainLoop()
 					// 248 in the app, "Avisos del VU1 en tandas": data[0] packets (0 was one, as before), each as before.
 					const u32 forja_n = tag.data[0] ? tag.data[0] : 1u;
 					for (u32 forja_k = 0; forja_k < forja_n; forja_k++)
+						orbis_take_packet();
+					break;
+				}
+
+				// 344 in the app, "Cadena sin el EE": a run of a chain's script, in order: the VU1's programs (one PATH1 packet each, as above) and the
+				// DIRECTs' data, read from the copy.
+				case Command::ForjaTramo:
+				{
+					const u32* const copia = ForjaSinEE::CopiaDe(tag.data[0]);
+					const ForjaTramos::EntradaGS* const g = ForjaSinEE::Guion(tag.data[0]) + tag.data[1];
+					for (u32 i = 0; i < tag.data[2]; i++)
 					{
-						// PS5 port (vk-285-85): the per-packet handoff from the VU thread (~26,000 packets a
-						// frame in Shadow of the Colossus; ~3.5% of the GS thread in vk-285-84's profile, in
-						// atomics on lines the VU thread writes per program). Only this thread takes XGKICK
-						// posts, so it claims every post there is at once and counts them down itself; a post
-						// means the VU thread pushed its packet first, so the queue needs no empty check then.
-						// PATH1's readAmount is given back in batches (orbis_flush_path1_read, before any
-						// wait). Before sleeping on a post it spins ~20 us with the lock released.
-						// Needs proper testing.
-						if (orbis_xgkick_credits > 0)
-							orbis_xgkick_credits--;
+						const ForjaTramos::EntradaGS e = g[i];
+						if (i + 1 < tag.data[2] && (g[i + 1].a & ForjaTramos::GS_DIRECT)) // the next DIRECT's first lines, from memory meanwhile
+						{
+							const u32* const d = copia + (g[i + 1].a & ~ForjaTramos::GS_DIRECT);
+							__builtin_prefetch(d);
+							__builtin_prefetch(d + 16);
+						}
+						if (e.a & ForjaTramos::GS_DIRECT)
+							RingGif(3, reinterpret_cast<u8*>(const_cast<u32*>(copia + (e.a & ~ForjaTramos::GS_DIRECT))), e.b);
 						else
 						{
-							s32 got = vu1Thread.semaXGkick.TryWaitAll();
-							if (got == 0)
-							{
-								PS4_WORKER_SCOPE(GSWaitVU);
-								ForjaGsPhase::Scope forja_phase(ForjaGsPhase::WaitVU);
-								orbis_flush_path1_read();
-								mtvu_lock.unlock();
-								for (u32 waited = 0; waited < 20000 && got == 0;)
-								{
-									waited += ShortSpin();
-									got = vu1Thread.semaXGkick.TryWaitAll();
-								}
-								if (got == 0)
-								{
-									// Wait for MTVU to complete vu1 program
-									vu1Thread.semaXGkick.Wait();
-									got = 1;
-								}
-								mtvu_lock.lock();
-							}
-							orbis_xgkick_credits = got - 1;
+							for (u32 j = 0; j < e.a; j++)
+								orbis_take_packet();
 						}
-						Gif_Path& path = gifUnit.gifPath[GIF_PATH_1];
-						GS_Packet gsPack = path.mtvu.gsPackQueue.front(); // vu1 program's xgkick packet(s)
-						// PS5 port (vk-285-92): with another XGKICK already claimed, the next program's packet is
-						// complete (the VU thread pushes before it posts): start pulling its first lines over from
-						// the VU thread's cache while this one is parsed. Reading VU1's vertices as they arrived
-						// was a string of cross-core misses in vk-285-90's GS profile (Transfer and the vertex
-						// handlers). Needs proper testing.
-						if (orbis_xgkick_credits > 0)
-						{
-							const GS_Packet& next = path.mtvu.gsPackQueue.peek(1);
-							if (next.size)
-							{
-								const char* p = reinterpret_cast<const char*>(&path.buffer[next.offset]);
-								const u32 lines = std::min<u32>((next.size + 63) / 64, 16);
-								for (u32 i = 0; i < lines && i < 4; i++)
-									_mm_prefetch(p + i * 64, _MM_HINT_T0);
-								for (u32 i = 4; i < lines; i++)
-									_mm_prefetch(p + i * 64, _MM_HINT_T1);
-							}
-						}
-						if (gsPack.size)
-							GSgifTransfer((u8*)&path.buffer[gsPack.offset], gsPack.size / 16);
-						orbis_path1_read += gsPack.size + gsPack.readAmount;
-						if (orbis_path1_read >= (64u << 10))
-							orbis_flush_path1_read();
-						path.PopGSPacketMTVU(); // Should be done last, for proper Gif_MTGS_Wait()
 					}
 					break;
 				}
+				case Command::ForjaSuelta:
+					ForjaSinEE::FinGS(tag.data[0], tag.data[1]);
+					break;
 
 #endif
 				default:
@@ -720,6 +905,7 @@ void MTGS::MainLoop()
 							// This seemingly obtuse system is needed in order to handle cases where the vsync data wraps
 							// around the edge of the ringbuffer.  If not for that I'd just use a struct. >_<
 
+							RingCommand([&]() { // 335: the registers too (the draws before this refresh read the old ones)
 							uint datapos = (local_ReadPos + 1) & RingBufferMask;
 							MemCopy_WrappedSrc(RingBuffer.m_Ring, datapos, RingBufferSize, (u128*)RingBuffer.Regs, 0xf);
 
@@ -741,6 +927,7 @@ void MTGS::MainLoop()
 								ForjaGsPhase::Scope forja_phase(ForjaGsPhase::VSync);
 								GSvsync((((u32&)RingBuffer.Regs[0x1000]) & 0x2000) ? 0 : 1, remainder[4] != 0);
 							}
+							}, true);
 #if defined(PCSX2_GS_MTGS_PROBE)
 							s_probe_vsyncs++;
 #endif
@@ -758,7 +945,7 @@ void MTGS::MainLoop()
 						case Command::AsyncCall:
 							{
 								AsyncCallType* const func = (AsyncCallType*)tag.pointer;
-								(*func)();
+								RingCommand([func]() { (*func)(); });
 								delete func;
 #if defined(PCSX2_GS_MTGS_PROBE)
 								s_probe_async_calls++;
@@ -771,26 +958,26 @@ void MTGS::MainLoop()
 						{
 							MTGS::FreezeData* data = (MTGS::FreezeData*)tag.pointer;
 							int mode = tag.data[0];
-							data->retval = GSfreeze((FreezeAction)mode, (freezeData*)data->fdata);
+							RingCommand([data, mode]() { data->retval = GSfreeze((FreezeAction)mode, (freezeData*)data->fdata); });
 						}
 						break;
 
 						case Command::Reset:
 							MTGS_LOG("(MTGS Packet Read) ringtype=Reset");
-							GSreset(tag.data[0] != 0);
+							RingCommand([&tag]() { GSreset(tag.data[0] != 0); });
 							break;
 
 						case Command::SoftReset:
 						{
 							int mask = tag.data[0];
 							MTGS_LOG("(MTGS Packet Read) ringtype=SoftReset");
-							GSgifSoftReset(mask);
+							RingCommand([mask]() { GSgifSoftReset(mask); });
 						}
 						break;
 
 						case Command::InitAndReadFIFO:
 							MTGS_LOG("(MTGS Packet Read) ringtype=Fifo2, size=%d", tag.data[0]);
-							GSInitAndReadFIFO((u8*)tag.pointer, tag.data[0]);
+							RingCommand([&tag]() { GSInitAndReadFIFO((u8*)tag.pointer, tag.data[0]); });
 							break;
 
 #endif
@@ -809,6 +996,9 @@ void MTGS::MainLoop()
 							jNO_DEFAULT;
 #endif
 					}
+#if defined(FORJA_GS_TWO_THREADS)
+					forja_look = true;
+#endif
 				}
 			}
 
@@ -852,10 +1042,7 @@ void MTGS::MainLoop()
 
 		//Console.Warning( "(MTGS Thread) Nothing to do!  ringpos=0x%06x", m_ReadPos );
 	}
-
-	// Unblock any threads in WaitGS in case MTGS gets cancelled while still processing work
-	s_ReadPos.store(s_WritePos.load(std::memory_order_acquire), std::memory_order_relaxed);
-	s_sem_event.Kill();
+	return RingEnd::Closed;
 }
 
 // Waits for the GS to empty out the entire ring buffer contents.
@@ -913,6 +1100,9 @@ void MTGS::WaitGS(bool syncRegs, bool weakWait, bool isMTVU)
 		OrbisEEWaitScope orbis_wait; // vk-285-8
 		if (!s_sem_event.WaitForEmpty())
 			pxFailRel("MTGS Thread Died");
+#if defined(FORJA_GS_TWO_THREADS)
+		ForjaGsDos::WaitDrained(); // 335: the ring's end is the front's; the GS thread may still have its packets
+#endif
 		g_orbis_ee_waitgs_ticks += __builtin_ia32_rdtsc() - t0;
 		++g_orbis_ee_waitgs_n;
 	}
@@ -964,13 +1154,32 @@ bool MTGS::TimedWaitGS(u32 timeout_ms, bool syncRegs, bool weakWait, bool isMTVU
 	}
 	const unsigned long long t0 = __builtin_ia32_rdtsc();
 	OrbisEEWaitScope orbis_wait;
-	const bool ok = s_sem_event.TimedWaitForEmpty(timeout_ms);
+	bool ok = s_sem_event.TimedWaitForEmpty(timeout_ms);
+#if defined(FORJA_GS_TWO_THREADS)
+	ok = ok && ForjaGsDos::WaitDrained(timeout_ms); // 335
+#endif
 	g_orbis_ee_waitgs_ticks += __builtin_ia32_rdtsc() - t0;
 	++g_orbis_ee_waitgs_n;
 	if (syncRegs && ok)
 		memcpy(RingBuffer.Regs, PS2MEM_GS, sizeof(RingBuffer.Regs));
 	return ok;
 #endif
+}
+
+void MTGS::ForjaHangState(char* text, size_t size)
+{
+#if defined(FORJA_GS_TWO_THREADS)
+	const int mode = ForjaGsDos::g_mode, front = ForjaGsDos::g_front_at.load(std::memory_order_relaxed);
+	const unsigned long long left = ForjaGsDos::QueueLeft();
+#else
+	const int mode = 0, front = 0;
+	const unsigned long long left = 0;
+#endif
+	std::snprintf(text, size, "ring read=%u write=%u (command %u) waiting_vu1=%d | two threads: mode=%d front_at=%d (1 its call, 2 its start) "
+		"queue_bytes=%llu | vu1 ring read=%d write=%d | path1 packets=%d bytes=%d", s_ReadPos.load(), s_WritePos.load(),
+		static_cast<unsigned>(reinterpret_cast<const PacketTagType&>(RingBuffer.m_Ring[s_ReadPos.load() & RingBufferMask]).command),
+		s_forja_ring_at.load(std::memory_order_relaxed), mode, front, left, vu1Thread.ForjaRingPos(false), vu1Thread.ForjaRingPos(true),
+		gifUnit.gifPath[GIF_PATH_1].GetPendingGSPackets(), gifUnit.gifPath[GIF_PATH_1].readAmount.load());
 }
 
 // Sets the gsEvent flag and releases a timeslice.
@@ -1206,6 +1415,140 @@ void MTGS::ForjaFlushMtvu(int why)
 	s_forja_mtvu_why[why & 3]++;
 	SendSimplePacket(Command::MTVUGSPacket, static_cast<int>(n), 0, GIF_PATH_1); // data[0]: how many (0 was one)
 	s_CopyDataTally += static_cast<int>(n) - 1; // as n commands would have counted (when the GS thread is woken)
+}
+
+// 344 in the app, "Cadena sin el EE" (MTGS.h).
+void MTGS::ForjaTramo(u32 k, u32 guion0, u32 nguion, u32 weight)
+{
+	SendSimplePacket(Command::ForjaTramo, static_cast<int>(k), static_cast<int>(guion0), static_cast<int>(nguion));
+	s_CopyDataTally += static_cast<int>(weight);
+	if (s_CopyDataTally > 0x2000)
+		SetEvent();
+}
+
+void MTGS::ForjaSuelta(u32 k, u32 seq)
+{
+	SendSimplePacket(Command::ForjaSuelta, static_cast<int>(k), static_cast<int>(seq), 0);
+	SetEvent(); // once a chain: the GS's thread asleep would keep the buffer until something else woke it
+}
+
+u32 MTGS::ForjaPos()
+{
+	return s_WritePos.load(std::memory_order_relaxed);
+}
+
+int MTGS::ForjaCompara(u32 pos, u32 held, u32 end, u32 end_held, const ForjaTramos::EntradaGS* g, u32 n, const u32* copia, u32 det[4])
+{
+	using namespace ForjaTramos;
+	u32 gi = 0, gprog = 0, gquads = 0; // the script: its entry, and how much of it is left
+	const u8* gd = nullptr;
+	bool p3 = false;
+	u32 datos = 0; // quadwords not the same
+	const auto mal = [&](u32 que, u32 anillo, u32 lista) {
+		det[0] = gi;
+		det[1] = que;
+		det[2] = anillo;
+		det[3] = lista;
+		return p3 ? 3 : 1;
+	};
+	const auto entrada = [&] { // the next entry's, once the last one is through
+		while (!gprog && !gquads && gi < n)
+		{
+			const EntradaGS& e = g[gi++];
+			if (e.a & GS_DIRECT)
+				gquads = e.b, gd = reinterpret_cast<const u8*>(copia + (e.a & ~GS_DIRECT));
+			else
+				gprog = e.a;
+		}
+	};
+	const auto programas = [&](u32 c) {
+		while (c)
+		{
+			entrada();
+			if (!gprog)
+				return false;
+			const u32 t = std::min(c, gprog);
+			c -= t;
+			gprog -= t;
+		}
+		return true;
+	};
+	u32 quita = held; // the notices held at the first place are from before it
+	for (u32 guard = 0; pos != end; guard++)
+	{
+		if (guard > RingBufferSize)
+			return det[0] = pos, 4;
+		const PacketTagType& tag = reinterpret_cast<const PacketTagType&>(RingBuffer[pos]);
+		pos = (pos + 1) & RingBufferMask;
+		switch (static_cast<Command>(tag.command))
+		{
+			case Command::MTVUGSPacket:
+			{
+				const u32 c = tag.data[0] ? tag.data[0] : 1u;
+				if (c < quita)
+					return det[0] = c, 4;
+				const u32 q = c - quita;
+				quita = 0;
+				if (!programas(q))
+					return mal(1, q, gquads);
+				break;
+			}
+			case Command::GSPacket:
+			{
+				if (tag.data[2] == GIF_PATH_3)
+				{
+					p3 = true;
+					break;
+				}
+				if (static_cast<u32>(tag.data[0]) == ~0u)
+					break;
+				const u8* d = &gifUnit.gifPath[tag.data[2]].buffer[static_cast<u32>(tag.data[0])];
+				for (u32 left = static_cast<u32>(tag.data[1]) / 16; left;)
+				{
+					entrada();
+					if (!gquads)
+						return mal(2, left, gprog);
+					const u32 q = std::min(left, gquads);
+					if (std::memcmp(d, gd, q * 16) != 0)
+					{
+						for (u32 i = 0; i < q; i++)
+						{
+							const u32 *a = reinterpret_cast<const u32*>(d + i * 16), *b = reinterpret_cast<const u32*>(gd + i * 16);
+							if (std::memcmp(a, b, 16) == 0 || datos++)
+								continue;
+							u32 w = 0;
+							while (a[w] == b[w])
+								w++;
+							mal(3, a[w], b[w]);
+						}
+					}
+					d += q * 16;
+					gd += q * 16;
+					left -= q;
+					gquads -= q;
+				}
+				break;
+			}
+			case Command::GIFPath1:
+			case Command::GIFPath2:
+			case Command::GIFPath3:
+			case Command::VSync:
+				pos = (pos + tag.data[0]) & RingBufferMask;
+				break;
+			default:
+				break;
+		}
+	}
+	if (end_held < quita)
+		return det[0] = end_held, 4;
+	if (!programas(end_held - quita))
+		return mal(4, end_held - quita, gquads);
+	entrada();
+	if (gprog || gquads)
+		return mal(5, 0, gprog | (gquads << 16));
+	if (datos)
+		det[1] = datos;
+	return datos ? 2 : 0;
 }
 
 void MTGS::SendSimplePacket(Command type, int data0, int data1, int data2)

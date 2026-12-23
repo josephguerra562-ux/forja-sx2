@@ -14,6 +14,7 @@
 #include "IopHw.h"
 #include "IopDma.h"
 #include "CDVD/CDVD.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 #include <math.h>
 #include <atomic>
@@ -54,7 +55,7 @@ psxCounter psxCounters[NUM_COUNTERS];
 s32 psxNextDeltaCounter;
 u64 psxNextStartCounter;
 
-bool hBlanking = false;
+alignas(64) bool hBlanking = false; // 336 in the app: away from the IOP's own variables, the EE writes it at each scanline
 bool vBlanking = false;
 
 // flags when the gate is off or counter disabled. (do not count)
@@ -74,6 +75,14 @@ bool vBlanking = false;
 // These counters will be counted by the hblank gates coming from the EE,
 // which ensures they stay 100% in sync with the EE's hblank counters.
 #define PSXHBLANK 0x2001
+
+// 336 in the app, "IOP en paralelo": whether the EE's scanlines matter to the IOP's counters: 1 or 3 counting them, or 0 with a gate.
+// If not, a scanline only changes hBlanking. Known at every mode write, at the reset and after a loaded state.
+static void ForjaIopHblankMatters()
+{
+	const bool matters = psxCounters[1].rate == PSXHBLANK || psxCounters[3].rate == PSXHBLANK || psxCounters[0].mode.gateEnable;
+	ForjaIop::g_hblank_importa.store(matters ? 1 : 0, std::memory_order_relaxed);
+}
 
 static bool psxRcntCanCount(int cntidx)
 {
@@ -224,6 +233,7 @@ void psxRcntInit()
 	// configured properly.
 	psxNextDeltaCounter = 1;
 	psxNextStartCounter = psxRegs.cycle;
+	ForjaIopHblankMatters(); // 336 in the app
 }
 
 static void _rcntFireInterrupt(int i, bool isOverflow)
@@ -415,8 +425,27 @@ static void _psxCheckEndGate(int i)
 	}
 }
 
+// 307 in the app, "Líneas sin parar" (Counters.cpp): whether the IOP listens to the EE's hblank edges: counter 1 or 3 counting hblanks,
+// or counter 0's gate (it starts and stops on them). Bits 16 counter 1, 32 counter 3, 64 counter 0's gate.
+u32 ForjaIopHlineListeners()
+{
+	u32 who = 0;
+	if (psxCounters[1].rate == PSXHBLANK)
+		who |= 16;
+	if (psxCounters[3].rate == PSXHBLANK)
+		who |= 32;
+	if (psxCounters[0].mode.gateEnable)
+		who |= 64;
+	return who;
+}
+
 void psxHBlankStart()
 {
+	if (ForjaIop::Linea()) [[unlikely]] // 336 in the app: no counter looks at it, so there is no need to wait for the IOP's thread
+	{
+		hBlanking = true;
+		return;
+	}
 	// AlternateSource/scanline counters for Gates 1 and 3.
 	// We count them here so that they stay nicely synced with the EE's hsync.
 	if ((psxCounters[1].rate == PSXHBLANK) && psxRcntCanCount(1))
@@ -442,6 +471,11 @@ void psxHBlankStart()
 
 void psxHBlankEnd()
 {
+	if (ForjaIop::Linea()) [[unlikely]] // 336 in the app
+	{
+		hBlanking = false;
+		return;
+	}
 	_psxCheckEndGate(0);
 
 	hBlanking = false;
@@ -667,6 +701,7 @@ __fi void psxRcntWmode16(int index, u32 value)
 	counter.count = 0;
 	counter.startCycle = psxRegs.cycle & ~((u64)counter.rate - 1);
 	counter.target &= 0xffff;
+	ForjaIopHblankMatters(); // 336 in the app
 
 	_rcntSet(index);
 }
@@ -752,6 +787,7 @@ __fi void psxRcntWmode32(int index, u32 value)
 	counter.count = 0;
 	counter.startCycle = psxRegs.cycle & ~(static_cast<u64>(counter.rate - 1));
 	counter.target &= 0xffffffff;
+	ForjaIopHblankMatters(); // 336 in the app
 	_rcntSet(index);
 }
 
@@ -841,6 +877,8 @@ bool SaveStateBase::psxRcntFreeze()
 	Freeze(psxNextStartCounter);
 	Freeze(hBlanking);
 	Freeze(vBlanking);
+	if (IsLoading())
+		ForjaIopHblankMatters(); // 336 in the app
 
 	if (!IsOkay())
 		return false;

@@ -16,6 +16,7 @@
 
 #include "ps2/pgif.h"
 #include "Mdec.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 #define SIO0LOG_ENABLE 0
 #define SIO2LOG_ENABLE 0
@@ -290,6 +291,13 @@ static __fi void _HwWrite_16or32_Page1( u32 addr, T val )
 				psxHu(addr) = val;
 				if (val & (1 << 1))
 				{
+					if (ForjaIop::SoyElIop()) [[unlikely]] // 336 in the app: the interrupt is the EE's to take
+					{
+						ForjaIop::Avisar(ForjaIop::kAvisoSbus);
+						break;
+					}
+					if (ForjaIop::g_activo == ForjaIop::kMidiendo) [[unlikely]]
+						ForjaIop::AvisoSbusMedido();
 					hwIntcIrq(INTC_SBUS);
 				}
 				break;

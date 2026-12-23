@@ -88,4 +88,19 @@ public:
 	bool IsRealLinear() const { return m_filter.linear; }
 
 	void CorrectDepthTrace(const void* vertex, int count);
+
+	// 378 in the app, "Traza delante" (GS/ForjaGsDosHilos.cpp): what Update leaves, worked out by the front thread for the back one.
+	struct ForjaResult
+	{
+		Vertex min, max;
+		GSVector2 lod;
+		u32 eq, nan, filter;
+		u32 primclass;
+		u32 accurate_stq;
+		u32 pad;
+	};
+	u16* m_forja_used_buffer = nullptr; // Update's list of used vertices, when two threads trace (null: the shared one)
+	void ForjaGive(ForjaResult& r) const;
+	void ForjaTake(const ForjaResult& r, bool tme);
+	bool ForjaSame(const ForjaResult& r, bool tme) const;
 };

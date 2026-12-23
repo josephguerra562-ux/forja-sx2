@@ -29,6 +29,11 @@ extern "C" char __text_start[];  // defined by the OpenOrbis link.x at the start
 // Forja SX2 (compilation 131): the guardian's mark. main.cpp sets the path when a game starts; a session that ends badly (a signal
 // here, an EE exception in HostVM.cpp, a hang in main.cpp's HangWatch) leaves the file, and the game's next start reads it.
 extern "C" void forja_guard_mark(const char* reason);
+// Forja SX2 (2026-12-22): the lab channel's (ps4/vm/ForjaLaboratorio.h): after the crash is written down, the app starts again so
+// the next test goes on alone. Null in every other build and without the lab's folder.
+extern "C" {
+void (*g_forja_crash_relaunch)() = nullptr;
+}
 
 namespace {
 
@@ -127,6 +132,8 @@ void crashHandler(int sig, siginfo_t* info, void* context) {
     }
     if (traceFd() >= 0)
         writeAll(traceFd(), "crashed (see crash.log)\n");
+    if (g_forja_crash_relaunch)
+        g_forja_crash_relaunch();
 
     // Back to the default action: returning re-executes the faulting instruction, which now
     // ends the process with the system's crash report.
@@ -246,6 +253,8 @@ extern "C" void ps4_boot_trace(const char* stage) {
 // Forja SX2 (compilation 131): only open, write and close, so the signal handler can call it.
 extern "C" {
 char g_forja_guard_mark[160] = "";
+// 446 in the app: " c<build>", filled once by main(). A bad end of the build before says nothing of this one's improvements.
+char g_forja_guard_build[16] = "";
 
 void forja_guard_mark(const char* reason) {
     if (!g_forja_guard_mark[0])
@@ -253,13 +262,16 @@ void forja_guard_mark(const char* reason) {
     const int fd = open(g_forja_guard_mark, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return;
-    size_t length = strlen(reason);
-    while (length > 0) {
-        const ssize_t written = write(fd, reason, length);
-        if (written <= 0)
-            break;
-        reason += written;
-        length -= static_cast<size_t>(written);
+    const char* const parts[2] = {reason, g_forja_guard_build};
+    for (const char* text : parts) {
+        size_t length = strlen(text);
+        while (length > 0) {
+            const ssize_t written = write(fd, text, length);
+            if (written <= 0)
+                break;
+            text += written;
+            length -= static_cast<size_t>(written);
+        }
     }
     close(fd);
 }

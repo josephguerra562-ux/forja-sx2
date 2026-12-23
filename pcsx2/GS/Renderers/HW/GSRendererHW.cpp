@@ -1,12 +1,15 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/ForjaClearOnce.h"
 #include "GS/Renderers/HW/GSRendererHW.h"
+#include "GS/Renderers/HW/GSHwHack.h" // 330 in the app: OI_DBZBTGames (ForjaRepSpecial)
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "GS/GSGL.h"
 #include "GS/GSPerfMon.h"
 #include "ps4/core/GSProfilePS4.h"
 #include "ForjaGsPhase.h" // compilation 110
+#include "ForjaGsRepeat.h" // 322 in the app (test version)
 #include "GS/GSUtil.h"
 #include "Host.h"
 #include "common/Console.h"
@@ -27,6 +30,9 @@
 #if defined(PCSX2_PS4)
 // Forja SX2 (compilation 128): why the draws were split (GSState.cpp, GS thread only); printed with the GS groups line.
 extern u32 g_forja_split_regs[32], g_forja_split_reasons[16], g_forja_split_count;
+extern std::atomic<int> g_forja_gs_franjas; // GSState.cpp (349 in the app, test version, "Franjas juntas")
+extern std::atomic<int> g_forja_gs_ab_mix; // GSState.cpp (393 in the app, test version, "Pares de dos formatos")
+extern u32 g_forja_franjas_n[3];
 // Compilation 138: "Tramos de paleta" (GSState.cpp, GS thread only).
 extern u32 g_forja_pal_cuts, g_forja_pal_join_cuts, g_forja_pal_blocked[6], g_forja_pal_runs[5];
 extern u64 g_forja_pal_draws, g_forja_pal_saved, g_forja_pal_saved16;
@@ -52,6 +58,15 @@ GSRendererHW::GSRendererHW()
 	memset(static_cast<void*>(&m_conf), 0, sizeof(m_conf));
 
 	ResetStates();
+
+#if defined(PCSX2_PS4)
+	// 330 in the app, "Dibujo repetido" (ForjaGsRepeat.h): a game starts with nothing kept, and a difference found in another game does
+	// not count against this one.
+	g_forja_rep_off = false;
+	g_forja_rep_kept_now = 0;
+	g_forja_rep_first_diff = -1;
+	std::memset(g_forja_rep_diff_bytes, 0, sizeof(g_forja_rep_diff_bytes));
+#endif
 }
 
 void GSRendererHW::SetTCOffset()
@@ -113,6 +128,12 @@ void GSRendererHW::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 	GSRenderer::UpdateSettings(old_config);
 	m_mipmap = GSConfig.HWMipmap;
 	SetTCOffset();
+#if defined(PCSX2_PS4)
+	// 330 in the app, "Dibujo repetido": the kept configurations were chosen with the old settings (the blending accuracy, the
+	// anisotropy, the half pixel offset ... change without emptying the texture cache).
+	GSTextureCache::ForjaRepBump(ForjaGsRepeat::BumpConfig);
+	ForjaRepForget();
+#endif
 }
 
 void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
@@ -2307,6 +2328,8 @@ void GSRendererHW::InvalidateVideoMem(const GIFRegBITBLTBUF& BITBLTBUF, const GS
 {
 	// printf("HW: [%d] InvalidateVideoMem %d,%d - %d,%d %05x (%d)\n", static_cast<int>(g_perfmon.GetFrame()), r.left, r.top, r.right, r.bottom, static_cast<int>(BITBLTBUF.DBP), static_cast<int>(BITBLTBUF.DPSM));
 
+	ForjaClearOnce::Forget(m_mem.GetOffset(BITBLTBUF.DBP, BITBLTBUF.DBW, BITBLTBUF.DPSM), r); // 378 in the app
+
 	// This is gross, but if the EE write loops, we need to split it on the 2048 border.
 	GSVector4i rect = r;
 	bool loop_h = false;
@@ -2515,6 +2538,7 @@ void GSRendererHW::SwSpriteRender()
 
 	if (texture_mapping_enabled)
 		g_texture_cache->InvalidateLocalMem(spo, GSVector4i(sx, sy, sx + w, sy + h));
+	ForjaClearOnce::Reset(); // 378 in the app
 	constexpr bool invalidate_local_mem_before_fb_read = false;
 	if (invalidate_local_mem_before_fb_read && (alpha_blending_enabled || fb_mask_enabled))
 		g_texture_cache->InvalidateLocalMem(dpo, m_r);
@@ -3135,6 +3159,12 @@ namespace
 				std::memset(g_forja_split_regs, 0, sizeof(g_forja_split_regs));
 				std::memset(g_forja_split_reasons, 0, sizeof(g_forja_split_reasons));
 				g_forja_split_count = 0;
+				if (g_forja_gs_franjas.load(std::memory_order_relaxed) != 0) // 349 in the app (test version)
+				{
+					ProbeLog("GS strips (349): joined_per_s=%.0f cut_per_s: other_vertices=%.0f reads_itself=%.0f\n", g_forja_franjas_n[0] / seconds,
+						g_forja_franjas_n[1] / seconds, g_forja_franjas_n[2] / seconds);
+					std::memset(g_forja_franjas_n, 0, sizeof(g_forja_franjas_n));
+				}
 				// Compilation 138: "Tramos de paleta": how many of the draws a palette change cuts could have been one draw.
 				if (g_forja_pal_draws > 0)
 				{
@@ -3410,6 +3440,13 @@ ORBIS_M2(0);
 		m_vt.m_max.c.rgba32() == 0 && m_draw_env->PRIM.PRIM == GS_POINTLIST && m_env.PRIM.PRIM != GS_POINTLIST)
 		return;
 
+#if defined(PCSX2_PS4)
+	// 322 in the app (test version), "Dibujo repetido" (ForjaGsRepeat.h): a draw with the same state as the last whole-way draw of its
+	// context goes the short way (modes 2/3) or is only counted and compared (mode 1). Mode 0 only resets its flags.
+	if (ForjaRepBegin())
+		return;
+#endif
+
 	// Channel shuffles repeat lots of draws. Get out early if we can.
 	if (m_channel_shuffle)
 	{
@@ -3442,6 +3479,7 @@ ORBIS_M2(0);
 			}
 
 			num_skipped_channel_shuffle_draws++;
+			m_forja_rep_left_at = __LINE__;
 			return;
 		}
 
@@ -3551,6 +3589,7 @@ ORBIS_M2(0);
 	if ((m_cached_ctx.FRAME.PSM & 0xF) == PSMCT24 && m_context->TEST.DATE)
 	{
 		GL_CACHE("HW: DATE on a 24bit format, Frame PSM %x", m_context->FRAME.PSM);
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -3643,6 +3682,7 @@ ORBIS_M2(0);
 	if (no_rt && no_ds)
 	{
 		GL_CACHE("HW: Skipping draw with no color nor depth output.");
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -3708,6 +3748,7 @@ ORBIS_M2(0);
 	if (m_r.rempty())
 	{
 		GL_INS("HW: Draw %lld skipped due to having an empty rect", s_n);
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -3718,6 +3759,7 @@ ORBIS_M2(0);
 	{
 		GL_CACHE("HW: Possible texture decompression, drawn with SwPrimRender() (BP %x BW %u TBP0 %x TBW %u)",
 			m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBMSK, m_cached_ctx.TEX0.TBP0, m_cached_ctx.TEX0.TBW);
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -3759,6 +3801,7 @@ ORBIS_M2(0);
 			if (SwPrimRender(*this, true, true))
 			{
 				GL_CACHE("HW: Possible clut draw, drawn with SwPrimRender()");
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 		}
@@ -3785,6 +3828,7 @@ ORBIS_M2(0);
 		if (ContinueSplitClear())
 		{
 			GL_INS("HW: Skipping due to continued split clear, FBP %x FBW %u", m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBW);
+			m_forja_rep_left_at = __LINE__;
 			return;
 		}
 		else
@@ -3806,6 +3850,7 @@ ORBIS_M2(0);
 		if (IsStartingSplitClear())
 		{
 			CleanupDraw(false);
+			m_forja_rep_left_at = __LINE__;
 			return;
 		}
 
@@ -3945,6 +3990,7 @@ ORBIS_M2(0);
 				if (no_rt && no_ds)
 				{
 					CleanupDraw(false);
+					m_forja_rep_left_at = __LINE__;
 					return;
 				}
 			}
@@ -4197,6 +4243,7 @@ ORBIS_M2(0);
 			{
 				GL_INS("HW: ERROR: Source lookup failed, skipping.");
 				CleanupDraw(true);
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 
@@ -4259,6 +4306,7 @@ ORBIS_M2(0);
 				{
 					GL_INS("HW: Late draw cancel.");
 					CleanupDraw(true);
+					m_forja_rep_left_at = __LINE__;
 					return;
 				}
 			}
@@ -4374,6 +4422,7 @@ ORBIS_M2(0);
 			{
 				GL_INS("HW: ERROR: Failed to create ZBUF target, skipping.");
 				CleanupDraw(true);
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 		}
@@ -4478,6 +4527,7 @@ ORBIS_M2(0);
 				// Thankfully this doesn't really happen, but catwoman moves the framebuffer backwards 1 page with a channel shuffle, which is really messy and not easy to deal with.
 				// Hopefully the quick channel shuffle will just guess this and run with it.
 				ds->m_TEX0.TBP0 += horizontal_offset;
+				GSTextureCache::ForjaRepBump(ForjaGsRepeat::BumpResize); // 330 in the app: moved to another address
 				horizontal_offset = 0;
 			}
 
@@ -4643,6 +4693,7 @@ ORBIS_M2(0);
 					no_ds, preserve_depth, is_zero_depth_clear, ds_end_bp);
 
 				CleanupDraw(true);
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 			else if (IsPageCopy() && src->m_from_target && m_cached_ctx.TEX0.TBP0 >= src->m_from_target->m_TEX0.TBP0 && m_cached_ctx.FRAME.FBW < ((src->m_from_target->m_TEX0.TBW + 1) >> 1))
@@ -4658,6 +4709,7 @@ ORBIS_M2(0);
 					g_texture_cache->InvalidateVideoMem(context->offset.fb, m_r, false);
 
 				CleanupDraw(true);
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 
@@ -4668,6 +4720,7 @@ ORBIS_M2(0);
 			{
 				GL_INS("HW: ERROR: Failed to create FRAME target, skipping.");
 				CleanupDraw(true);
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 
@@ -4777,6 +4830,7 @@ ORBIS_M2(0);
 				// Thankfully this doesn't really happen, but catwoman moves the framebuffer backwards 1 page with a channel shuffle, which is really messy and not easy to deal with.
 				// Hopefully the quick channel shuffle will just guess this and run with it.
 				rt->m_TEX0.TBP0 += horizontal_offset;
+				GSTextureCache::ForjaRepBump(ForjaGsRepeat::BumpResize); // 330 in the app: moved to another address
 				horizontal_offset = 0;
 			}
 
@@ -5020,6 +5074,7 @@ ORBIS_M2(0);
 			{
 				GL_INS("HW: ERROR: Failed to create ZBUF target, skipping.");
 				CleanupDraw(true);
+				m_forja_rep_left_at = __LINE__;
 				return;
 			}
 		}
@@ -5085,6 +5140,7 @@ ORBIS_M2(0);
 						g_texture_cache->InvalidateVideoMem(context->offset.fb, m_r, false);
 
 					CleanupDraw(true);
+					m_forja_rep_left_at = __LINE__;
 					return;
 				}
 			}
@@ -5716,6 +5772,7 @@ ORBIS_M2(0);
 	{
 		GL_INS("HW: Warning skipping a draw call (%lld)", s_n);
 		CleanupDraw(true);
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -5723,6 +5780,7 @@ ORBIS_M2(0);
 	{
 		GL_INS("HW: Warning skipping a draw call (%lld)", s_n);
 		CleanupDraw(true);
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -5778,10 +5836,17 @@ ORBIS_M2(0);
 	}
 
 	//
+#if defined(PCSX2_PS4)
+	if (m_forja_rep_follow) // 322 in the app: what the whole way decided, to compare it and keep it
+		ForjaRepPend(rt, ds, src, fm, zm, no_rt, no_ds, can_expand, target_scale,
+			!skip_draw && can_update_size && !possible_shuffle && !old_rt && !old_ds && !m_using_temp_z);
+#endif
 	const GSVector4i real_rect = m_r;
 
 	if (!skip_draw)
 		{ ORBIS_SEC_BEGIN(); DrawPrims(rt, ds, src, tmm); ORBIS_SEC_END(4); }
+	else
+		m_forja_rep_left_at = __LINE__;
 
 
 	// Temporary source *must* be invalidated before normal, because otherwise it'll be double freed.
@@ -5955,6 +6020,12 @@ ORBIS_M2(0);
 
 	//
 
+#if defined(PCSX2_PS4)
+	if (m_forja_rep_follow) // 322 in the app
+		ForjaRepCommit();
+	if (m_forja_rep_t0 != 0) // 330 in the app: what a hit costs this way
+		ForjaRepTimed();
+#endif
 	CleanupDraw(false);
 }
 
@@ -9929,6 +10000,10 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	date_options.barrier = false;
 	date_options.stencil_one = false;
 
+#if defined(PCSX2_PS4)
+	if (m_forja_rep_pend || m_forja_rep_ab_zero) // 322 in the app: a draw compared or kept starts from zeroed constant buffers
+		ForjaRepPrims(rt, ds);
+#endif
 	ResetStates();
 
 	m_conf.cb_vs.texture_offset = {};
@@ -10058,6 +10133,7 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 	if (no_rt && no_ds)
 	{
 		GL_INS("HW: Late draw cancel DrawPrims().");
+		m_forja_rep_left_at = __LINE__;
 		return;
 	}
 
@@ -10177,6 +10253,10 @@ __ri void GSRendererHW::DrawPrims(GSTextureCache::Target* rt, GSTextureCache::Ta
 		GSHWDrawConfig::DumpConfig(GetDrawDumpPath("%05d_hwconfig.txt", s_n), m_conf);
 	}
 
+#if defined(PCSX2_PS4)
+	if (m_forja_rep_pend) // 322 in the app: compare with the kept draw, keep this one
+		ForjaRepAfterSetup(rt, ds, tex, rtscale, texscale, vs_scale_x, vs_scale_y, no_rt);
+#endif
 	OrbisDecalFixVerts(); // vk-285-118
 #if defined(PCSX2_PS4)
 	if (m_forja_ab_capture) // 183 in the app: kept for the joined draw
@@ -11044,6 +11124,8 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 	{
 		const u32 pixels_per_page = pgs.x * pgs.y;
 		const int page_aligned_bottom = (bottom & ~(pgs.y - 1));
+		const u64 once_key = ForjaClearOnce::Key(format, drawing_mask, vert_color); // 378 in the app, "Borrado una vez"
+		const bool forja_once = ForjaClearOnce::g_mode.load(std::memory_order_relaxed) > 0;
 
 		if (format == GSLocalMemory::PSM_FMT_32)
 		{
@@ -11056,6 +11138,11 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 				current_page &= (GS_MAX_PAGES - 1);
 				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
+				if (forja_once) // 383 in the app: page by page
+				{
+					ForjaClearOnce::Pages(current_page, pages_wide, once_key, ptr, mask, vcolor);
+					continue;
+				}
 				if (drawing_mask)
 				{
 					while (ptr != ptr_end)
@@ -11082,6 +11169,11 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 				current_page &= (GS_MAX_PAGES - 1);
 				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
+				if (forja_once) // 383 in the app: page by page
+				{
+					ForjaClearOnce::Pages(current_page, pages_wide, once_key, ptr, mask, vcolor);
+					continue;
+				}
 				while (ptr != ptr_end)
 				{
 					*ptr = (*ptr & mask) | vcolor;
@@ -11104,6 +11196,11 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 				current_page &= (GS_MAX_PAGES - 1);
 				GSVector4i* ptr = reinterpret_cast<GSVector4i*>(m_mem.vm8() + current_page * GS_PAGE_SIZE);
 				GSVector4i* const ptr_end = ptr + iterations_per_page;
+				if (forja_once) // 383 in the app: page by page
+				{
+					ForjaClearOnce::Pages(current_page, pages_wide, once_key, ptr, mask, vcolor);
+					continue;
+				}
 				if (converted_mask)
 				{
 					while (ptr != ptr_end)
@@ -11120,6 +11217,9 @@ void GSRendererHW::ClearGSLocalMemory(const GSOffset& off, const GSVector4i& r, 
 			}
 		}
 	}
+
+	if (top < bottom && left < right) // the pixels left are written one by one
+		ForjaClearOnce::Forget(off, GSVector4i(left, top, right, bottom));
 
 	if (format == GSLocalMemory::PSM_FMT_32)
 	{
@@ -11900,7 +12000,8 @@ bool GSRendererHW::ForjaAbSubmit(const ForjaAbSeg* segs, u32 nsegs, u32 total)
 	const u8* pa = reinterpret_cast<const u8*>(&a);
 	const u8* pb = reinterpret_cast<const u8*>(&bn);
 	u32 first = ~0u;
-	for (u32 k = 0; k < sizeof(GSHWDrawConfig); k++)
+	const bool same = std::memcmp(pa, pb, sizeof(GSHWDrawConfig)) == 0; // 340: byte by byte only when there is something to count
+	for (u32 k = 0; !same && k < sizeof(GSHWDrawConfig); k++)
 	{
 		if (pa[k] != pb[k])
 		{
@@ -11982,5 +12083,1450 @@ bool GSRendererHW::ForjaAbSubmit(const ForjaAbSeg* segs, u32 nsegs, u32 total)
 	m_forja_ab_submit_why = 0;
 	g_gs_device->RenderHW(c);
 	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// 322 in the app (test version), "Dibujo repetido" (pcsx2/ForjaGsRepeat.h). A whole-way draw is kept: its state (the key), m_cached_ctx
+// before and after DrawPrims, and the Vulkan configuration (GSHWDrawConfig from the topology on, the constant buffers included: the
+// draws that are kept or compared zero them first). A later draw with the same key is a hit. Mode 1 only compares: the first 4,096 hits,
+// then 1 in 61, go the whole way and their result is compared byte by byte with the kept one. Modes 2/3 (side B) draw the hits the short
+// way (ForjaRepFast), except the first 4,096 and then 1 in 251, which are compared; a difference turns the short way off for the session
+// (it keeps measuring). Mode 3's side A is the normal way and nothing else. 340: and the first hit of each kept draw, always.
+// 330: the 322 stepped aside for every draw of a game with a draw hack, CPU CLUT rendering or native scaling (all of Dragon Ball's);
+// now each draw is asked whether the hack would do something with it (ForjaRepSpecial). The key only holds what the whole way really
+// takes from the vertices, a palette loaded in between is fetched again instead of missing, and the short way leaves out the work whose
+// answer can't have changed (sizes, valid areas, invalidations).
+// 340: Dragon Ball draws A, B, A, B; other games (Shadow the Hedgehog: 21,000 draws a second, textures uploaded and thrown away all the
+// time) repeat their draws from one frame to the next, with hundreds in between. So: 1,024 kept draws instead of 8 per context; the
+// texture and the targets are found again for each draw, in the cheap way (GSTextureCache::ForjaRepFindSource and ForjaRepFindTarget), so
+// nothing kept can point to something that is gone and a texture deleted or a target created drops nothing; the key has what the
+// configuration depends on of those objects (their formats, sizes, scales and, when it counts, the alpha ranges) and not which ones they
+// are: the same material with another texture of the same size is the same kept draw. A state is only kept the second time it is seen.
+// Mipmaps (hash cache), the second alpha pass and a target with its alpha scaled can be kept too.
+// And the 183's joined draws ("A/B en un dibujo"): each of the preparations of a joined draw is looked up as any other draw (the short way
+// ends in ForjaAbCaptureNow instead of RenderHW), with their own compared ones; ForjaAbFlush also remembers each pair's alpha range, so it
+// prepares two times instead of four.
+std::atomic<int> g_forja_gs_rep_mode{0};
+std::atomic<int> g_forja_gs_rep_side{0};
+u64 g_forja_rep_n[ForjaGsRepeat::Count] = {};
+u64 g_forja_rep_epoch_by[ForjaGsRepeat::BumpCount] = {};
+u64 g_forja_rep_ticks[ForjaGsRepeat::kTicks] = {};
+u64 g_forja_rep_ab_n[ForjaGsRepeat::Count] = {};
+u64 g_forja_rep_ab_not_kept[ForjaGsRepeat::kNotKeptCount] = {};
+u64 g_forja_rep_not_kept[ForjaGsRepeat::kNotKeptCount] = {};
+u64 g_forja_rep_not_kept_only[ForjaGsRepeat::kNotKeptCount] = {};
+u32 g_forja_rep_diff_bytes[ForjaGsRepeat::kDiffSlots] = {};
+s32 g_forja_rep_first_diff = -1;
+bool g_forja_rep_off = false;
+u32 g_forja_rep_kept_now = 0;
+
+namespace
+{
+	// ForjaRepNow::key's words: the registers first.
+	enum ForjaRepKeyWord : int
+	{
+		KeyTex0 = 0, // without the addresses and the palette's load (kForjaRepTex0Live): live
+		KeyTex1,
+		KeyClamp,
+		KeyFrame,
+		KeyDimx,
+		KeyTestPrim,
+		KeyAlphaMisc,
+		KeyZbufTexa,
+		KeyFog,
+		KeyVtx, // what the vertices decide, the filter in the low half (ForjaRepVtxBit)
+		KeyAlpha, // the alpha test's first answer, and the draw's and the target's alpha ranges when the configuration depends on them
+		KeyLod, // the first mipmap level (the last one is only a constant: live), and whether the coordinates reach the edges when it counts
+		KeyRegion, // the source's region
+		KeyRtTex0,
+		KeyDsTex0,
+		KeyRtSizes,
+		KeyScales,
+		KeySrcSize, // and the target's offset (OffsetHack_modxy)
+	};
+	// KeyVtx's bits over the filter.
+	enum ForjaRepVtxBit : int
+	{
+		RepEqZ = 32, // every Z the same
+		RepDepthAlways, // IsDepthAlwaysPassing
+		RepLargeZ, // a Z past the format's largest (DetermineVSConfig clamps it)
+		RepFlat, // IsFlatShaded
+		Rep128, // MODULATE with every colour 128 (EmulateTextureSampler makes it DECAL)
+		RepRgb, // some colour that is not 0
+		RepAlpha, // some alpha that is not 0 (EmulateBlending with HIGHLIGHT; with MODULATE, whether Draw needs the texture's alpha)
+		RepNoOverlap, // the triangles don't overlap, only when the draw depends on it
+		RepAlphaCfg, // the configuration depends on the alpha ranges (KeyAlpha)
+		RepRtScaled, // the target's alpha is scaled (m_rt_alpha_scale)
+		RepPalette, // the texture has a palette for the shader
+		RepMip, // IsMipMapDraw
+		RepDs, // there is a depth target
+		RepSameDraw, // the target was already drawn in this draw: the joined draws' preparations and pieces share its number (s_n)
+	};
+	// TEX0's TBP0, CBP, CSA and CLD: which texture and which palette. The configuration only holds their textures' pointers, read again.
+	constexpr u64 kForjaRepTex0Live = 0x3fffull | (0x3fffull << 37) | (0x1full << 56) | (7ull << 61);
+	__fi u64 ForjaRepMix(u64 h, u64 k)
+	{
+		h = (h ^ k) * 0x9e3779b97f4a7c15ull;
+		return h ^ (h >> 32);
+	}
+	__fi u64 ForjaRepPair(float a, float b)
+	{
+		return static_cast<u64>(std::bit_cast<u32>(a)) | (static_cast<u64>(std::bit_cast<u32>(b)) << 32);
+	}
+	__fi u64 ForjaRepPair(const GSVector2i& a)
+	{
+		return static_cast<u64>(static_cast<u16>(a.x)) | (static_cast<u64>(static_cast<u16>(a.y)) << 16);
+	}
+	// KeyAlpha's parts: the draw's alpha range (bits 0-19) and the target's (20-40).
+	constexpr u64 kForjaRepDrawAlpha = (1ull << 20) - 1;
+	constexpr u64 kForjaRepRtAlpha = ((1ull << 21) - 1) << 20;
+	__fi u64 ForjaRepDrawAlpha(const GSVertexTrace::VertexAlpha& a)
+	{
+		return static_cast<u64>(a.min & 0x3ff) | (static_cast<u64>(a.max & 0x3ff) << 10);
+	}
+	__fi u64 ForjaRepRtAlpha(const GSTextureCache::Target* rt)
+	{
+		return (static_cast<u64>(rt->m_alpha_min & 0x3ff) << 20) | (static_cast<u64>(rt->m_alpha_max & 0x3ff) << 30) |
+			(static_cast<u64>(rt->m_alpha_range) << 40);
+	}
+} // namespace
+
+// The cases the short way never takes, from the registers alone: 0 none, otherwise the counter of which.
+int GSRendererHW::ForjaRepSpecial()
+{
+	using namespace ForjaGsRepeat;
+	const GSLocalMemory::psm_t& tex_psm = GSLocalMemory::m_psm[m_cached_ctx.TEX0.PSM];
+	if (m_cached_ctx.TEST.DATE)
+		return SpecialDate;
+	// 393: without antialiasing in hardware, AA1 with a blend is a plain draw that never counts as opaque (IsOpaque), and PRIM is in the key.
+	// Without a blend its alpha is taken as 128 and Draw changes the alpha test: that one still goes the whole way.
+	if (PRIM->AA1 && !(g_forja_gs_ab_mix.load(std::memory_order_relaxed) >= 2 && PRIM->ABE && !g_gs_device->Features().aa1))
+		return SpecialAa1;
+	if (GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM].bpp == 16)
+		return SpecialFrame16;
+	if (tex_psm.depth)
+		return SpecialDepthTex;
+	if (m_cached_ctx.FRAME.Block() == m_cached_ctx.TEX0.TBP0)
+		return SpecialSameBase;
+	// 445 in the app: some of the game database's settings kept every draw of a game out and only matter to a few of them. Asked draw by draw:
+	// - Drawing on the CPU (cpuSpriteRenderBW, 318 editions): CanUseSwPrimRender only says yes to triangles from level 1 up, on a target as
+	//   narrow as the setting says.
+	const u32 sw_bw = static_cast<u32>(GSConfig.UserHacks_CPUSpriteRenderBW);
+	const bool sw_draw = sw_bw != 0 && GSConfig.UserHacks_CPUSpriteRenderLevel > 0 && (m_cached_ctx.FRAME.FBW <= sw_bw || m_cached_ctx.FRAME.FBW == 32);
+	// - The texture's size from its coordinates (estimateTextureRegion, 79): Draw only does it for 512x512 and up, without a region.
+	const GIFRegCLAMP& clamp = m_cached_ctx.CLAMP;
+	const bool sized_by_uv = GSConfig.UserHacks_EstimateTextureRegion && m_cached_ctx.TEX0.TW >= 9 && m_cached_ctx.TEX0.TH >= 9 &&
+		clamp.WMS < CLAMP_REGION_CLAMP && clamp.WMT < CLAMP_REGION_CLAMP && (PRIM->FST || (clamp.WMS == CLAMP_CLAMP && clamp.WMT == CLAMP_CLAMP));
+	if (m_skip != 0 || GSConfig.UserHacks_RewriteLargeST || sw_draw || sized_by_uv || GSConfig.ShouldDump(s_n, g_perfmon.GetFrame()) ||
+		IsSplitClearActive() ||
+		// - Textures and targets inside others (textureInsideRT, 593): a texture found in the cache is used whatever is around it, and
+		//   ForjaRepWalkTargets gives no target when another of its type shares its memory. Mode 2 (merge, 14 editions) still stays out.
+		GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::MergeTargets ||
+		m_split_texture_shuffle_pages != 0 || g_gs_device->GetColorClipTexture() != nullptr ||
+		m_conf.colclip_mode != GSHWDrawConfig::ColClipMode::NoModify || g_texture_cache->GetTemporaryZ() != nullptr)
+		return SpecialOther;
+	// The game's draw hack. Dragon Ball Z Budokai Tenkaichi's only acts on draws whose rectangle is exactly 16x16 or 64x64 at 0,0, and
+	// Burnout's (445 in the app) on points and on strips of two triangles up to 64x64: ForjaRepTry asks once it has the rectangle. The next
+	// four only act on points, on draws without a texture or on 16-bit targets, which never get here (445). Any other is not known here.
+	if (m_oi && m_oi != &GSHwHack::OI_DBZBTGames && m_oi != &GSHwHack::OI_BurnoutGames && m_oi != &GSHwHack::OI_PointListPalette &&
+		m_oi != &GSHwHack::OI_ArTonelico2 && m_oi != &GSHwHack::OI_RozenMaidenGebetGarden && m_oi != &GSHwHack::OI_SonicUnleashed)
+		return SpecialOi;
+	// PossibleCLUTDraw (CPU CLUT rendering 1) says no to a draw with an indexed texture or that writes Z.
+	// 444 in the app: palettes from a target (gpuTargetCLUT, 98 editions: Need for Speed Most Wanted, the Burnouts...) no longer keep the
+	// whole game out, 90 % of Most Wanted's draws (2026-12-23). Draw runs the same PossibleCLUTDraw with them, and a draw whose palette does
+	// come from a target goes the whole way anyway: ForjaRepLook asks for it once the palette is read.
+	// 445 in the app: CPU CLUT rendering 2 (Sonic Gems Collection) only says yes to points, lines and sprites.
+	if ((GSConfig.UserHacks_CPUCLUTRender == 1 || GSConfig.UserHacks_GPUTargetCLUTMode != GSGPUTargetCLUTMode::Disabled) && tex_psm.pal == 0)
+	{
+		const bool fb_only = m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.GetAFAIL(m_cached_ctx.FRAME.PSM) == AFAIL_FB_ONLY &&
+			m_cached_ctx.TEST.ATST == ATST_NEVER;
+		if (m_cached_ctx.ZBUF.ZMSK || fb_only)
+			return SpecialClut;
+	}
+	// Native scaling: at 1x its answer changes nothing but a one-page-wide target's TEX0. Above, it can only change the scale of an
+	// 8-bit or smaller texture's draw (triangles) when the target is up to half the screen wide.
+	if (GSConfig.UserHacks_NativeScaling != GSNativeScaling::Off)
+	{
+		if (m_cached_ctx.FRAME.FBW <= 1)
+			return SpecialScale;
+		if (GetTextureScaleFactor() != 1.0f &&
+			(tex_psm.trbpp > 8 || static_cast<int>(m_cached_ctx.FRAME.FBW * 64) <= (PCRTCDisplays.GetResolution().x >> 1)))
+			return SpecialScale;
+	}
+	return 0;
+}
+
+// The key's words about the objects: what the configuration takes from them.
+void GSRendererHW::ForjaRepObjects(u64* k, const GSTextureCache::Target* rt, const GSTextureCache::Target* ds,
+	const GSTextureCache::Source* src) const
+{
+	k[KeyRegion] = src->GetRegion().bits;
+	k[KeyRtTex0] = rt->m_TEX0.U64;
+	k[KeyDsTex0] = ds ? ds->m_TEX0.U64 : 0;
+	k[KeyRtSizes] = ForjaRepPair(rt->m_texture->GetSize()) | (ForjaRepPair(rt->m_unscaled_size) << 32);
+	k[KeyScales] = ForjaRepPair(rt->GetScale(), src->GetScale());
+	k[KeySrcSize] = ForjaRepPair(src->GetUnscaledSize()) | (static_cast<u64>(std::bit_cast<u32>(rt->OffsetHack_modxy)) << 32);
+}
+
+// 340: this draw's state, worked out as Draw does and in its order: the registers, the alpha test's first try, the texture and the
+// targets it would find, and what it takes from the vertices. Leaves the key, or returns the counter of why it can't be followed. Moves
+// m_cached_ctx and m_vt.m_alpha (ForjaRepTry puts them back). What it does to the cache is what Draw does next anyway: the palette read,
+// the source to the front of its list, its palette and its missing pages.
+int GSRendererHW::ForjaRepLook(ForjaRepNow& n, TextureMinMaxResult& tmm, bool& has_tmm)
+{
+	using namespace ForjaGsRepeat;
+	const GSDrawingContext* c = m_context;
+	const GSDrawingEnvironment* e = m_draw_env;
+	const GSLocalMemory::psm_t& tex_psm = GSLocalMemory::m_psm[m_cached_ctx.TEX0.PSM];
+	const bool abe = PRIM->ABE;
+	const bool mip_draw = IsMipMapDraw();
+	const bool mip = m_mipmap && mip_draw;
+	u64* const k = n.key;
+	k[KeyTex0] = c->TEX0.U64 & ~kForjaRepTex0Live;
+	k[KeyTex1] = mip_draw ? c->TEX1.U64 : (c->TEX1.U64 & 0x1ff); // K and L only count with mipmaps
+	k[KeyClamp] = c->CLAMP.U64;
+	k[KeyFrame] = c->FRAME.U64;
+	k[KeyDimx] = e->DIMX.U64;
+	k[KeyTestPrim] = static_cast<u64>(c->TEST.U32[0]) | (static_cast<u64>(PRIM->U32[0] & ~(1u << 9)) << 32); // without the context
+	k[KeyAlphaMisc] = static_cast<u64>(c->ALPHA.U32[0] & 0xff) | (static_cast<u64>(c->FBA.FBA) << 8) | (static_cast<u64>(e->DTHE.DTHE) << 9) |
+		(static_cast<u64>(e->COLCLAMP.CLAMP) << 10) | (static_cast<u64>(e->PABE.PABE) << 11) | (static_cast<u64>(e->SCANMSK.MSK) << 12) |
+		(static_cast<u64>(c->ALPHA.FIX) << 16) | (static_cast<u64>(c->XYOFFSET.OFX & 0xffff) << 32) |
+		(static_cast<u64>(c->XYOFFSET.OFY & 0xffff) << 48);
+	k[KeyZbufTexa] = static_cast<u64>(c->ZBUF.U32[0]) | (static_cast<u64>(c->ZBUF.ZMSK) << 32) | (static_cast<u64>(e->TEXA.TA0) << 40) |
+		(static_cast<u64>(e->TEXA.AEM) << 48) | (static_cast<u64>(e->TEXA.TA1) << 49);
+	k[KeyFog] = PRIM->FGE ? (static_cast<u64>(e->FOGCOL.U32[0]) | (1ull << 32)) : 0;
+	u64 h = 0x2545f4914f6cdd1dull;
+	for (u32 i = 0; i < kForjaRepRegKeys; i++)
+		h = ForjaRepMix(h, k[i]);
+	n.reg_hash = h;
+	const u32 reg_tag = static_cast<u32>(h >> 32) | 1;
+	auto& reg = m_forja_rep_table->regs[h & (std::size(m_forja_rep_table->regs) - 1)];
+	const bool known = reg.tag == reg_tag; // these registers were drawn with before
+	if (!known)
+	{
+		reg.tag = reg_tag;
+		reg.slot = 0;
+		reg.cold = 0;
+		reg.from_target = 0;
+	}
+	else if (reg.cold >= 64 && (++reg.cold & 7) != 0) // 64 looks without a hit: 1 in 8 from then on, until there is one
+		return Cold;
+
+	// Draw's first part: the palette, the alpha test as a nop, what is written.
+	if (tex_psm.pal > 0)
+	{
+		m_mem.m_clut.Read32(m_cached_ctx.TEX0, m_cached_ctx.TEXA);
+		if (m_mem.m_clut.GetGPUTexture())
+			return SpecialClut;
+	}
+	const u32 fm_was = m_cached_ctx.FRAME.FBMSK;
+	const u32 zm_was = (m_cached_ctx.ZBUF.ZMSK || m_cached_ctx.TEST.ZTE == 0 ||
+						   (m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ZTST_NEVER && m_cached_ctx.TEST.AFAIL != AFAIL_ZB_ONLY)) ?
+		0xffffffffu : 0;
+	u32 fm = fm_was, zm = zm_was;
+	m_cached_ctx.TEST.ATE = !!m_cached_ctx.TEST.ATE && !GSRenderer::TryAlphaTest(fm, zm);
+	m_cached_ctx.FRAME.FBMSK = fm;
+	m_cached_ctx.ZBUF.ZMSK = zm != 0;
+	if (!IsRTWritten())
+		return SpecialNoColor;
+	n.depth_always = IsDepthAlwaysPassing();
+	const bool no_ds = zm != 0 && n.depth_always;
+	// Whether the texture is used at all, and which of its channels (LookupSource asks for them when it looks in the targets).
+	const GSVector4i zero = GSVector4i::zero();
+	const u32 color_mask = static_cast<u32>((m_vt.m_max.c > zero).mask()); // 4 bits a channel
+	const u32 tfx = m_cached_ctx.TEX0.TFX;
+	bool req_color, req_alpha;
+	{
+		const u32 fm_mask = GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM].fmsk;
+		const bool need_aem_color = tex_psm.trbpp <= 24 && tex_psm.pal == 0 && ((NeedsBlending() && c->ALPHA.C == 0) || IsDiscardingDstAlpha()) &&
+			m_cached_ctx.TEXA.AEM;
+		const bool function_color = tfx == TFX_DECAL || (color_mask & 0xfff) || (tfx > TFX_DECAL && (color_mask & 0xf000));
+		const bool function_alpha = tfx != TFX_MODULATE || (color_mask & 0xf000);
+		const bool color_used = (function_color && (!abe || (NeedsBlending() && IsUsingCsInBlend())) &&
+									((m_cached_ctx.FRAME.FBMSK & (fm_mask & 0x00ffffff)) != (fm_mask & 0x00ffffff))) ||
+			need_aem_color;
+		const bool alpha_used = (c->TEX0.TCC && function_alpha) &&
+			((NeedsBlending() && IsUsingAsInBlend()) || (m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST > ATST_ALWAYS) ||
+				(m_cached_ctx.FRAME.FBMSK & (fm_mask & 0xff000000)) != (fm_mask & 0xff000000));
+		const u32 channels = GSUtil::GetChannelMask(c->TEX0.PSM);
+		req_color = (channels & 0x7) && color_used;
+		req_alpha = (channels == 0x8 && (color_used || alpha_used)) || ((channels & 0x8) && alpha_used);
+	}
+	if ((NeedsBlending() && c->ALPHA.IsBlack() && !m_cached_ctx.TEX0.TCC) || (!req_color && !req_alpha))
+		return SpecialNoTexture;
+
+	// The mipmap levels (Draw's code, from the SW renderer).
+	GIFRegTEX0 TEX0 = m_cached_ctx.TEX0;
+	GIFRegCLAMP MIP_CLAMP = m_cached_ctx.CLAMP;
+	GSVector2i hash_lod(0, 0);
+	n.lod = GSVector2i(0, 0);
+	if (mip)
+	{
+		const int interpolation = (c->TEX1.MMIN & 1) + 1; // 1: round, 2: tri
+		int lod_k = (c->TEX1.K + 8) >> 4;
+		int lcm = c->TEX1.LCM;
+		const int mxl = std::min<int>(static_cast<int>(c->TEX1.MXL), 6);
+		if (static_cast<int>(m_vt.m_lod.x) >= mxl)
+		{
+			lod_k = mxl;
+			lcm = 1;
+		}
+		if (PRIM->FST)
+			lcm = 1;
+		if (lcm == 1)
+		{
+			n.lod.x = std::max<int>(lod_k, 0);
+			n.lod.y = n.lod.x;
+		}
+		else
+		{
+			if (interpolation == 2)
+				n.lod.x = std::max<int>(static_cast<int>(floor(m_vt.m_lod.x)), 0);
+			else if (ceil(m_vt.m_lod.x) < m_vt.m_lod.y)
+				n.lod.x = std::max<int>(static_cast<int>(round(m_vt.m_lod.x + 0.0625 + 0.01)), 0);
+			else
+				n.lod.x = std::max<int>(static_cast<int>(round(m_vt.m_lod.x + 0.0625)), 0);
+			n.lod.y = std::max<int>(static_cast<int>(ceil(m_vt.m_lod.y)), 0);
+		}
+		n.lod.x = std::min<int>(n.lod.x, mxl);
+		n.lod.y = std::min<int>(n.lod.y, mxl);
+		if (n.lod.x != 0)
+			TEX0 = GetTex0Layer(n.lod.x);
+		hash_lod = GSVector2i(n.lod.x, GSConfig.HWMipmap ? mxl : n.lod.x);
+		MIP_CLAMP.MINU >>= n.lod.x;
+		MIP_CLAMP.MINV >>= n.lod.x;
+		MIP_CLAMP.MAXU >>= n.lod.x;
+		MIP_CLAMP.MAXV >>= n.lod.x;
+	}
+	// The area read from the texture, only when something asks for it.
+	const auto area = [&]() {
+		if (has_tmm)
+			return;
+		CalculatePrimitiveCoversWithoutGaps();
+		const GSVector4 tmin = m_vt.m_min.t;
+		const GSVector4 tmax = m_vt.m_max.t;
+		for (int i = 0; i < n.lod.x; i++)
+		{
+			m_vt.m_min.t *= 0.5f;
+			m_vt.m_max.t *= 0.5f;
+		}
+		tmm = GetTextureMinMax(TEX0, MIP_CLAMP, m_vt.IsLinear(), false);
+		m_vt.m_min.t = tmin;
+		m_vt.m_max.t = tmax;
+		has_tmm = true;
+	};
+	// Whether the coordinates reach the texture's edges only counts when its size is not the one TEX0 says: region modes and sizes
+	// past 1024.
+	const bool edges = ((m_cached_ctx.CLAMP.WMS | m_cached_ctx.CLAMP.WMT) & 2) != 0 || m_cached_ctx.TEX0.TW > 10 || m_cached_ctx.TEX0.TH > 10;
+	if (edges)
+		area();
+
+	// The texture.
+	const bool lod_asked = GSConfig.HWMipmap || GSConfig.TriFilter == TriFiltering::Forced;
+	const GSVector2i find_lod = lod_asked ? hash_lod : GSVector2i(0, 0);
+	int found = 0;
+	GSTextureCache::Source* src = g_texture_cache->ForjaRepFindSource(TEX0, m_cached_ctx.TEXA, MIP_CLAMP, find_lod, has_tmm ? &tmm.coverage : nullptr, found);
+	if (found == GSTextureCache::ForjaRepNeedsArea)
+	{
+		area();
+		src = g_texture_cache->ForjaRepFindSource(TEX0, m_cached_ctx.TEXA, MIP_CLAMP, find_lod, &tmm.coverage, found);
+	}
+	if (found == GSTextureCache::ForjaRepFromTarget)
+		return MissTargetSource;
+	if (!src)
+	{
+		// Uploaded again, or never used: made here as Draw would, when the registers say this may be a hit. Draw's own lookup finds it.
+		// Not when the last one was a target's: that is never a hit, and one made for a single draw (a copy on the GPU) would be made twice.
+		if (!known)
+			return MissNoSource;
+		if (reg.from_target)
+			return MissTargetSource;
+		area();
+		src = g_texture_cache->LookupSource(true, TEX0, m_cached_ctx.TEXA, MIP_CLAMP, tmm.coverage, lod_asked ? &hash_lod : nullptr, false,
+			m_vt.IsLinear(), m_cached_ctx.FRAME, req_color, req_alpha);
+		if (!src)
+			return MissNoSource;
+		if (g_texture_cache->ForjaRepIsTemporary(src))
+		{
+			g_texture_cache->InvalidateTemporarySource(); // only for one draw: Draw makes its own
+			reg.from_target = 1;
+			return MissTargetSource;
+		}
+		if (src->m_target || src->m_from_target)
+		{
+			reg.from_target = 1;
+			return MissTargetSource;
+		}
+		g_forja_rep_n[SourceMade]++;
+	}
+	reg.from_target = 0;
+	if (mip && !src->m_from_hash_cache)
+		return SpecialMip;
+	if (!src->m_from_hash_cache && !(src->m_complete_layers & 1)) // LookupSource's end: the pages the game wrote on, read again
+	{
+		area();
+		src->Update(tmm.coverage);
+	}
+	n.src = src;
+
+	// The targets.
+	n.rt_seen = &g_texture_cache->ForjaRepFindTarget(GSTextureCache::RenderTarget, m_cached_ctx.FRAME.Block());
+	n.rt = n.rt_seen->target;
+	n.ds_seen = no_ds ? nullptr : &g_texture_cache->ForjaRepFindTarget(GSTextureCache::DepthStencil, m_cached_ctx.ZBUF.Block());
+	n.ds = n.ds_seen ? n.ds_seen->target : nullptr;
+	if (!n.rt || (n.ds_seen && !n.ds))
+		return MissTarget;
+	const GSTextureCache::Target* const rt = n.rt;
+
+	// What Draw and DrawPrims take from the vertices for a draw that can be kept. The rest (positions, texture coordinates, the exact
+	// colours, gaps, NaNs) goes only to the vertex buffer and to the areas, which the short way works out for each draw.
+	static_assert(sizeof(m_vt.m_filter) == sizeof(u32));
+	u32 filter = 0;
+	std::memcpy(&filter, &m_vt.m_filter, sizeof(filter));
+	const u32 max_z = 0xFFFFFFFFu >> (GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].fmt * 8);
+	const bool alpha_test = c->TEST.ATE && c->TEST.ATST != ATST_ALWAYS;
+	// The source's alpha takes part in the test or in the blend's factor (As, Ad), or picks which pixels blend (PABE); a target with its
+	// alpha scaled depends on what is written to it.
+	// 340: and a target already drawn in this same draw can start to be scaled by its alpha range (EmulateBlending's end in DrawPrims).
+	const bool same_draw = rt->m_last_draw >= s_n;
+	const bool alpha_cfg = e->PABE.PABE || alpha_test || (abe && c->ALPHA.C != 2) || rt->m_rt_alpha_scale || same_draw;
+	// A blend with a fixed factor of up to 128 and a clamped colour needs no overlap to be chosen: it goes to the hardware either way.
+	const bool overlap_cfg = alpha_cfg || c->TEST.ATE ||
+		(abe && !(c->ALPHA.C == 2 && c->ALPHA.FIX <= 128 && c->ALPHA.A != c->ALPHA.D && e->COLCLAMP.CLAMP));
+	u64 v = filter;
+	v |= static_cast<u64>(m_vt.m_eq.z) << RepEqZ;
+	v |= static_cast<u64>(n.depth_always) << RepDepthAlways;
+	v |= static_cast<u64>(static_cast<u32>(GSVector4i(m_vt.m_max.p).z) > max_z) << RepLargeZ;
+	v |= static_cast<u64>(IsFlatShaded()) << RepFlat;
+	v |= static_cast<u64>(tfx == TFX_MODULATE && m_vt.m_eq.rgba == 0xFFFF && m_vt.m_min.c.eq(GSVector4i::cxpr(128)) && !OrbisDecalAsModulate())
+		<< Rep128;
+	v |= static_cast<u64>(tfx == TFX_DECAL || (color_mask & 0xfffu) != 0) << RepRgb;
+	v |= static_cast<u64>(tfx != TFX_DECAL && (color_mask & 0xf000u) != 0) << RepAlpha;
+	v |= static_cast<u64>(overlap_cfg && PrimitiveOverlap(false) == PRIM_OVERLAP_NO) << RepNoOverlap;
+	v |= static_cast<u64>(alpha_cfg) << RepAlphaCfg;
+	v |= static_cast<u64>(rt->m_rt_alpha_scale) << RepRtScaled;
+	v |= static_cast<u64>(src->m_palette != nullptr) << RepPalette;
+	v |= static_cast<u64>(mip_draw) << RepMip;
+	v |= static_cast<u64>(n.ds != nullptr) << RepDs;
+	v |= static_cast<u64>(same_draw) << RepSameDraw;
+	k[KeyVtx] = v;
+
+	// The draw's alpha range once the texture's is known (Draw works it out again after its lookup), and the target's when it counts:
+	// with a blend by the destination's alpha or an alpha that is scaled.
+	if (src->m_valid_alpha_minmax)
+		CalcAlphaMinMax(src->m_alpha_minmax.first, src->m_alpha_minmax.second);
+	n.alpha = GetAlphaMinMax();
+	u64 a = (static_cast<u64>(m_cached_ctx.TEST.ATE) << 41) | (static_cast<u64>(fm != fm_was) << 42) | (static_cast<u64>(zm != zm_was) << 43);
+	if (alpha_cfg)
+	{
+		a |= ForjaRepDrawAlpha(n.alpha);
+		if (c->ALPHA.C == 1 || rt->m_rt_alpha_scale || same_draw)
+			a |= ForjaRepRtAlpha(rt);
+	}
+	k[KeyAlpha] = a;
+	k[KeyLod] = static_cast<u64>(n.lod.x) | (static_cast<u64>(edges ? tmm.uses_boundary : 0) << 16);
+	ForjaRepObjects(k, rt, n.ds, src);
+	for (u32 i = kForjaRepRegKeys; i < kForjaRepKeys; i++)
+		h = ForjaRepMix(h, k[i]);
+	n.hash = h;
+	return 0;
+}
+
+// Called in Draw() before the channel shuffle check. True: the draw was done the short way.
+bool GSRendererHW::ForjaRepBegin()
+{
+	if (m_forja_rep_check) [[unlikely]] // the last compared hit never reached its comparison: the whole way left early
+	{
+		m_forja_rep_check = false;
+		ForjaRepMismatch(-2 - ForjaGsRepeat::StWholeWay, true);
+	}
+	m_forja_rep_follow = false;
+	m_forja_rep_pend = false;
+	m_forja_rep_ab_zero = false;
+	m_forja_rep_t0 = 0;
+	const int mode = g_forja_gs_rep_mode.load(std::memory_order_relaxed);
+	return mode > 0 && ForjaRepTry(mode);
+}
+
+__noinline bool GSRendererHW::ForjaRepTry(int mode)
+{
+	using namespace ForjaGsRepeat;
+	g_forja_rep_n[Total]++;
+	// 340: the preparations of a joined draw count apart (g_forja_rep_ab_n), and have their own compared ones and times.
+	const bool ab = m_forja_ab_capture;
+	const int ab_at = ab ? 6 : 0;
+	if (m_forja_ab.used)
+		g_forja_rep_n[ab ? ClassAbCapture : ClassAbPiece]++;
+	const auto count = [ab](int what) {
+		g_forja_rep_n[what]++;
+		if (ab)
+			g_forja_rep_ab_n[what]++;
+	};
+	if (m_channel_shuffle || m_vt.m_primclass != GS_TRIANGLE_CLASS || !PRIM->TME)
+	{
+		g_forja_rep_n[m_channel_shuffle ? ClassShuffle : m_vt.m_primclass == GS_SPRITE_CLASS ? ClassSprite :
+			m_vt.m_primclass != GS_TRIANGLE_CLASS ? ClassLine : ClassUntextured]++;
+		return false;
+	}
+	u64 t0 = 0;
+	if (m_forja_rep_time_left == 0) // 1 draw in 17 is timed
+	{
+		m_forja_rep_time_left = 17;
+		t0 = __builtin_ia32_rdtsc();
+	}
+	m_forja_rep_time_left--;
+	if (mode == 3 && g_forja_gs_rep_side.load(std::memory_order_relaxed) == 0)
+	{
+		m_forja_rep_t0 = t0; // side A: the normal way as it is, only timed
+		m_forja_rep_t_at = ab_at + 2;
+		return false;
+	}
+	if (!m_forja_rep_table) [[unlikely]]
+	{
+		m_forja_rep_table.reset(new (std::nothrow) ForjaRepTable());
+		if (!m_forja_rep_table)
+			return false;
+	}
+	ForjaRepTable& table = *m_forja_rep_table;
+	m_forja_rep_clock++;
+	m_forja_rep_ab_zero = ab; // both slots' unused constants must be the same for ForjaAbSubmit, whichever way each one goes
+	const int ctx = PRIM->CTXT;
+	count(Draws);
+	g_forja_rep_n[DrawsCtx0 + ctx]++;
+	// What the whole way works out itself goes back as it was unless the short way draws.
+	const GSVector4i old_r = m_r;
+	const GSVector4i old_r_no_scissor = m_r_no_scissor;
+	const NoGapsType old_gaps = m_primitive_covers_without_gaps;
+	const HWCachedCtx old_ctx = m_cached_ctx;
+	const GSVertexTrace::VertexAlpha old_alpha = m_vt.m_alpha;
+	const auto put_back = [&]() {
+		m_r = old_r;
+		m_r_no_scissor = old_r_no_scissor;
+		m_primitive_covers_without_gaps = old_gaps;
+		m_cached_ctx = old_ctx;
+		m_vt.m_alpha = old_alpha;
+	};
+	const auto leave = [&](int why) {
+		put_back();
+		count(why);
+		if (why >= SpecialOi && why <= SpecialScale)
+			g_forja_rep_n[MissSpecial]++;
+		else if (why >= SpecialDate && why <= SpecialOther)
+			g_forja_rep_n[MissSpecial]++;
+		m_forja_rep_t0 = t0; // what a draw that fails costs: the whole way, the failed try and keeping it
+		m_forja_rep_t_at = ab_at + 4;
+		return false;
+	};
+	if (const int special = ForjaRepSpecial())
+		return leave(special);
+	m_r = GSVector4i((m_vt.m_min.p.upld(m_vt.m_max.p) + GSVector4::cxpr(0.4f)).round<Round_NearestInt>());
+	m_r = m_r.blend8(m_r + GSVector4i::cxpr(0, 0, 1, 1), (m_r.xyxy() == m_r.zwzw()));
+	m_r_no_scissor = m_r;
+	m_r = m_r.rintersect(m_context->scissor.in);
+	if (m_oi && (m_r.eq(GSVector4i(0, 0, 16, 16)) || m_r.eq(GSVector4i(0, 0, 64, 64)) ||
+					(m_oi == &GSHwHack::OI_BurnoutGames && PRIM->PRIM == GS_TRIANGLESTRIP && m_vertex->tail <= 4 && m_r.width() <= 64 && m_r.height() <= 64)))
+		return leave(SpecialOi);
+	if (m_r.rempty())
+		return leave(SpecialEmpty);
+	ForjaRepNow& n = m_forja_rep_now;
+	TextureMinMaxResult tmm = {};
+	bool has_tmm = false;
+	const int why_not = ForjaRepLook(n, tmm, has_tmm);
+	u32& cold = table.regs[n.reg_hash & (std::size(table.regs) - 1)].cold;
+	if (cold < 64)
+		cold++; // a hit puts it back to 0
+	if (why_not != 0)
+		return leave(why_not);
+	n.r_begin = m_r;
+	n.scissor_begin = m_context->scissor.in;
+	// Its kept draw.
+	const u32 set_i = static_cast<u32>(n.hash) & (kForjaRepSets - 1);
+	const u32 tag = static_cast<u32>(n.hash >> 32) | 1;
+	ForjaRepTable::Set& set = table.sets[set_i];
+	int slot = -1;
+	for (u32 w = 0; w < kForjaRepWays; w++)
+	{
+		if (set.tag[w] != tag)
+			continue;
+		const ForjaRepSlot& s = table.slots[set_i * kForjaRepWays + w];
+		for (size_t at = 0; at < sizeof(ForjaRepSlot); at += 64) // all of it is read in a moment
+			__builtin_prefetch(reinterpret_cast<const char*>(&s) + at);
+		u64 diff = 0;
+		for (u32 i = 0; i < kForjaRepKeys; i++)
+			diff |= s.key[i] ^ n.key[i];
+		if (diff == 0)
+		{
+			slot = static_cast<int>(set_i * kForjaRepWays + w);
+			set.used[w] = m_forja_rep_clock;
+			break;
+		}
+	}
+	if (slot < 0)
+	{
+		leave(ForjaRepMissed(n));
+		// Kept the second time it is seen, and when it could not be kept, tried again 1 in 16.
+		u32& seen = table.seen[(n.hash >> 8) & (std::size(table.seen) - 1)];
+		auto& no = table.no_keep[(n.hash >> 8) & (std::size(table.no_keep) - 1)];
+		if (no.tag == tag && (++no.tries & 15) != 0)
+			count(KnownNotKept);
+		else if (seen != tag)
+		{
+			seen = tag;
+			count(FirstTime);
+		}
+		else
+		{
+			if (no.tag != tag)
+			{
+				no.tag = tag; // ForjaRepAfterSetup takes it out when the draw is kept
+				no.tries = 0;
+			}
+			m_forja_rep_slot = -1;
+			m_forja_rep_epoch0 = GSTextureCache::s_forja_rep_epoch;
+			m_forja_rep_follow = true;
+		}
+		return false;
+	}
+	const ForjaRepSlot& s = table.slots[slot];
+	if (const int why = ForjaRepProbe(s, n))
+		return leave(why);
+	cold = 0;
+	count(Hits);
+	g_forja_rep_n[HitsCtx0 + ctx]++;
+	g_forja_rep_n[HitsMip] += (n.key[KeyVtx] >> RepMip) & 1;
+	const bool fast_side = !g_forja_rep_off && mode >= 2;
+	u32& hits = m_forja_rep_hits[ab ? 1 : 0];
+	u32& check_left = m_forja_rep_check_left[ab ? 1 : 0];
+	bool check = hits < 4096;
+	if (check)
+		hits++;
+	else if (!s.checked)
+		check = true; // 340: with up to 1,024 kept draws the first 4,096 hits go by in a second: each one's first hit too, whenever it comes
+	else
+	{
+		check = check_left == 0;
+		check_left = check ? (fast_side ? 250u : 60u) : check_left - 1;
+	}
+	if (check)
+	{
+		// The targets' valid and drawn areas and alpha ranges as the draw begins, and what the short way would draw.
+		for (int t = 0; t < 2; t++)
+		{
+			const GSTextureCache::Target* const target = t == 0 ? n.rt : n.ds;
+			m_forja_rep_chk_valid[t] = target ? target->m_valid : GSVector4i::zero();
+			m_forja_rep_chk_drawn[t] = target ? target->m_drawn_since_read : GSVector4i::zero();
+			m_forja_rep_chk_alpha[t][0] = target ? target->m_alpha_min : 0;
+			m_forja_rep_chk_alpha[t][1] = target ? target->m_alpha_max : 0;
+			m_forja_rep_chk_alpha[t][2] = target ? static_cast<int>(target->m_alpha_range) : 0;
+		}
+		ForjaRepAreas(s.rtscale, n.rt->m_texture->GetSize(), m_forja_rep_chk_scissor, m_forja_rep_chk_area);
+		m_forja_rep_chk_xyz = ForjaRepXyz();
+		m_forja_rep_chk_next = m_vertex->next;
+		m_forja_rep_chk_tail = m_index->tail;
+		put_back();
+		m_forja_rep_slot = slot;
+		m_forja_rep_epoch0 = GSTextureCache::s_forja_rep_epoch;
+		m_forja_rep_follow = true;
+		m_forja_rep_check = true; // the whole way, then ForjaRepAfterSetup compares
+		m_forja_rep_left_at = 0;
+		return false;
+	}
+	if (!fast_side)
+	{
+		put_back(); // only counted, and timed: what a hit costs the whole way (ForjaRepTimed at Draw's end)
+		m_forja_rep_t0 = t0;
+		m_forja_rep_t_at = ab_at + 2;
+		return false;
+	}
+	ForjaRepFast(s, n, has_tmm ? &tmm : nullptr);
+	count(Fast);
+	if (t0 != 0)
+	{
+		g_forja_rep_ticks[ab_at] += __builtin_ia32_rdtsc() - t0;
+		g_forja_rep_ticks[ab_at + 1]++;
+	}
+	return true;
+}
+
+// Nothing kept with this state: whether the registers were never kept, or which part of the rest is another one.
+int GSRendererHW::ForjaRepMissed(const ForjaRepNow& n)
+{
+	using namespace ForjaGsRepeat;
+	const ForjaRepTable& table = *m_forja_rep_table;
+	const auto& reg = table.regs[n.reg_hash & (std::size(table.regs) - 1)];
+	if (table.kept == 0)
+		return MissEmpty;
+	if (reg.slot == 0)
+		return MissKey;
+	const ForjaRepSlot& s = table.slots[reg.slot - 1];
+	if (std::memcmp(s.key, n.key, sizeof(u64) * kForjaRepRegKeys) != 0)
+		return MissKey;
+	const u64 d = s.key[KeyVtx] ^ n.key[KeyVtx];
+	if (d & 0xffffffffull)
+		g_forja_rep_n[VtxFilter]++;
+	if (d & ((1ull << RepEqZ) | (1ull << RepDepthAlways) | (1ull << RepLargeZ)))
+		g_forja_rep_n[VtxZ]++;
+	if (d & (1ull << RepFlat))
+		g_forja_rep_n[VtxFlat]++;
+	if (d & ((1ull << Rep128) | (1ull << RepRgb) | (1ull << RepAlpha)))
+		g_forja_rep_n[VtxColor]++;
+	if (s.key[KeyAlpha] != n.key[KeyAlpha])
+		g_forja_rep_n[VtxAlpha]++;
+	if (d & (1ull << RepNoOverlap))
+		g_forja_rep_n[VtxOverlap]++;
+	if ((s.key[KeyLod] ^ n.key[KeyLod]) >> 16)
+		g_forja_rep_n[VtxBoundary]++;
+	if ((s.key[KeyLod] ^ n.key[KeyLod]) & 0xffff)
+		g_forja_rep_n[VtxLod]++;
+	if (std::memcmp(&s.key[KeyRegion], &n.key[KeyRegion], sizeof(u64) * (kForjaRepKeys - KeyRegion)) != 0 ||
+		(d & ((1ull << RepRtScaled) | (1ull << RepPalette) | (1ull << RepDs) | (1ull << RepSameDraw))))
+		return MissState; // the texture's or a target's format or size
+	return MissVtx;
+}
+
+// Draw's end of a timed draw that went the whole way without being compared (mode 1's hits, mode 3's side A; apart, the ones that were
+// not a hit): the ticks since ForjaRepBegin.
+void GSRendererHW::ForjaRepTimed()
+{
+	g_forja_rep_ticks[m_forja_rep_t_at] += __builtin_ia32_rdtsc() - m_forja_rep_t0;
+	g_forja_rep_ticks[m_forja_rep_t_at + 1]++;
+	m_forja_rep_t0 = 0;
+}
+
+// The kept draws were chosen with settings that are not the ones now.
+void GSRendererHW::ForjaRepForget()
+{
+	if (!m_forja_rep_table)
+		return;
+	ForjaRepTable& table = *m_forja_rep_table;
+	std::memset(table.sets, 0, sizeof(table.sets));
+	std::memset(table.seen, 0, sizeof(table.seen));
+	std::memset(table.no_keep, 0, sizeof(table.no_keep));
+	std::memset(table.regs, 0, sizeof(table.regs));
+	table.kept = 0;
+	g_forja_rep_kept_now = 0;
+	m_forja_rep_hits[0] = m_forja_rep_hits[1] = 0; // with other settings, the first 4,096 hits are compared again
+}
+
+// What is not in the key and has to hold for the short way. 0: a hit. Otherwise the counter of why not.
+int GSRendererHW::ForjaRepProbe(const ForjaRepSlot& s, const ForjaRepNow& n)
+{
+	using namespace ForjaGsRepeat;
+	const GSTextureCache::Target* const rt = n.rt;
+	const GSTextureCache::Target* const ds = n.ds;
+	const float scale = GetTextureScaleFactor();
+	if (rt->GetScale() != scale || (ds && ds->GetScale() != scale) || !rt->m_valid_rgb || (ds && !ds->m_valid_rgb) || s.no_ds != (ds == nullptr))
+		return MissState;
+	// 340: the preparations and pieces of a joined draw share s_n, so all but the first find the targets drawn in "this" draw: with nothing
+	// dirty Draw only looks at that to scale the alpha (RepSameDraw).
+	if (!rt->m_dirty.empty() || (ds && !ds->m_dirty.empty()) || (!m_forja_ab.used && (rt->m_last_draw >= s_n || (ds && ds->m_last_draw >= s_n))))
+		return MissDirty;
+	// The draw stays inside the targets' valid areas (outside, the lookup could first load that area from the GS memory) and does not
+	// cover a whole one (the lookup would drop its dirty areas or clear it, and the alpha range starts over).
+	if (!rt->m_valid.rintersect(m_r).eq(m_r) || (ds && !ds->m_valid.rintersect(m_r).eq(m_r)) || rt->m_valid.eq(m_r) || (ds && ds->m_valid.eq(m_r)))
+		return MissRegion;
+	// The size Draw would give the targets (GetTargetSize and the "new_w/new_h" of its validity part): the same, or no hit. First with
+	// the largest size GetValidSize could answer for this scissor: if the targets are already past it, there is nothing to work out.
+	const GSLocalMemory::psm_t& frame_psm = GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM];
+	// A draw past the buffer's width (a scissor wider than FBW) is worked out: Draw cuts it to the size it gets.
+	const GSVector4i scissor = m_context->scissor.in;
+	const int fbw_pixels = std::max<int>(m_cached_ctx.FRAME.FBW, 1) * 64;
+	m_forja_rep_size_settled = m_r.z <= fbw_pixels && !IsPageCopy() && (!ds || rt->m_unscaled_size == ds->m_unscaled_size) &&
+		g_texture_cache->ForjaRepSizeSettled(m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBW, m_cached_ctx.FRAME.PSM,
+			GSVector2i(Common::AlignUpPow2(std::min(fbw_pixels, scissor.z), frame_psm.pgs.x),
+				Common::AlignUpPow2(scissor.w, frame_psm.pgs.y)),
+			rt->m_unscaled_size);
+	if (!m_forja_rep_size_settled)
+	{
+		const GSVector2i valid = GetValidSize(n.src, false);
+		const GSVector2i t_size = g_texture_cache->ForjaRepPeekTargetSize(m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.FBW,
+			m_cached_ctx.FRAME.PSM, valid.x, valid.y, s.can_expand);
+		const int new_w = std::min(2048, std::max(t_size.x, std::max(rt->m_unscaled_size.x, ds ? ds->m_unscaled_size.x : 0)));
+		const int new_h = std::min(2048, std::max(t_size.y, std::max(rt->m_unscaled_size.y, ds ? ds->m_unscaled_size.y : 0)));
+		if (rt->m_unscaled_size.x != new_w || rt->m_unscaled_size.y != new_h || m_r.z > t_size.x || m_r.w > t_size.y ||
+			(ds && (ds->m_unscaled_size.x != new_w || ds->m_unscaled_size.y != new_h)))
+			return MissResize;
+	}
+	// Draw drops the depth test when the Z buffer's top bits say it always passes (the kept draw did not).
+	if (ds)
+	{
+		const u32 ztst = s.ctx_pre.TEST.ZTST;
+		if (((s.zm && ztst > ZTST_ALWAYS) || (m_vt.m_eq.z && ztst == ZTST_GEQUAL)) && GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].trbpp == 32 &&
+			ds->m_alpha_max != 0)
+		{
+			const u32 max_z = (static_cast<u64>(ds->m_alpha_max + 1) << 24) - 1;
+			if ((ztst == ZTST_GEQUAL && max_z <= m_vt.m_min.p.z) || (ztst == ZTST_GREATER && max_z < m_vt.m_min.p.z))
+				return MissZtest;
+		}
+	}
+	return 0;
+}
+
+// 330: nothing to invalidate under a target (its pages, for the whole scissor, hold no source): true while no source is added there.
+// 340: kept by address, not by draw: a draw with a smaller scissor uses the answer of a larger one.
+bool GSRendererHW::ForjaRepNothingUnder(const GSOffset& off)
+{
+	const GSVector4i area = m_context->scissor.in;
+	const u32 bp = off.bp();
+	const u32 bw = off.bw();
+	if (area.rempty() || bw == 0 || bw >= 16 || (bp & 31) != 0) // bw >= 16: InvalidateVideoMem looks in other pages too
+		return false;
+	const GSSwizzleInfo& info = GSLocalMemory::m_psm[off.psm()].info;
+	const u32 rows = (static_cast<u32>(area.w) + (1u << info.pageShiftY()) - 1) >> info.pageShiftY();
+	const u32 cols = (static_cast<u32>(area.z) + (1u << info.pageShiftX()) - 1) >> info.pageShiftX();
+	const u32 pages = (rows - 1) * bw + std::max(cols, bw) + 1;
+	GSTextureCache::ForjaRepUnder& e = g_texture_cache->m_forja_rep_under[((bp >> 5) ^ (bp >> 11)) & 63];
+	if (e.bp != bp)
+	{
+		e = {};
+		e.bp = bp;
+	}
+	if (e.gen == GSTextureCache::s_forja_rep_page_gen && pages <= e.pages)
+		return true;
+	if (e.wait > 0) // there was one a moment ago
+	{
+		e.wait--;
+		return false;
+	}
+	if (!g_texture_cache->ForjaRepNoSources(bp >> 5, pages))
+	{
+		e.wait = 63;
+		return false;
+	}
+	e.gen = GSTextureCache::s_forja_rep_page_gen;
+	e.pages = pages;
+	return true;
+}
+
+// The scissor and the area the draw can touch in its target's texture, as DrawPrims works them out.
+void GSRendererHW::ForjaRepAreas(float rtscale, const GSVector2i& rtsize, GSVector4i& scissor, GSVector4i& area)
+{
+	scissor = GSVector4i(GSVector4(rtscale) * GSVector4(m_context->scissor.in)).rintersect(GSVector4i::loadh(rtsize));
+	area = scissor.rintersect(ComputeBoundingBoxRT(rtsize, rtscale));
+}
+
+// The targets' alpha ranges after the draw, worked out as DrawPrims does. m_vt.m_alpha: the draw's (ForjaRepNow::alpha); m_conf and
+// m_cached_ctx: the kept draw's.
+void GSRendererHW::ForjaRepAlphas(GSTextureCache::Target* rt, GSTextureCache::Target* ds)
+{
+	const int afail_type = m_cached_ctx.TEST.GetAFAIL(m_cached_ctx.FRAME.PSM);
+	if (m_cached_ctx.TEST.ATE && ((afail_type != AFAIL_FB_ONLY && afail_type != AFAIL_RGB_ONLY) || !NeedsBlending() || !IsUsingAsInBlend()))
+		CorrectATEAlphaMinMax(m_cached_ctx.TEST.ATST, static_cast<int>(m_cached_ctx.TEST.AREF));
+	DATEOptions date_options = {};
+	int blend_min = 0, blend_max = 255, new_min = 0, new_max = 255;
+	CalculateAlphaRange(rt, ds, date_options, blend_min, blend_max, new_min, new_max);
+	rt->m_alpha_min = new_min;
+	rt->m_alpha_max = new_max;
+}
+
+// The vertices' positions in one number: a check looks at whether the whole way moved them (the short way doesn't).
+u64 GSRendererHW::ForjaRepXyz() const
+{
+	u64 sum = 0;
+	for (u32 i = 0; i < m_vertex->next; i++)
+		sum = sum * 31 + m_vertex->buff[i].XYZ.U64;
+	return sum;
+}
+
+// The short way: what Draw and DrawPrims do to the cache and the targets for this draw, with the kept configuration.
+void GSRendererHW::ForjaRepFast(const ForjaRepSlot& s, const ForjaRepNow& n, const TextureMinMaxResult* tmm)
+{
+	using namespace ForjaGsRepeat;
+	GSTextureCache::Source* const src = n.src;
+	GSTextureCache::Target* const rt = n.rt;
+	GSTextureCache::Target* const ds = n.ds;
+	const GSDrawingContext* context = m_context;
+	// Draw's resets for a draw that is not a channel shuffle.
+	m_last_channel_shuffle_fbp = 0xffff;
+	m_last_channel_shuffle_tbp = 0xffff;
+	m_last_channel_shuffle_end_block = 0xffff;
+	m_last_rt = nullptr;
+	m_channel_shuffle_width = 0;
+	m_full_screen_shuffle = false;
+	m_channel_shuffle_finish = false;
+	m_channel_shuffle_src_valid = GSVector4i::zero();
+	m_texture_shuffle = TextureShuffleInfo(); // none: the frame is never 16-bit here
+	// The CPU CLUT rendering's part of Draw, for a draw that is not a palette (444: with the palettes from a target too, as in Draw).
+	if (GSConfig.UserHacks_CPUCLUTRender > 0 || GSConfig.UserHacks_GPUTargetCLUTMode != GSGPUTargetCLUTMode::Disabled)
+		m_mem.m_clut.ClearDrawInvalidity();
+	m_cached_ctx = s.ctx_pre;
+	m_cached_ctx.TEX0.U64 = context->TEX0.U64; // its addresses are this draw's (the rest is in the key)
+	ForjaGsTime::NoteArea(m_r.width(), m_r.height(), PRIM->TME); // m_r: ForjaRepTry worked it out
+	m_process_texture = true;
+	m_using_temp_z = false;
+	m_lod = n.lod;
+	m_downscale_source = false;
+	m_in_target_draw = false;
+	m_target_offset = 0;
+	// The cache: ForjaRepLook found the texture and brought it up to date; here, the heights' list, the targets' lists and the ages.
+	src->m_age = 0;
+	if (!tmm)
+		m_primitive_covers_without_gaps = NoGapsType::GapsFound; // only counts for a draw over the whole valid area: not a hit
+	if (!m_forja_rep_size_settled)
+		GetTargetSize(src, s.can_expand, false);
+	const bool depth_write = m_cached_ctx.DepthWrite();
+	g_texture_cache->ForjaRepTouch(rt, ds, depth_write);
+	rt->m_used = true; // LookupDrawTarget's end
+	rt->readbacks_since_draw = 0;
+	rt->m_32_bits_fmt = true;
+	rt->m_age = 0;
+	if (ds)
+	{
+		ds->m_used |= depth_write;
+		ds->readbacks_since_draw = 0;
+		ds->m_32_bits_fmt = (GSLocalMemory::m_psm[m_cached_ctx.ZBUF.PSM].bpp != 16);
+		ds->m_age = 0;
+	}
+	rt->UpdateValidChannels(rt->m_TEX0.PSM, s.fm);
+	if (ds)
+		ds->UpdateValidChannels(m_cached_ctx.ZBUF.PSM, s.zm);
+	// Draw's validity part (the sizes were checked: nothing to resize). When the areas are as the last time it was worked out here and
+	// this draw adds nothing to the drawn one, all of it leaves them the same.
+	const GSLocalMemory::psm_t& frame_psm = GSLocalMemory::m_psm[m_cached_ctx.FRAME.PSM];
+	const bool frame_masked = ((m_cached_ctx.FRAME.FBMSK & frame_psm.fmsk) == frame_psm.fmsk) ||
+		(m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ATST_NEVER && !(m_cached_ctx.TEST.AFAIL & AFAIL_FB_ONLY));
+	const auto validity = [this](GSTextureCache::Target* t, GSTextureCache::ForjaRepTarget& a, bool rt_way, bool update) {
+		const GSVector4i drawn = t->m_drawn_since_read;
+		if (t->m_valid.eq(a.valid) && t->m_end_block == a.end_block && t->m_TEX0.U64 == a.tex0 && t->m_unscaled_size == a.unscaled &&
+			!drawn.rempty() && drawn.rintersect(a.valid).eq(drawn) && (!update || drawn.rintersect(m_r).eq(m_r)))
+			return;
+		const GSVector4i unscaled = t->GetUnscaledRect();
+		t->ResizeValidity(rt_way ? t->m_valid.rintersect(unscaled) : unscaled);
+		t->ResizeDrawn(rt_way ? t->m_drawn_since_read.rintersect(unscaled) : unscaled);
+		t->UpdateValidity(m_r, update);
+		t->UpdateDrawn(m_r, update);
+		a.valid = t->m_valid.rintersect(unscaled).eq(t->m_valid) ? t->m_valid : GSVector4i::cxpr(-1);
+		a.end_block = t->m_end_block;
+		a.tex0 = t->m_TEX0.U64;
+		a.unscaled = t->m_unscaled_size;
+	};
+	validity(rt, *n.rt_seen, true, !frame_masked);
+	if (ds)
+		validity(ds, *n.ds_seen, false, !m_cached_ctx.ZBUF.ZMSK);
+	// DrawPrims: the configuration with the textures read again, the alpha ranges, the areas worked out with this draw's box, and the
+	// vertices.
+	m_prim_overlap = (n.key[KeyVtx] & (1ull << RepNoOverlap)) ? PRIM_OVERLAP_NO : PRIM_OVERLAP_UNKNOW;
+	ResetStates();
+	char* const conf = reinterpret_cast<char*>(&m_conf);
+	const size_t from = reinterpret_cast<char*>(&m_conf.topology) - conf;
+	const size_t to = reinterpret_cast<char*>(&m_conf.colclip_mode) - conf;
+	std::memcpy(conf + from, reinterpret_cast<const char*>(&s.conf) + from, to - from);
+	if (m_conf.ps.manual_lod) // the last mipmap level the draw reaches: this draw's
+		m_conf.cb_ps.LODParams.w = static_cast<float>(n.lod.y);
+	ForjaRepAlphas(rt, ds);
+	m_conf.rt = rt->m_texture;
+	m_conf.ds = ds ? ds->m_texture : nullptr;
+	m_conf.tex = src->m_texture;
+	m_conf.pal = src->m_palette;
+	if (m_conf.ps.automatic_lod && !m_conf.sampler.lodclamp) // 338: as EmulateTextureSampler, when the texture was uploaded again
+		src->m_texture->GenerateMipmapsIfNeeded();
+	const GSVector2i texsize = src->m_texture->GetSize();
+	ForjaRepAreas(s.rtscale, rt->m_texture->GetSize(), m_conf.scissor, m_conf.drawarea);
+	// The area read from the texture only counts when the texture is the target (never here).
+	m_conf.samplearea = GSVector4i::loadh(texsize);
+	if (tmm)
+		m_conf.samplearea = m_conf.samplearea.rintersect(ComputeBoundingBoxTex(texsize, tmm->coverage, src->GetRegionRect(), s.texscale));
+	m_orbis_decal_fix = s.decal_fix;
+	HandleFlatShadedVertices();
+	SetupIA(s.rtscale, s.sx, s.sy, false, s.rt_no);
+	m_cached_ctx = s.ctx_post;
+	m_cached_ctx.TEX0.U64 = context->TEX0.U64;
+	OrbisDecalFixVerts(); // vk-285-118
+	if (m_forja_ab_capture) // 340: a preparation of a joined draw: kept for ForjaAbSubmit
+		ForjaAbCaptureNow();
+	else
+		g_gs_device->RenderHW(m_conf);
+	// Draw's end.
+	const GSVector4i real_rect = m_r;
+	g_texture_cache->InvalidateTemporarySource();
+	const u32 fm = s.fm;
+	const u32 zm = s.zm;
+	const u32 fm_mask = frame_psm.fmsk;
+	if ((fm & fm_mask) != fm_mask && !rt->m_valid.rintersect(real_rect).eq(real_rect))
+	{
+		const bool masked_now = ((m_cached_ctx.FRAME.FBMSK & frame_psm.fmsk) == frame_psm.fmsk) ||
+			(m_cached_ctx.TEST.ATE && m_cached_ctx.TEST.ATST == ATST_NEVER && !(m_cached_ctx.TEST.AFAIL & AFAIL_FB_ONLY));
+		rt->UpdateValidity(real_rect, !masked_now);
+	}
+	rt->m_last_draw = s_n;
+	if (ds)
+		ds->m_last_draw = s_n;
+	// The sources and the targets of the other type under what was drawn (none, nearly always).
+	const auto invalidate = [&](const GSOffset& off, int other_type, u32 bp, u32 psm, u32 mask) {
+		if (ForjaRepNothingUnder(off))
+			g_forja_rep_n[SkippedInval]++;
+		else
+			g_texture_cache->InvalidateVideoMem(off, real_rect, false);
+		if (g_texture_cache->ForjaRepFindTarget(other_type, bp).count != 0)
+			g_texture_cache->InvalidateVideoMemType(other_type, bp, psm, mask);
+	};
+	// Both read before the first call: it can delete the source or a target.
+	const bool draw_rt = (fm & fm_mask) != fm_mask && !s.no_rt;
+	const bool draw_ds = zm != 0xffffffff && ds;
+	if (draw_rt)
+	{
+		if (m_mem.m_clut.GetGPUTexture() && m_mem.m_clut.GetGPUTexture() == rt->m_texture)
+			m_mem.m_clut.SetGPUTextureDirty(rt->m_last_draw, rt->m_texture);
+		invalidate(context->offset.fb, GSTextureCache::DepthStencil, m_cached_ctx.FRAME.Block(), m_cached_ctx.FRAME.PSM, fm);
+	}
+	if (draw_ds)
+		invalidate(context->offset.zb, GSTextureCache::RenderTarget, m_cached_ctx.ZBUF.Block(), m_cached_ctx.ZBUF.PSM, zm);
+	CleanupDraw(false);
+}
+
+// Draw, just before DrawPrims: what the whole way decided.
+void GSRendererHW::ForjaRepPend(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* src, u32 fm, u32 zm,
+	bool no_rt, bool no_ds, bool can_expand, float target_scale, bool whole_ok)
+{
+	ForjaRepNow& n = m_forja_rep_now;
+	n.fm = fm;
+	n.zm = zm;
+	n.no_rt = no_rt;
+	n.no_ds = no_ds;
+	n.can_expand = can_expand;
+	n.target_scale = target_scale;
+	n.ctx_pre = m_cached_ctx;
+	// The depth test dropped with the Z buffer's top bits (Draw's two places): ZTST went to ALWAYS though the vertices did not say so.
+	const bool ztest_dropped = m_cached_ctx.TEST.ZTE && m_context->TEST.ZTST > ZTST_ALWAYS && m_cached_ctx.TEST.ZTST == ZTST_ALWAYS &&
+		!n.depth_always;
+	const u32 fbw = m_cached_ctx.FRAME.FBW;
+	u64 no = 0; // which conditions fail (ForjaGsRepeat::kNotKept names them, in this order)
+	no |= static_cast<u64>(!whole_ok) << 0; // not_whole
+	no |= static_cast<u64>(!rt) << 1; // no_rt
+	no |= static_cast<u64>(!src) << 2; // no_src
+	no |= static_cast<u64>((src && (src->m_from_target || src->m_target))) << 3; // src_target
+	no |= static_cast<u64>(ztest_dropped) << 4; // ztest_dropped
+	no |= static_cast<u64>(m_in_target_draw) << 5; // in_target
+	no |= static_cast<u64>((m_target_offset != 0)) << 6; // target_offset
+	no |= static_cast<u64>(m_downscale_source) << 7; // downscale
+	no |= static_cast<u64>((m_lod.x != n.lod.x || m_lod.y != n.lod.y)) << 8; // lod (340: other than the one worked out before)
+	no |= static_cast<u64>((GSTextureCache::s_forja_rep_epoch != m_forja_rep_epoch0)) << 9; // epoch
+	no |= static_cast<u64>((m_cached_ctx.CLAMP.U64 != m_context->CLAMP.U64)) << 10; // clamp
+	no |= static_cast<u64>((rt && rt->m_TEX0.TBP0 != m_cached_ctx.FRAME.Block())) << 11; // rt_base
+	no |= static_cast<u64>((rt && rt->m_TEX0.TBW != fbw)) << 12; // rt_width
+	no |= static_cast<u64>((ds && ds->m_TEX0.TBP0 != m_cached_ctx.ZBUF.Block())) << 13; // ds_base
+	no |= static_cast<u64>((ds && ds->m_TEX0.TBW != fbw)) << 14; // ds_width
+	no |= static_cast<u64>(((ds != nullptr) != !no_ds)) << 15; // ds_missing
+	no |= static_cast<u64>((m_texture_shuffle || m_channel_shuffle)) << 16; // shuffle
+	no |= static_cast<u64>((!m_r.eq(n.r_begin))) << 17; // rect
+	no |= static_cast<u64>((!m_context->scissor.in.eq(n.scissor_begin))) << 18; // scissor
+	no |= static_cast<u64>((m_cached_ctx.TEX0.U64 != m_context->TEX0.U64)) << 45; // tex0
+	// The key was taken as Draw began. With dirty areas in the target, Draw has just uploaded them (Target::Update), and that can scale its
+	// alpha, put it back or widen its range: the configuration about to be chosen would be kept under a state that is not its own, and a
+	// later draw that does have that state would be drawn with it. (A hit's target has nothing dirty: there this never happens.)
+	if (rt && rt == n.rt)
+	{
+		const u64 v = n.key[KeyVtx];
+		const bool scaled = (v >> RepRtScaled) & 1;
+		no |= static_cast<u64>(rt->m_rt_alpha_scale != scaled) << 35; // rta
+		if ((v >> RepAlphaCfg) & 1)
+		{
+			const bool rt_range = m_context->ALPHA.C == 1 || scaled || ((v >> RepSameDraw) & 1);
+			const u64 now = ForjaRepDrawAlpha(GetAlphaMinMax()) | (rt_range ? ForjaRepRtAlpha(rt) : 0);
+			no |= static_cast<u64>((n.key[KeyAlpha] & (kForjaRepDrawAlpha | kForjaRepRtAlpha)) != now) << 48; // alpha
+		}
+	}
+	n.not_kept = no;
+	m_forja_rep_pend = true;
+}
+
+// DrawPrims, before ResetStates: the constant buffers' fields a draw doesn't write keep the last draw's values (the other context's,
+// in A, B, A, B); zeroed here, the kept configuration and the compared one start the same. And the targets' alpha ranges before.
+void GSRendererHW::ForjaRepPrims(GSTextureCache::Target* rt, GSTextureCache::Target* ds)
+{
+	char* const cb = reinterpret_cast<char*>(&m_conf.cb_vs);
+	std::memset(static_cast<void*>(cb), 0, reinterpret_cast<char*>(&m_conf.colclip_mode) - cb);
+	if (!m_forja_rep_pend)
+		return; // a joined draw's preparation that is not followed
+	ForjaRepNow& n = m_forja_rep_now;
+	n.rt_scaled_pre = rt && rt->m_rt_alpha_scale;
+	n.rt_tex_pre = rt ? rt->m_texture : nullptr;
+	if (m_forja_rep_check)
+		return; // a check has them from Draw's beginning
+	for (int t = 0; t < 2; t++)
+	{
+		const GSTextureCache::Target* const target = t == 0 ? rt : ds;
+		m_forja_rep_chk_alpha[t][0] = target ? target->m_alpha_min : 0;
+		m_forja_rep_chk_alpha[t][1] = target ? target->m_alpha_max : 0;
+		m_forja_rep_chk_alpha[t][2] = target ? static_cast<int>(target->m_alpha_range) : 0;
+	}
+}
+
+// DrawPrims, just before RenderHW: compare a hit with the kept draw, then keep this one if the short way could repeat it.
+void GSRendererHW::ForjaRepAfterSetup(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex, float rtscale,
+	float texscale, float sx, float sy, bool no_rt)
+{
+	using namespace ForjaGsRepeat;
+	ForjaRepTable& table = *m_forja_rep_table;
+	ForjaRepNow& n = m_forja_rep_now;
+	n.ctx_post = m_cached_ctx;
+	n.rtscale = rtscale;
+	n.texscale = texscale;
+	n.sx = sx;
+	n.sy = sy;
+	n.rt_no = no_rt;
+	n.decal_fix = m_orbis_decal_fix;
+	// The 183's list (ForjaAbCaptureNow, why 1-12) and what the short way never does.
+	const bool objects = rt && rt == n.rt && tex && tex == n.src && ds == n.ds;
+	u64 no = n.not_kept;
+	no |= static_cast<u64>(static_cast<bool>(!tex || tex != n.src)) << 19; // tex
+	no |= static_cast<u64>(static_cast<bool>(!rt || rt != n.rt)) << 20; // rt_other
+	no |= static_cast<u64>(static_cast<bool>(ds != n.ds)) << 21; // ds_other
+	no |= static_cast<u64>(static_cast<bool>(g_gs_device->IsDSInRTActive())) << 22; // ds_in_rt
+	no |= static_cast<u64>(static_cast<bool>(m_conf.vs.expand != GSHWDrawConfig::VSExpand::None || m_conf.line_expand)) << 23; // expand
+	no |= static_cast<u64>(static_cast<bool>(m_conf.topology != GSHWDrawConfig::Topology::Triangle || m_conf.indices_per_prim != 3)) << 24; // topology
+	// 340: the second alpha pass is part of the configuration (its selectors, masks and reference, all of them compared): only one with a
+	// barrier of its own stays out.
+	no |= static_cast<u64>(static_cast<bool>(m_conf.alpha_second_pass.enable && (m_conf.alpha_second_pass.require_one_barrier || m_conf.alpha_second_pass.require_full_barrier))) << 25; // second_pass
+	no |= static_cast<u64>(static_cast<bool>(m_conf.blend_multi_pass.enable)) << 26; // multi_pass
+	no |= static_cast<u64>(static_cast<bool>(m_conf.require_full_barrier)) << 27; // full_barrier
+	no |= static_cast<u64>(static_cast<bool>(m_conf.require_one_barrier)) << 28; // one_barrier
+	no |= static_cast<u64>(static_cast<bool>(m_conf.drawlist != nullptr)) << 29; // drawlist
+	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.ab || m_conf.vs.ab)) << 30; // ab
+	no |= static_cast<u64>(static_cast<bool>(m_conf.IsFeedbackLoopRT(m_conf.ps) || m_conf.ps.tex_is_fb || m_conf.IsFeedbackLoopDepth(m_conf.ps))) << 31; // feedback
+	no |= static_cast<u64>(static_cast<bool>(m_conf.destination_alpha != GSHWDrawConfig::DestinationAlphaMode::Off)) << 32; // dest_alpha
+	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.HasColorROV() || m_conf.ps.HasDepthROV())) << 33; // rov
+	// 338 in the app: automatic_lod is set on every triangle draw without manual mipmaps (EmulateTextureSampler), so it says nothing by
+	// itself; the generated chain is brought up to date by the short way too. 340: nor manual_lod when the whole chain was uploaded with
+	// the texture (the hash cache's).
+	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.manual_lod && !(tex && tex->m_from_hash_cache))) << 34; // auto_lod
+	// 340: a target with its alpha scaled can be kept when the draw finds it scaled and leaves it so. One that scales it, or puts it back,
+	// draws over the whole target first (rt_swapped: its texture is another one).
+	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.rta_source_correction || (rt && rt->m_rt_alpha_scale != n.rt_scaled_pre))) << 35; // rta
+	no |= static_cast<u64>(static_cast<bool>(rt && rt->m_valid.rintersect(m_r).eq(rt->m_valid))) << 36; // cover
+	no |= static_cast<u64>(static_cast<bool>(m_conf.colclip_mode != GSHWDrawConfig::ColClipMode::NoModify || g_gs_device->GetColorClipTexture())) << 37; // colclip
+	no |= static_cast<u64>(static_cast<bool>(!tex || m_conf.tex != tex->m_texture)) << 38; // conf_tex
+	no |= static_cast<u64>(static_cast<bool>(!tex || m_conf.pal != tex->m_palette)) << 39; // conf_pal
+	no |= static_cast<u64>(static_cast<bool>(m_conf.tex2 || m_conf.pal2)) << 40; // tex2
+	no |= static_cast<u64>(static_cast<bool>(!rt || m_conf.rt != rt->m_texture)) << 41; // conf_rt
+	no |= static_cast<u64>(static_cast<bool>(m_conf.ds != (ds ? ds->m_texture : nullptr))) << 42; // conf_ds
+	no |= static_cast<u64>(static_cast<bool>(m_channel_shuffle_width != 0)) << 43; // shuffle_width
+	no |= static_cast<u64>(static_cast<bool>(m_using_temp_z)) << 44; // temp_z
+	no |= static_cast<u64>(static_cast<bool>(m_cached_ctx.TEX0.U64 != m_context->TEX0.U64)) << 45; // tex0
+	no |= static_cast<u64>(static_cast<bool>(rt && rt->m_texture != n.rt_tex_pre)) << 46; // rt_swapped
+	// The objects' part of the key as the whole way leaves them: a draw that changes it (another TEX0 or size) would not find itself again.
+	bool moved = false;
+	if (objects)
+	{
+		u64 k[kForjaRepKeys];
+		ForjaRepObjects(k, rt, ds, tex);
+		moved = std::memcmp(&k[KeyRegion], &n.key[KeyRegion], sizeof(u64) * (kForjaRepKeys - KeyRegion)) != 0;
+	}
+	no |= static_cast<u64>(moved) << 47; // moved
+	no |= static_cast<u64>(objects && !ForjaRepAlphaSame(n, rt, ds)) << 48; // alpha
+	if (m_forja_rep_check)
+	{
+		m_forja_rep_check = false;
+		g_forja_rep_n[Checked]++;
+		g_forja_rep_ab_n[Checked] += m_forja_ab_capture;
+		ForjaRepSlot& kept = table.slots[m_forja_rep_slot];
+		if (kept.conf.ps.manual_lod) // as the short way does
+			kept.conf.cb_ps.LODParams.w = static_cast<float>(n.lod.y);
+		int diff = ForjaRepCompare(kept, n, rt, ds, tex);
+		if (diff == -1 && !ForjaRepValidSame(rt, ds))
+			diff = -2 - StValid;
+		if (diff == -1 && !ForjaRepAreaSame())
+			diff = -2 - StArea;
+		if (diff == -1 && (no & (1ull << 48)))
+			diff = -2 - StAlpha;
+		if (diff == -1 && no != 0)
+			diff = -2 - StWholeWay;
+		if (diff == -1)
+		{
+			kept.checked = true;
+			g_forja_rep_n[Verified]++; // the same as the kept one: that one stays
+			g_forja_rep_ab_n[Verified] += m_forja_ab_capture;
+		}
+		else
+			ForjaRepMismatch(diff, false);
+		return;
+	}
+	if (no != 0)
+	{
+		g_forja_rep_n[NotSaved]++;
+		g_forja_rep_ab_n[NotSaved] += m_forja_ab_capture;
+		if ((no & (no - 1)) == 0)
+			g_forja_rep_not_kept_only[__builtin_ctzll(no)]++;
+		for (u64 left = no; left != 0; left &= left - 1)
+		{
+			g_forja_rep_not_kept[__builtin_ctzll(left)]++;
+			g_forja_rep_ab_not_kept[__builtin_ctzll(left)] += m_forja_ab_capture;
+		}
+		return;
+	}
+	// A free place in its set, else the one used longest ago.
+	const u32 set_i = static_cast<u32>(n.hash) & (kForjaRepSets - 1);
+	const u32 tag = static_cast<u32>(n.hash >> 32) | 1;
+	ForjaRepTable::Set& set = table.sets[set_i];
+	u32 way = 0;
+	for (u32 w = 0; w < kForjaRepWays; w++)
+	{
+		if (set.tag[w] == 0)
+		{
+			way = w;
+			break;
+		}
+		if (m_forja_rep_clock - set.used[w] > m_forja_rep_clock - set.used[way])
+			way = w;
+	}
+	if (set.tag[way] != 0)
+		g_forja_rep_n[Evicted]++;
+	else
+		table.kept++;
+	const u32 slot = set_i * kForjaRepWays + way;
+	ForjaRepSlot& s = table.slots[slot];
+	std::memcpy(s.key, n.key, sizeof(s.key));
+	s.ctx_pre = n.ctx_pre;
+	s.ctx_post = n.ctx_post;
+	s.rtscale = n.rtscale;
+	s.texscale = n.texscale;
+	s.sx = n.sx;
+	s.sy = n.sy;
+	s.fm = n.fm;
+	s.zm = n.zm;
+	s.decal_fix = n.decal_fix;
+	s.no_rt = n.no_rt;
+	s.no_ds = n.no_ds;
+	s.rt_no = n.rt_no;
+	s.can_expand = n.can_expand;
+	s.checked = false;
+	std::memcpy(static_cast<void*>(&s.conf), static_cast<const void*>(&m_conf), sizeof(GSHWDrawConfig));
+	set.tag[way] = tag;
+	set.used[way] = m_forja_rep_clock;
+	auto& reg = table.regs[n.reg_hash & (std::size(table.regs) - 1)];
+	if (reg.tag != (static_cast<u32>(n.reg_hash >> 32) | 1))
+		reg.cold = reg.from_target = 0;
+	reg.tag = static_cast<u32>(n.reg_hash >> 32) | 1;
+	reg.slot = slot + 1;
+	auto& no_keep = table.no_keep[(n.hash >> 8) & (std::size(table.no_keep) - 1)];
+	if (no_keep.tag == tag)
+		no_keep.tag = 0;
+	g_forja_rep_n[Saved]++;
+	g_forja_rep_ab_n[Saved] += m_forja_ab_capture;
+	g_forja_rep_n[SavedSecondPass] += m_conf.alpha_second_pass.enable ? 1 : 0;
+	g_forja_rep_n[SavedRta] += rt->m_rt_alpha_scale ? 1 : 0;
+	g_forja_rep_kept_now = table.kept;
+}
+
+// -1 the same; >= 0 the first configuration byte that differs; <= -2 the state that differs (ForjaGsRepeat::StateField).
+int GSRendererHW::ForjaRepCompare(const ForjaRepSlot& s, const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds,
+	GSTextureCache::Source* tex)
+{
+	using namespace ForjaGsRepeat;
+	int first = -1;
+	const char* const a = reinterpret_cast<const char*>(&s.conf);
+	const char* const b = reinterpret_cast<const char*>(&m_conf);
+	const size_t from = reinterpret_cast<const char*>(&m_conf.topology) - b;
+	const size_t to = reinterpret_cast<const char*>(&m_conf.colclip_mode) - b;
+	for (size_t i = from; i < to; i++)
+	{
+		if (a[i] != b[i])
+		{
+			if (i < static_cast<size_t>(kDiffSlots))
+				g_forja_rep_diff_bytes[i]++;
+			if (first < 0)
+				first = static_cast<int>(i);
+		}
+	}
+	if (first >= 0)
+		return first;
+	// The objects found in the cheap way are the ones Draw's lookups came to.
+	if (!tex || n.src != tex || !rt || n.rt != rt || n.ds != ds || m_conf.tex != tex->m_texture || m_conf.pal != tex->m_palette ||
+		m_conf.rt != rt->m_texture || m_conf.ds != (ds ? ds->m_texture : nullptr) || m_conf.tex2 || m_conf.pal2)
+		return -2 - StTargets;
+	// TEX0's addresses and the palette's load mode are not in the key: they can differ.
+	const auto ctx_same = [](HWCachedCtx x, HWCachedCtx y) {
+		x.TEX0.U64 &= ~kForjaRepTex0Live;
+		y.TEX0.U64 &= ~kForjaRepTex0Live;
+		return std::memcmp(&x, &y, sizeof(HWCachedCtx)) == 0;
+	};
+	if (!ctx_same(s.ctx_pre, n.ctx_pre))
+		return -2 - StCtxPre;
+	if (!ctx_same(s.ctx_post, n.ctx_post))
+		return -2 - StCtxPost;
+	if (s.fm != n.fm || s.zm != n.zm || s.no_rt != n.no_rt || s.no_ds != n.no_ds || s.can_expand != n.can_expand ||
+		n.target_scale != rt->GetScale() || s.rt_no != n.rt_no)
+		return -2 - StMasks;
+	if (n.key[KeyRtTex0] != rt->m_TEX0.U64 || n.key[KeyDsTex0] != (ds ? ds->m_TEX0.U64 : 0))
+		return -2 - StTargetTex0;
+	if (s.rtscale != n.rtscale || s.texscale != n.texscale || s.sx != n.sx || s.sy != n.sy)
+		return -2 - StSizes;
+	if (s.decal_fix != n.decal_fix || m_lod.x != n.lod.x || m_lod.y != n.lod.y)
+		return -2 - StOther;
+	return -1;
+}
+
+// A check that came out the same otherwise: what the short way's validity part (ForjaRepFast) would leave in the targets' valid and
+// drawn areas, worked out from what they were as the draw began, against what the whole way left before DrawPrims (Draw's end does
+// the same on both ways).
+bool GSRendererHW::ForjaRepValidSame(const GSTextureCache::Target* rt, const GSTextureCache::Target* ds) const
+{
+	const HWCachedCtx& c = m_forja_rep_now.ctx_pre;
+	const GSVector4i r = m_forja_rep_now.r_begin;
+	const auto same = [&](const GSTextureCache::Target* t, int i, bool rt_way, bool update) {
+		GSVector4i v = m_forja_rep_chk_valid[i];
+		GSVector4i d = m_forja_rep_chk_drawn[i];
+		const GSVector4i unscaled = t->GetUnscaledRect();
+		if (!v.eq(GSVector4i::zero())) // ResizeValidity
+		{
+			const GSVector4i resize = rt_way ? v.rintersect(unscaled) : unscaled;
+			v = v.rintersect(resize);
+			d = d.rintersect(resize);
+		}
+		d = d.rintersect(unscaled); // ResizeDrawn
+		if (v.eq(GSVector4i::zero())) // UpdateValidity
+			v = r;
+		else if (update)
+			v = v.runion(r);
+		if (d.rempty()) // UpdateDrawn
+			d = r.rintersect(v);
+		else if (update)
+			d = d.runion(r);
+		return v.eq(t->m_valid) && d.eq(t->m_drawn_since_read);
+	};
+	if (!rt)
+		return false;
+	const GSLocalMemory::psm_t& frame_psm = GSLocalMemory::m_psm[c.FRAME.PSM];
+	const bool frame_masked = ((c.FRAME.FBMSK & frame_psm.fmsk) == frame_psm.fmsk) ||
+		(c.TEST.ATE && c.TEST.ATST == ATST_NEVER && !(c.TEST.AFAIL & AFAIL_FB_ONLY));
+	return same(rt, 0, true, !frame_masked) && (!ds || same(ds, 1, false, !c.ZBUF.ZMSK));
+}
+
+// 330: the same for what is drawn: the scissor, the area and the vertices. (HandleFlatShadedVertices can write the vertices again, one
+// per index, on both ways: then only the indices' count is looked at. The area read from the texture only counts for a target.)
+bool GSRendererHW::ForjaRepAreaSame() const
+{
+	return m_conf.scissor.eq(m_forja_rep_chk_scissor) && m_conf.drawarea.eq(m_forja_rep_chk_area) && m_conf.verts == m_vertex->buff &&
+		m_conf.indices == m_index->buff && m_conf.nverts == m_vertex->next && m_conf.nindices == m_index->tail &&
+		m_index->tail == m_forja_rep_chk_tail && (m_vertex->next != m_forja_rep_chk_next || ForjaRepXyz() == m_forja_rep_chk_xyz);
+}
+
+// 330: the same for the targets' alpha ranges: the short way's, from what they were as the draw began, against the whole way's (put back
+// after). The configuration's bytes came out the same, or are the ones about to be kept: m_conf is the kept draw's.
+bool GSRendererHW::ForjaRepAlphaSame(const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds)
+{
+	GSTextureCache::Target* const targets[2] = {rt, ds};
+	int whole[2][3] = {};
+	for (int t = 0; t < 2; t++)
+	{
+		if (!targets[t])
+			continue;
+		whole[t][0] = targets[t]->m_alpha_min;
+		whole[t][1] = targets[t]->m_alpha_max;
+		whole[t][2] = static_cast<int>(targets[t]->m_alpha_range);
+		targets[t]->m_alpha_min = m_forja_rep_chk_alpha[t][0];
+		targets[t]->m_alpha_max = m_forja_rep_chk_alpha[t][1];
+		targets[t]->m_alpha_range = m_forja_rep_chk_alpha[t][2] != 0;
+	}
+	const GSVertexTrace::VertexAlpha alpha = m_vt.m_alpha;
+	const HWCachedCtx ctx = m_cached_ctx;
+	m_cached_ctx = n.ctx_pre;
+	m_vt.m_alpha = n.alpha;
+	ForjaRepAlphas(rt, ds);
+	m_cached_ctx = ctx;
+	m_vt.m_alpha = alpha;
+	bool same = true;
+	for (int t = 0; t < 2; t++)
+	{
+		if (!targets[t])
+			continue;
+		same &= targets[t]->m_alpha_min == whole[t][0] && targets[t]->m_alpha_max == whole[t][1] &&
+			static_cast<int>(targets[t]->m_alpha_range) == whole[t][2];
+		targets[t]->m_alpha_min = whole[t][0];
+		targets[t]->m_alpha_max = whole[t][1];
+		targets[t]->m_alpha_range = whole[t][2] != 0;
+	}
+	return same;
+}
+
+// A check that came out different (or never reached its comparison: lost). Modes 2/3 stop using the short way for the session.
+void GSRendererHW::ForjaRepMismatch(int diff, bool lost)
+{
+	using namespace ForjaGsRepeat;
+	g_forja_rep_n[lost ? CheckLost : Mismatches]++;
+	if (g_forja_rep_first_diff == -1)
+		g_forja_rep_first_diff = diff;
+	if (m_forja_rep_table && m_forja_rep_slot >= 0) // that one is dropped
+	{
+		ForjaRepTable::Set& set = m_forja_rep_table->sets[m_forja_rep_slot / kForjaRepWays];
+		if (set.tag[m_forja_rep_slot % kForjaRepWays] != 0)
+		{
+			set.tag[m_forja_rep_slot % kForjaRepWays] = 0;
+			g_forja_rep_kept_now = --m_forja_rep_table->kept;
+		}
+		m_forja_rep_slot = -1;
+	}
+	// 377 in the app: a check that never reached its comparison is not a different draw. The whole way found nothing to draw that time; one
+	// in 740,000 draws turned the short way off for the whole session (46 to 35 FPS in Shadow of the Colossus). That kept draw goes, as
+	// above, the log says where the whole way left, and only many of them turn it off.
+	if (lost)
+	{
+		static u32 s_lost = 0;
+		s_lost = std::min<u32>(s_lost + 1, 100000);
+		if (s_lost <= 12)
+			ProbeLog("GS repeated draw (322): a check never reached its comparison (377): the whole way left at line %u (draw %llu, %u so far, tex %x fb %x "
+					 "z %x)\n", m_forja_rep_left_at, static_cast<unsigned long long>(s_n), s_lost, m_cached_ctx.TEX0.TBP0, m_cached_ctx.FRAME.Block(),
+				m_cached_ctx.ZBUF.Block());
+		if (static_cast<u64>(s_lost) < 16 + g_forja_rep_n[Checked] / 512)
+			return;
+	}
+	if (g_forja_gs_rep_mode.load(std::memory_order_relaxed) >= 2 && !g_forja_rep_off)
+	{
+		g_forja_rep_off = true;
+		if (diff >= 0)
+		{
+			char field[48];
+			ForjaGsRepeatField(static_cast<u32>(diff), field, sizeof(field));
+			ProbeLog("GS repeated draw (322): config differs at byte 0x%x (%s, draw %llu): short way off for this session, it keeps measuring\n",
+				diff, field, static_cast<unsigned long long>(s_n));
+		}
+		else
+			ProbeLog("GS repeated draw (322): %s differs%s (draw %llu): short way off for this session, it keeps measuring\n",
+				kStateNames[-2 - diff], lost ? " (the check never reached its comparison)" : "", static_cast<unsigned long long>(s_n));
+	}
+}
+
+// The name of the GSHWDrawConfig field a compared byte belongs to (for the log; any thread).
+void ForjaGsRepeatField(u32 off, char* out, size_t size)
+{
+	static const GSHWDrawConfig layout = {};
+	const char* const base = reinterpret_cast<const char*>(&layout);
+	const struct
+	{
+		const char* name;
+		const void* at;
+	} fields[] = {
+		{"topology", &layout.topology}, {"ps", &layout.ps}, {"vs", &layout.vs}, {"blend", &layout.blend}, {"sampler", &layout.sampler},
+		{"sampler2", &layout.sampler2}, {"colormask", &layout.colormask}, {"depth", &layout.depth},
+		{"require_one_barrier", &layout.require_one_barrier}, {"require_full_barrier", &layout.require_full_barrier},
+		{"tex_hazard", &layout.tex_hazard}, {"alpha_test", &layout.alpha_test}, {"destination_alpha", &layout.destination_alpha},
+		{"datm", &layout.datm}, {"line_expand", &layout.line_expand}, {"alpha_second_pass", &layout.alpha_second_pass},
+		{"blend_multi_pass", &layout.blend_multi_pass}, {"cb_vs", &layout.cb_vs}, {"cb_ps", &layout.cb_ps},
+		{"colclip_mode", &layout.colclip_mode},
+	};
+	const char* name = "?";
+	u32 start = 0;
+	for (const auto& f : fields)
+	{
+		const u32 at = static_cast<u32>(reinterpret_cast<const char*>(f.at) - base);
+		if (at <= off)
+		{
+			name = f.name;
+			start = at;
+		}
+	}
+	std::snprintf(out, size, "%s+0x%x", name, off - start);
+}
+
+// The end of a followed Draw.
+void GSRendererHW::ForjaRepCommit()
+{
+	if (m_forja_rep_check)
+	{
+		m_forja_rep_check = false;
+		ForjaRepMismatch(-2 - ForjaGsRepeat::StWholeWay, true);
+	}
+	m_forja_rep_follow = false;
+	m_forja_rep_pend = false;
 }
 #endif

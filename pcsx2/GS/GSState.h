@@ -24,6 +24,59 @@ public:
 
 	static constexpr int GetSaveStateSize(int version);
 
+#if defined(PCSX2_PS4)
+	// 335 in the app, "GS en dos hilos" (pcsx2/GS/ForjaGsDosHilos.h, .cpp). The front reads the GIF packets and leaves packets of its own
+	// instead of drawing; while comparing, the renderer notes the packets it would leave too. ForjaNone: as always.
+	enum : u8
+	{
+		ForjaNone = 0,
+		ForjaFront = 1,
+		ForjaNotes = 2
+	};
+	// m_forja_clut_note and a palette packet's flags.
+	enum : u32
+	{
+		ForjaClutKeepBefore = 1, // "A/B en un dibujo" keeps slot A's palette before the load
+		ForjaClutNewAddress = 2, // the renderer's m_channel_shuffle_finish
+		ForjaClutKeepAfter = 4, // and the slot loaded, after it (bit 3: which)
+		ForjaClutSlotShift = 3
+	};
+	u8 m_forja_role = ForjaNone;
+	const GSVertexTrace::ForjaResult* m_forja_trace = nullptr; // 378 in the app, "Traza delante": the front's vertex trace of this draw
+	bool m_forja_quiet = false; // the front while comparing: the renderer already counted for the meters
+	u32 m_forja_clut_note = 0;
+
+	void ForjaNoteDraw();
+	void ForjaNoteClut(int i);
+	void ForjaNoteTrxInit();
+	void ForjaNoteMove();
+	bool ForjaNoteData(const u8* mem, int len); // true: the front, nothing else to do
+	bool ForjaNoteFlushWrite(); // the same
+	void ForjaNoteTransferPacket(u32 op, const u8* mem, u32 len);
+	void ForjaFrontDrew();
+
+	void ForjaRunDraw(const void* packet);
+	bool ForjaTraceTake(); // 378 in the app
+	void ForjaRunClut(const void* packet);
+	void ForjaRunTransfer(const void* packet);
+	GSPixelOffset4* ForjaFzb4(const GSDrawingContext& ctx);
+
+	static void ForjaHandOver(GSState& to, const GSState& from);
+	static bool ForjaSameTransfer(const GSState& renderer, const GSState& front);
+	static bool ForjaSameState(const GSState& renderer, const GSState& front);
+	bool ForjaCanSplit();
+	void ForjaSyncHandlers();
+
+protected:
+	struct ForjaNoMemory
+	{
+	};
+	explicit GSState(ForjaNoMemory); // the front: no GS memory
+
+private:
+	u32 m_forja_handlers = ~0u; // the settings the register handlers were chosen with
+#endif
+
 private:
 	// RESTRICT prevents multiple loads of the same part of the register when accessing its bitfields (the compiler is happy to know that memory writes in-between will not go there)
 
@@ -497,8 +550,19 @@ public:
 	void FlushDraw(GSFlushReason reason);
 	u32 CalcMask(int exp, int max_exp);
 	void FlushPrim();
+	// 335 in the app, "GS en dos hilos": FlushPrim's three steps.
+	struct ForjaPrimClose
+	{
+		GSVertex buff[2]; // the vertices the next draw goes on with
+		u32 head, next, unused;
+	};
+	void FlushPrimClose(ForjaPrimClose& close);
+	void FlushPrimDraw();
+	void FlushPrimRestart(const ForjaPrimClose& close);
 	bool TestDrawChanged();
 	void FlushWrite();
+	void FlushWriteData();
+	void WriteData(const u8* mem, int len);
 	virtual void Draw() = 0;
 	// Forja 1.06: true to leave the draw out before its vertex trace (GSRendererHW: Saltar cuadros and the huellas' rules).
 	virtual bool ForjaLeaveOutEarly() { return false; }
@@ -561,6 +625,52 @@ public:
 	u32 ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 total, int slot, int seg);
 	template <typename F>
 	void ForjaAbFlush(F&& draw_now);
+	// 333 in the app (test version), "Pares juntos" (pcsx2/ForjaGsPares.h): the draw goes on through A1 B1 A2 B2 ... (A opaque with one
+	// context, B the same mesh over it with the other) and FlushPrim sends every A and then every B. Never at the same time as
+	// "A/B en un dibujo", whose scratch buffers and palettes it borrows.
+	struct ForjaParesState
+	{
+		static constexpr u32 kMaxSegs = 512;
+		bool used = false; // the pending draw is a run
+		bool expect = false; // the other pass's palette was just loaded: its context should come next
+		bool has_b = false;
+		bool bad = false; // the last pair can't go with the others
+		bool timed = false;
+		int mode = 0; // as it was when the run began
+		int why = 0; // ForjaPares::Cut*
+		u32 slot = 0;
+		u32 expect_slot = 0;
+		u32 expect_ctx = 0;
+		u64 expect_tex = 0;
+		u32 ctx[2] = {};
+		u64 tex[2] = {}; // TEX0 without its CLD bits
+		GIFRegPRIM prim[2] = {};
+		GSDrawingContext env[2];
+		bool clut_ok[2] = {};
+		u32 nseg = 0; // pieces: the even ones A, the odd ones B
+		u32 good = 0; // pairs checked
+		u32 full = 0; // of them, those with something on screen
+		u64 ticks = 0;
+		u32 start[kMaxSegs + 1] = {}; // each piece's first index
+		u64 first[kMaxSegs / 2 + 1] = {}; // each pair's first vertex (X, Y and Z)
+	};
+	ForjaParesState m_forja_pares;
+	bool m_forja_pares_written = true; // the GS's memory changed since the last palette load
+	// 349 in the app (test version), "Franjas juntas" ([Forja] GSFranjas; GSState.cpp): the same sprite sent again for the next strip of the
+	// scissor. 1: the pending sprite's cut waits for this one's second vertex; 2: that strip is in, and more vertices need their cut.
+	u8 m_forja_franja = 0;
+	bool ForjaFranjaWaits() const;
+	bool ForjaFranjaReadsItself(const GSDrawingContext& c, const GSVector4i& drawn) const;
+	bool ForjaFranjaKick(u32 skip);
+	void ForjaParesReset();
+	bool ForjaParesCut(int i, const GIFRegTEX0& TEX0);
+	void ForjaParesAfterClutWrite();
+	bool ForjaParesSwitch();
+	bool ForjaParesCheckPair(u32 end);
+	bool ForjaParesIsRepeated(u32 pair, u32 begin, u32 count) const;
+	bool ForjaParesCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 first, u32 count, bool whole, u32* nv, u32* ni);
+	template <typename F>
+	void ForjaParesFlush(F&& draw_now);
 	// The renderer: capture (keep the draw's configuration instead of sending it) and the joined draw.
 	virtual bool ForjaAbCanCapture() { return false; }
 	virtual void ForjaAbCaptureBegin(u32 pass) {}

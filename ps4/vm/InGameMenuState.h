@@ -35,6 +35,11 @@ namespace PS4GameMenu
 		ROW_CPU_AUTO,
 		ROW_CYCLE_SKIP, // compilation 100
 		ROW_SPEED_LIMIT, // compilation 100
+		// 404 in the app: "60 FPS donde quepa" ([Forja] CuadroLibre), only for the games whose profile says where they wait (Bully).
+		ROW_FREE_FRAME,
+		// 439 in the app: "FPU exacto" (compilation 120, main.cpp, PublishFpuExactText), from "No tocar": only in the games whose GameDB entry
+		// asks for it, or where it is on.
+		ROW_FPU_EXACT,
 		ROW_VIDEO_MODE,
 		ROW_CORES,
 		// Compilation 47 here; No tocar from 59 to 74. 1.06 (Joseph, 2026-10-21: "lo coloquemos en el lugar que debe estar"):
@@ -76,7 +81,7 @@ namespace PS4GameMenu
 		// Compilation 120 (Joseph, 2026-11-04: "las mejoras para medirlas"): "FPU exacto", PCSX2's full FPU mode (the EE's
 		// floating point in double precision, x86/iFPUd.cpp) that the GameDB turns on in some games (Bully, for one bottle in
 		// chapter 2); and "Escrituras rápidas del IOP" ([Forja] IopRapido, pcsx2/IopMem.cpp). Both measured with vm-sampler.
-		ROW_FPU_EXACT,
+		// (439 in the app: "FPU exacto" went to Rendimiento, above: "No tocar" is hidden since the 405, and Bully's bottle needs it.)
 		ROW_IOP_FAST,
 		// Compilation 122 (Joseph, 2026-11-07, Shadow of the Colossus: "aumentan los FPS pero disminuye la velocidad"): "IOP dormido en el
 		// juego" (the IOP's sleep of compilation 67, until now in movies only; [Forja] IopDormido) and "CPU automático vuelve a subir"
@@ -113,6 +118,9 @@ namespace PS4GameMenu
 		// 224 in the app: "Gráficos ligeros" (main.cpp: [EmuCore/GS] hw_mipmap off and accurate_blending_unit Minimum for this game),
 		// in sight: an experiment that changes the picture.
 		ROW_LIGHT_GFX,
+		// 322 in the app (test version): "Dibujo repetido" ([Forja] GSDibujoRepetido, pcsx2/ForjaGsRepeat.h), in sight: No / Medir / Sí /
+		// A/B. Dragon Ball's profile measures (1); the other games have it off.
+		ROW_GS_REPEAT,
 		// Reportes (compilation 86, Joseph, 2026-10-24: "entre no tocar y sistema ... para que diga reportes"; until 85 in Sistema)
 		ROW_REPORT, // compilation 77: "Reportar este juego" (main.cpp, SendReport; ForjaReport.cpp)
 		// Compilation 80: what went wrong, for the report: the picture, the sound and the controls are what no meter sees.
@@ -146,17 +154,50 @@ namespace PS4GameMenu
 	// Compilation 131 (Joseph, 2026-11-13: "siempre en sí, de fábrica, y que no esté al ojo público"): the improvements measured as rows of
 	// No tocar are on for every game (ForjaGameProfile::Load) and their rows are hidden, so nobody turns off what makes the games run. The
 	// lab's file, /data/ForjaSX2/pruebas.ini with [Forja] MostrarFilas = 1, shows them again on that console (main.cpp, ApplyGameProfile).
-	// "FPU exacto" stays in sight: it is the GameDB's accuracy fix, not one of these.
+	// "FPU exacto" is in Rendimiento since the 439: it is the GameDB's accuracy fix, not one of these.
 	inline std::atomic<bool> g_lab_rows_shown{false};
+	inline std::atomic<bool> g_free_frame_offered{false}; // 404 in the app: this game's profile has it
+	inline std::atomic<bool> g_fpu_exact_offered{false}; // 439 in the app: the GameDB asks for it in this game, or it is on
 
 	constexpr bool RowIsHiddenLab(unsigned row)
 	{
-		return row >= ROW_DRAW_THREAD && row <= ROW_FRAME_PUSH && row != ROW_FPU_EXACT; // compilation 134: and the 132's three
+		return row >= ROW_DRAW_THREAD && row <= ROW_FRAME_PUSH; // compilation 134: and the 132's three
 	}
 
 	inline bool RowHidden(unsigned row)
 	{
+		if (row == ROW_FREE_FRAME)
+			return !g_free_frame_offered.load(std::memory_order_relaxed);
+		if (row == ROW_FPU_EXACT)
+			return !g_fpu_exact_offered.load(std::memory_order_relaxed);
+		// 405 in the app (Joseph, 2026-12-22: people left filters on there and asked why some characters weren't drawn): all of "No tocar" is
+		// for the lab. What it left on in the players' files goes once (main.cpp, ForjaApplyNoTocar405).
+		if (TabOfRow(row) == TAB_LAB)
+			return !g_lab_rows_shown.load(std::memory_order_relaxed);
 		return RowIsHiddenLab(row) && !g_lab_rows_shown.load(std::memory_order_relaxed);
+	}
+
+	// 405 in the app: a section with every row hidden takes no place either.
+	inline bool TabHidden(unsigned tab)
+	{
+		for (unsigned r = TAB_FIRST_ROW[tab]; r < TAB_FIRST_ROW[tab + 1]; r++)
+			if (!RowHidden(r))
+				return false;
+		return true;
+	}
+	inline unsigned VisibleTabs(unsigned tab) // the sections shown up to this one
+	{
+		unsigned shown = 0;
+		for (unsigned t = 0; t <= tab && t < TAB_COUNT; t++)
+			shown += TabHidden(t) ? 0u : 1u;
+		return shown;
+	}
+	inline unsigned FirstShownRow(unsigned tab)
+	{
+		unsigned row = TAB_FIRST_ROW[tab];
+		while (row + 1 < TAB_FIRST_ROW[tab + 1] && RowHidden(row))
+			row++;
+		return row;
 	}
 
 	// The row's place in the list: how many rows are shown before it.

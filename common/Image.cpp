@@ -305,7 +305,12 @@ bool PNGBufferLoader(RGBA8Image* image, const void* buffer, size_t buffer_size)
 
 static void PNGSaveCommon(const RGBA8Image& image, png_structp png_ptr, png_infop info_ptr, u8 quality)
 {
+#ifdef PCSX2_PS4
+	// 414 in the app: 9 took 12 s of a Jaguar core for one picture. 2 is a tenth of that for a file a little bigger; PNG loses nothing.
+	png_set_compression_level(png_ptr, std::clamp(quality / 10, 0, 2));
+#else
 	png_set_compression_level(png_ptr, std::clamp(quality / 10, 0, 9));
+#endif
 	png_set_IHDR(png_ptr, info_ptr, image.GetWidth(), image.GetHeight(), 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
 		PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
 	png_write_info(png_ptr, info_ptr);

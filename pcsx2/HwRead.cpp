@@ -16,10 +16,22 @@ static __fi void IntCHackCheck()
 	// Sanity check: To protect from accidentally "rewinding" the cyclecount
 	// on the few times nextBranchCycle can be behind our current cycle.
 	s64 diff = cpuRegs.nextEventCycle - cpuRegs.cycle;
-	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8) cpuRegs.cycle = cpuRegs.nextEventCycle;
+	// 412 in the app: 6144 cycles at most, as before the 410's longer waits: the kernel reads INTC_STAT once an interrupt too.
+	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8) cpuRegs.cycle += std::min<s64>(diff, 6144);
 }
 
 template< uint page > RETURNS_R128 _hwRead128(u32 mem);
+
+template <uint page>
+static __fi void ForjaSprLee(u32 mem)
+{
+	if (!g_forja_spr_pend) [[likely]]
+		return;
+	if (page == 0x0e)
+		ForjaSprMira(0);
+	else if (mem == D8_CHCR || mem == D9_CHCR)
+		ForjaSprMira(mem == D8_CHCR ? DMAC_FROM_SPR : DMAC_TO_SPR);
+}
 
 #if defined(PCSX2_PS4)
 extern u64 g_forja_chain_reads[3]; // pcsx2/Vif1_Dma.cpp (247 in the app, the "Cadena del VIF1" meter)
@@ -31,6 +43,10 @@ template< uint page, bool intcstathack >
 mem32_t _hwRead32(u32 mem)
 {
 	pxAssume( (mem & 0x03) == 0 );
+
+	// 410 in the app (R5900.cpp, ForjaSprMira): a scratchpad copy that ended without an event, and the game looks.
+	if constexpr (page == 0x0d || page == 0x0e)
+		ForjaSprLee<page>(mem);
 
 #if defined(PCSX2_PS4)
 	// 247 in the app: the game's reads of the D1 registers, the VIF1 registers and D_STAT while a VIF1 DMA runs (16-, 8- and 64-bit
@@ -373,6 +389,8 @@ mem64_t hwRead64(u32 mem)
 template< uint page >
 RETURNS_R128 _hwRead128(u32 mem)
 {
+	if constexpr (page == 0x0d || page == 0x0e) // 410 in the app
+		ForjaSprLee<page>(mem);
 	pxAssume( (mem & 0x0f) == 0 );
 
 	alignas(16) mem128_t result;

@@ -41,6 +41,14 @@ static void _setupBranchTest()
 	// But using 32-bit loads here is ok (and faster), because we mask off
 	// everything except the lower 10 bits away.
 
+	// 410 in the app (R5900.cpp, ForjaSprMira): always there, the switch may change with the block made. 412: the registers a call doesn't
+	// keep are let go first, or the delay slot, made after this, would take what the call left in them.
+	iFlushCall(FLUSH_NONE);
+	xCMP(ptr32[&g_forja_spr_pend], 0);
+	xForwardJZ8 nada;
+	xFastCall((void*)ForjaSprMira, 0);
+	nada.SetTarget();
+
 	xMOV(eax, ptr[(&psHu32(DMAC_PCR))]);
 	xMOV(ecx, 0x3ff); // ECX is our 10-bit mask var
 	xNOT(eax);
@@ -142,9 +150,9 @@ void recMFC0()
 	if (_Rd_ == 9)
 	{
 		// This case needs to be handled even if the write-back is ignored (_Rt_ == 0 )
-		xMOV(rcx, ptr64[&cpuRegs.cycle]);
+		ForjaCycleLoad(rcx);
 		ForjaCycleAddClear(rcx);
-		xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
+		ForjaCycleStore(rcx); // update cycles
 		xMOV(rax, rcx);
 		xSUB(rax, ptr[&cpuRegs.lastCOP0Cycle]);
 		xADD(ptr[&cpuRegs.CP0.n.Count], rax);
@@ -171,9 +179,9 @@ void recMFC0()
 		else if (0 == (_Imm_ & 2)) // MFPC 0, only LSB of register matters
 		{
 			iFlushCall(FLUSH_INTERPRETER);
-			xMOV(rax, ptr64[&cpuRegs.cycle]);
+			ForjaCycleLoad(rax);
 			ForjaCycleAddClear(rax);
-			xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+			ForjaCycleStore(rax); // update cycles
 			xFastCall((void*)COP0_UpdatePCCR);
 
 			const int regt = _allocX86reg(X86TYPE_GPR, _Rt_, MODE_WRITE);
@@ -182,9 +190,9 @@ void recMFC0()
 		else // MFPC 1
 		{
 			iFlushCall(FLUSH_INTERPRETER);
-			xMOV(rax, ptr64[&cpuRegs.cycle]);
+			ForjaCycleLoad(rax);
 			ForjaCycleAddClear(rax);
-			xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+			ForjaCycleStore(rax); // update cycles
 			xFastCall((void*)COP0_UpdatePCCR);
 
 			const int regt = _allocX86reg(X86TYPE_GPR, _Rt_, MODE_WRITE);
@@ -211,9 +219,9 @@ void recMTC0()
 		{
 			case 12:
 				iFlushCall(FLUSH_INTERPRETER);
-				xMOV(rax, ptr64[&cpuRegs.cycle]);
+				ForjaCycleLoad(rax);
 				ForjaCycleAddClear(rax);
-				xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+				ForjaCycleStore(rax); // update cycles
 				xFastCall((void*)WriteCP0Status, g_cpuConstRegs[_Rt_].UL[0]);
 				break;
 
@@ -223,9 +231,9 @@ void recMTC0()
 				break;
 
 			case 9:
-				xMOV(rcx, ptr64[&cpuRegs.cycle]);
+				ForjaCycleLoad(rcx);
 				ForjaCycleAddClear(rcx);
-				xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
+				ForjaCycleStore(rcx); // update cycles
 				xMOV(ptr64[&cpuRegs.lastCOP0Cycle], rcx);
 				xMOV(ptr32[&cpuRegs.CP0.r[9]], g_cpuConstRegs[_Rt_].UL[0]);
 				break;
@@ -237,26 +245,26 @@ void recMTC0()
 						break;
 					// Updates PCRs and sets the PCCR.
 					iFlushCall(FLUSH_INTERPRETER);
-					xMOV(rax, ptr64[&cpuRegs.cycle]);
+					ForjaCycleLoad(rax);
 					ForjaCycleAddClear(rax);
-					xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+					ForjaCycleStore(rax); // update cycles
 					xFastCall((void*)COP0_UpdatePCCR);
 					xMOV(ptr32[&cpuRegs.PERF.n.pccr], g_cpuConstRegs[_Rt_].UL[0]);
 					xFastCall((void*)COP0_DiagnosticPCCR);
 				}
 				else if (0 == (_Imm_ & 2)) // MTPC 0, only LSB of register matters
 				{
-					xMOV(rax, ptr64[&cpuRegs.cycle]);
+					ForjaCycleLoad(rax);
 					ForjaCycleAddClear(rax);
-					xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+					ForjaCycleStore(rax); // update cycles
 					xMOV(ptr32[&cpuRegs.PERF.n.pcr0], g_cpuConstRegs[_Rt_].UL[0]);
 					xMOV(ptr64[&cpuRegs.lastPERFCycle[0]], rax);
 				}
 				else // MTPC 1
 				{
-					xMOV(rax, ptr64[&cpuRegs.cycle]);
+					ForjaCycleLoad(rax);
 					ForjaCycleAddClear(rax);
-					xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+					ForjaCycleStore(rax); // update cycles
 					xMOV(ptr32[&cpuRegs.PERF.n.pcr1], g_cpuConstRegs[_Rt_].UL[0]);
 					xMOV(ptr64[&cpuRegs.lastPERFCycle[1]], rax);
 				}
@@ -264,6 +272,11 @@ void recMTC0()
 
 			case 24:
 				COP0_LOG("MTC0 Breakpoint debug Registers code = %x\n", cpuRegs.code & 0x3FF);
+				break;
+
+			case 11: // 412 in the app: Compare. An event test at the block's end sets the next one where Count reaches it (_cpuTestTIMR)
+				xMOV(ptr32[&cpuRegs.CP0.r[_Rd_]], g_cpuConstRegs[_Rt_].UL[0]);
+				ForjaEventNow(); // 423 in the app
 				break;
 
 			default:
@@ -278,9 +291,9 @@ void recMTC0()
 			case 12:
 				_eeMoveGPRtoR(arg1reg, _Rt_);
 				iFlushCall(FLUSH_INTERPRETER);
-				xMOV(rax, ptr64[&cpuRegs.cycle]);
+				ForjaCycleLoad(rax);
 				ForjaCycleAddClear(rax);
-				xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+				ForjaCycleStore(rax); // update cycles
 				xFastCall((void*)WriteCP0Status);
 				break;
 
@@ -291,9 +304,9 @@ void recMTC0()
 				break;
 
 			case 9:
-				xMOV(rcx, ptr64[&cpuRegs.cycle]);
+				ForjaCycleLoad(rcx);
 				ForjaCycleAddClear(rcx);
-				xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
+				ForjaCycleStore(rcx); // update cycles
 				_eeMoveGPRtoM((uptr)&cpuRegs.CP0.r[9], _Rt_);
 				xMOV(ptr64[&cpuRegs.lastCOP0Cycle], rcx);
 				break;
@@ -304,26 +317,26 @@ void recMTC0()
 					if (0 != (_Imm_ & 0x3E)) // only effective when the register is 0
 						break;
 					iFlushCall(FLUSH_INTERPRETER);
-					xMOV(rax, ptr64[&cpuRegs.cycle]);
+					ForjaCycleLoad(rax);
 					ForjaCycleAddClear(rax);
-					xMOV(ptr64[&cpuRegs.cycle], rax); // update cycles
+					ForjaCycleStore(rax); // update cycles
 					xFastCall((void*)COP0_UpdatePCCR);
 					_eeMoveGPRtoM((uptr)&cpuRegs.PERF.n.pccr, _Rt_);
 					xFastCall((void*)COP0_DiagnosticPCCR);
 				}
 				else if (0 == (_Imm_ & 2)) // MTPC 0, only LSB of register matters
 				{
-					xMOV(rcx, ptr64[&cpuRegs.cycle]);
+					ForjaCycleLoad(rcx);
 					ForjaCycleAddClear(rcx);
-					xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
+					ForjaCycleStore(rcx); // update cycles
 					_eeMoveGPRtoM((uptr)&cpuRegs.PERF.n.pcr0, _Rt_);
 					xMOV(ptr64[&cpuRegs.lastPERFCycle[0]], rcx);
 				}
 				else // MTPC 1
 				{
-					xMOV(rcx, ptr64[&cpuRegs.cycle]);
+					ForjaCycleLoad(rcx);
 					ForjaCycleAddClear(rcx);
-					xMOV(ptr64[&cpuRegs.cycle], rcx); // update cycles
+					ForjaCycleStore(rcx); // update cycles
 					_eeMoveGPRtoM((uptr)&cpuRegs.PERF.n.pcr1, _Rt_);
 					xMOV(ptr64[&cpuRegs.lastPERFCycle[1]], rcx);
 				}
@@ -331,6 +344,11 @@ void recMTC0()
 
 			case 24:
 				COP0_LOG("MTC0 Breakpoint debug Registers code = %x\n", cpuRegs.code & 0x3FF);
+				break;
+
+			case 11: // 412 in the app: Compare. An event test at the block's end sets the next one where Count reaches it (_cpuTestTIMR)
+				_eeMoveGPRtoM((uptr)&cpuRegs.CP0.r[_Rd_], _Rt_);
+				ForjaEventNow(); // 423 in the app
 				break;
 
 			default:

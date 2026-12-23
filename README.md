@@ -10,11 +10,11 @@ generation, PS2 DVD copying and an in-app updater. It is still in testing: every
 stutters, audio dropouts or crashes.
 
 - **Download:** the recommended version is the one marked **Latest** in
-  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.06.pkg`.
+  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.10.pkg`.
   It has been tested on a PS4 Pro (stable channel). The "Pre-release" builds, titled "Versión de prueba, no usar", are
   published automatically with every change and may break (testing channel). Please do not use them unless you are helping test.
 - **Install and use:** the full guide is in Spanish, [LEEME_FORJA_SX2.md](LEEME_FORJA_SX2.md) (installation, folders,
-  controls, per-game settings and troubleshooting). The app's menus are in Spanish.
+  controls, per-game settings and troubleshooting). The app itself is in 13 languages, English included.
 - **Community:** join the [Forja SX2 Discord](https://discord.gg/YVCQF5XFFd) (in Spanish) for news, help with installing, game reports and bug
   reports (the **reportar-errores** forum).
 - **No BIOS or games are included.** You need your own PS2 BIOS, dumped from your console, and your own copies of your
@@ -24,17 +24,25 @@ This is an independent project, not affiliated with Sony or the PCSX2 team. Cred
 
 ## Compatibility
 
-Measured on a PS4 Pro with Boost Mode on, at 1x internal resolution unless stated otherwise. The recommended settings ship
+Measured on a single PS4 Pro with Boost Mode on, at 2x internal resolution unless stated otherwise; a base PS4 or a Slim is slower and has not been measured. The recommended settings ship
 in each game's factory profile (`resources/perfiles/`); whatever you change in the L3+R3 menu overrides them.
 
-| Status | Game | Region | How it runs | Factory settings |
-|---|---|---|---|---|
-| Playable | Guitar Hero III | PAL (SLES-54974) | 100 % speed and 48 FPS at 1x on a PS4 Pro with Boost Mode (build 106). | PS2 CPU at 27 %, EE cycle skip 1/2, Blend deinterlacing, software crowd 1 in 8. |
-| Playable | Crash Nitro Kart | PAL (SLES-51511) | Full speed at 27 % PS2 CPU, also with two players in split screen (97-99 %). The game runs at 25 FPS in races; "Fluid" frame generation fills the 60 Hz output. | PS2 CPU at 27 %, "Fluid" frame generation. Experimental "50 FPS" patch: 50 FPS in races with the PS2 CPU at 36 % (factory setting since build 47). |
-| Playable | Dragon Ball Z Budokai Tenkaichi 4 (fan mod) | NTSC-U (SLUS-21978) | 99.6 % speed and 30 FPS at 1x on a PS4 Pro with Boost Mode (build 105). GS-bound: ~2,100 draws a frame in fights, 25 µs each on the PS4's CPU (31 ms a vsync). The "character shading" fingerprint brings fights to 80-100 %, and since build 73 the GS frame skip ("Saltar cuadros") on Auto, with its guard against flicker, keeps them at full speed and 30 FPS. | Budokai Tenkaichi 3's GS fixes, the "Menos efectos: sombreado de personajes" fingerprint, frame generation off, GS frame skip on Auto (since build 75). |
-| Playable | God of War II | PAL (SCES-54206) | With the PS2 CPU at 27 %: 98 % average speed, full speed 83 % of the time. At 100 % CPU the heaviest fights (Colossus of Rhodes, many enemies) run at 60-85 %, limited by the VU1. | vuFlagHack, cores "Plan B", skip cutscenes, PS2 CPU at 36 % with automatic CPU down to 27 % in the heaviest fights (since build 46: ~41 FPS at the Colossus instead of ~30), "Fluid" frame generation. "Menos efectos 1 y 2 (Sony)" (fewer effects: 97 % at the Colossus, even at 3x), on by default since build 44. |
-| Playable | Tales of the Abyss | USA (SLUS-21386) | Gameplay 93-100 %. Cutscenes ~78 % (23 FPS) without video mode. | PS2 CPU at 100 %, normal cores. |
-| Playable | Mega Man X Command Mission | USA (SLUS-20903) | 30 FPS version: locked 30 FPS, even at 4x. The intro runs at 80-90 % with video mode. | Normal VU1 clamping. |
+| Status | Game | Region | How it runs (1.10) |
+|---|---|---|---|
+| Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 30 FPS at 100 % in a 60 Hz game, at 3x. 50 FPS at 100 % if you choose 50 Hz when the game starts, at 1x and 2x (43 FPS at 90 % at 3x), with drops to 36-41 while playing. |
+| Playable | Bully | USA (SLUS-21269) | 60 FPS at 100 % at the school's gate, 26-42 FPS at 99-100 % in the heavy places. |
+| Playable | GTA San Andreas | USA (SLUS-20946) | 50 FPS at 100 % driving at night, at 1x. |
+| Playable | Dragon Ball Z Budokai Tenkaichi 4 (fan mod) | NTSC-U (SLUS-21978) | 30 FPS at 100 % in fights. |
+| Playable | God of War II | PAL (SCES-54206) | 50 FPS at 100 % in the heavy place measured. |
+| Playable | Resident Evil 4 | PAL (SLES-53702) | 60 FPS at 100 %. |
+| Playable | Guitar Hero III | PAL (SLES-54974) | 50 FPS at 100 % in a song. |
+| Playable | Tales of the Abyss | USA (SLUS-21386) | 60 FPS at 100 % in the place measured. |
+| Playable | Downhill Domination | PAL (SLES-52202) | 50 FPS at 100 %. |
+| Playable | Crash Nitro Kart | PAL (SLES-51511) | 50 FPS at 100 % in the menu. The game draws 25 FPS in races. |
+| Slow in places | Need for Speed Most Wanted | PAL (SLES-53559) | 24-27 FPS at 99 % in a race, down to 17 in the busiest streets. |
+| Playable | Mega Man X Command Mission | USA (SLUS-20903) | 30 FPS at 100 % in the first scenes. |
+
+What changed in 1.10, how it was done and what could not be done: [CAMBIOS_1.10.md](CAMBIOS_1.10.md) (in Spanish).
 
 Tried another game? Tell us in **#juegos-probados** on the [Discord](https://discord.gg/YVCQF5XFFd) or open an issue with the game, its region and serial, how it ran (FPS and speed from the overlay) and that
 session's `logs/sesiones` folder.
@@ -65,7 +73,7 @@ forum of the [Discord](https://discord.gg/YVCQF5XFFd), and include:
 - Memory cards, shader caching, session logs and release notifications.
 - Live PC telemetry with a browser dashboard and FTP tools.
 
-Forja SX2's menus are in Spanish. BIOS files, games and user saves are not included. The PS4's drive reads DVDs only, so PS2 CD games can't be played or copied from disc, and disc swapping isn't supported. Save states are available (L3+R3); complete desktop PCSX2 feature parity is not.
+Forja SX2's menus are in 13 languages. BIOS files, games and user saves are not included. The PS4's drive reads DVDs only, so PS2 CD games can't be played or copied from disc, and disc swapping isn't supported. Save states are available (L3+R3); complete desktop PCSX2 feature parity is not.
 
 ## Installation and console setup
 
@@ -75,7 +83,7 @@ Forja SX2's menus are in Spanish. BIOS files, games and user saves are not inclu
 4. Open **Library** and press **Triangle** to refresh the catalog and request missing covers.
 
 ```text
-/data/PS4SX2/
+/data/ForjaSX2/
 ├── bios/             Your PS2 BIOS files
 ├── roms/             Game images
 ├── covers/           Local and downloaded cover images
@@ -152,11 +160,11 @@ The script stages the sources in `/root/ps4sx2-src`, builds in `/root/ps4sx2-bui
 Output:
 
 ```text
-ps4/vm/build/package/IV0000-PCSX20007_00-PS4SX2EMU0000001.pkg
+ps4/vm/build/package/IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg
 ```
 
-- Application: **PS4SX2 Emu**
-- Title ID: **PCSX20007**
+- Application: **Forja SX2**
+- Title ID: **FRJA00002**
 - Package version: **01.00**
 
 To save build output:
@@ -175,7 +183,7 @@ The workflow at [`.github/workflows/build.yml`](.github/workflows/build.yml) bui
 
 1. **Ubuntu 24.04:** installs Clang/LLVM 21 from [LLVM's package repository](https://apt.llvm.org/), restores the PS4 SDK snapshot and compiles the current source with JIT, Fastmem and MTVU enabled.
 2. **Windows Server 2022:** downloads that executable, packages it with the existing PowerShell script and runs the package validator.
-3. The run publishes **PS4SX2-PKG**, executable/debug symbols and build logs as [Actions artifacts](https://github.com/actions/upload-artifact). It does not publish a release automatically.
+3. The run publishes **PS4SX2-PKG**, executable/debug symbols and build logs as [Actions artifacts](https://github.com/actions/upload-artifact). A push to `main` also publishes it as a pre-release (`compilacion-N`); `aprobar.yml` turns a tested one into the version marked Latest.
 
 **The published SDK is configured by default.** The workflow downloads [PS4SX2 SDK v2](https://github.com/Phoenixx1202/PS4SX2-SDK/releases/tag/sdk-v2) and verifies its pinned SHA-256 checksum. No repository variables are required for this snapshot. Application builds run entirely on GitHub; your PC can be switched off. The PS4 Mesa/RADV, libc++ ABI overlay and OpenOrbis dependencies are prebuilt SDK inputs, not rebuilt from upstream in this workflow. A stock desktop SDK cannot replace them.
 
@@ -276,7 +284,7 @@ host=192.168.1.10
 port=19423
 ```
 
-Upload that file to **`/data/PS4SX2/telemetry.conf`** using FTP. Keep `host` and `port` on separate lines. Do not use `localhost` or `127.0.0.1` here: on the PS4 those addresses refer to the console itself. Restart PS4SX2 after changing this file; the destination is read at application startup.
+Upload that file to **`/data/ForjaSX2/telemetry.conf`** using FTP. Keep `host` and `port` on separate lines. Do not use `localhost` or `127.0.0.1` here: on the PS4 those addresses refer to the console itself. Restart PS4SX2 after changing this file; the destination is read at application startup.
 
 The current client has a development fallback address when the file is absent. Always create the file for your own network rather than relying on that fallback.
 
@@ -301,10 +309,10 @@ Both devices must be able to reach each other on the local network. Allow Python
 - **Execution:** application uptime, VM time, EE MC/s, program counters and stage transitions. EE MC/s is not game FPS.
 - **Live logs:** filter messages, show stages only, clear the displayed list or export JSONL.
 - **Diagnostic markers:** create/remove marker files through FTP. Some changes require restarting the game or application and can affect performance.
-- **FTP files:** list a directory, upload a file or download a complete file path under `/data/PS4SX2`.
+- **FTP files:** list a directory, upload a file or download a complete file path under `/data/ForjaSX2`.
 - **Alerts:** highlight potentially relevant log messages; an alert alone does not prove a crash.
 
-PC sessions are saved in `tools/ps4-live-monitor/logs/session_*.jsonl`. Console logs remain in `/data/PS4SX2/logs`. Local configuration and captured logs are ignored by Git. For large game images, use a dedicated FTP client; the dashboard upload currently buffers the entire file in memory.
+PC sessions are saved in `tools/ps4-live-monitor/logs/session_*.jsonl`. Console logs remain in `/data/ForjaSX2/logs`. Local configuration and captured logs are ignored by Git. For large game images, use a dedicated FTP client; the dashboard upload currently buffers the entire file in memory.
 
 If telemetry stays disconnected, check the PC IP in `telemetry.conf`, the TCP port and firewall, then restart the application. If only FTP fails, check the PS4 IP, FTP service and credentials. If port 8080 is already occupied, stop the older debug server before starting this copy, or change `web_port` and open that port in your browser.
 

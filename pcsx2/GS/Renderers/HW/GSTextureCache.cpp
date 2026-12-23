@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/ForjaClearOnce.h"
 #include "GSTextureCache.h"
 #include "ps4/core/GSProfilePS4.h"
 #include "ForjaGsPhase.h" // compilation 110
+#include "ForjaGsRepeat.h" // 322 in the app (test version)
+#include "ForjaLecturas.h" // 415 in the app
 #include "GSTextureReplacements.h"
 #include "GSRendererHW.h"
 #include "GS/GSState.h"
@@ -91,15 +94,48 @@ struct OrbisReadTimer
 };
 void GSTextureCache::ReadbackAll()
 {
+	// 413 in the app: each state does this now. The last one drawn is written last: a game may keep a frame in its Z
+	// buffer's memory (Dragon Ball Z Budokai Tenkaichi 4), and then two targets share memory; there all that is valid of the newer one
+	// is written, not only what was drawn since the last read, or the older one would stay on top of it. 64 at most, the newest.
+	std::vector<Target*> todos;
 	for (int type = 0; type < 2; type++)
 	{
 		for (auto t : m_dst[type])
-			Read(t, t->m_drawn_since_read);
+			todos.push_back(t);
 	}
+	std::stable_sort(todos.begin(), todos.end(), [](const Target* a, const Target* b) { return a->m_last_draw < b->m_last_draw; });
+	if (todos.size() > 64)
+		todos.erase(todos.begin(), todos.end() - 64);
+	// 417 in the app: first what the game uploaded and the target does not have yet: Read leaves out a target with that pending. All of
+	// them before any write, because Update reads the memory that the others are about to change.
+	for (Target* t : todos)
+	{
+		if (!t->m_dirty.empty())
+			t->Update();
+	}
+	size_t escritos = 0;
+	for (size_t i = 0; i < todos.size(); i++)
+	{
+		Target* const t = todos[i];
+		bool encima = false; // 417 in the app: any shared memory, not only the same address
+		for (size_t j = 0; j < i && !encima; j++)
+		{
+			const Target* const o = todos[j];
+			encima = o->m_TEX0.TBP0 <= t->UnwrappedEndBlock() && t->m_TEX0.TBP0 <= o->UnwrappedEndBlock();
+		}
+		const GSVector4i r = encima ? t->m_valid : t->m_drawn_since_read;
+		if (r.rempty())
+			continue;
+		Read(t, r);
+		escritos++;
+	}
+	std::printf("[ranura] %zu of %zu targets written to the GS's memory for the state\n", escritos, todos.size());
+	std::fflush(stdout);
 }
 
 void GSTextureCache::RemoveAll(bool sources, bool targets, bool hash_cache)
 {
+	ForjaRepBump(ForjaGsRepeat::BumpDelete); // 322 in the app
 	InvalidateTemporaryZ();
 
 	if (sources || targets)
@@ -3643,6 +3679,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 								const int change_height = block_diff / (GS_BLOCKS_PER_PAGE * old_pages_wide) * psm_o.pgs.y;
 								old_dst->m_valid = old_dst->m_valid.rintersect(GSVector4i(old_dst->m_valid.x, old_dst->m_valid.y, old_dst->m_valid.z, old_dst->m_valid.w - change_height));
 								old_dst->m_TEX0.TBP0 += block_diff;
+								ForjaRepBump(ForjaGsRepeat::BumpResize); // 330 in the app: moved to another address
 
 								const GSVector2i new_scaled_size = GSVector2i(old_dst->m_unscaled_size * old_dst->m_scale);
 								if (GSTexture* tex = g_gs_device->CreateCompatible(dst->m_texture, new_scaled_size, true))
@@ -3882,6 +3919,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 							GSLocalMemory::m_psm[old_dst->m_TEX0.PSM].bpp == GSLocalMemory::m_psm[dst->m_TEX0.PSM].bpp)
 						{
 							dst->m_TEX0.TBP0 = old_dst->m_TEX0.TBP0;
+							ForjaRepBump(ForjaGsRepeat::BumpResize); // 330 in the app: moved to another address
 							dst->m_valid = old_dst->m_valid;
 							dst->m_drawn_since_read = old_dst->m_drawn_since_read;
 							dst->m_end_block = old_dst->m_end_block;
@@ -3927,6 +3965,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 						if (height_adjust < old_dst->m_unscaled_size.y && delete_target)
 						{
 							old_dst->m_TEX0.TBP0 = GSLocalMemory::GetStartBlockAddress(old_dst->m_TEX0.TBP0, old_dst->m_TEX0.TBW, old_dst->m_TEX0.PSM, GSVector4i(0, height_adjust, old_dst->m_valid.z, old_dst->m_valid.w));
+							ForjaRepBump(ForjaGsRepeat::BumpResize); // 330 in the app: moved to another address
 							old_dst->m_valid.w -= height_adjust;
 							old_dst->ResizeValidity(old_dst->m_valid);
 
@@ -4012,6 +4051,7 @@ GSTextureCache::Target* GSTextureCache::LookupDisplayTarget(GIFRegTEX0 TEX0, con
 						t->m_TEX0.TBW = TEX0.TBW;
 						t->m_valid = dirty_rect;
 						t->m_end_block = GSLocalMemory::GetEndBlockAddress(t->m_TEX0.TBP0, t->m_TEX0.TBW, t->m_TEX0.PSM, t->m_valid);
+						ForjaRepEndMoved(); // 445 in the app
 						t->m_drawn_since_read = GSVector4i::zero();
 					}
 					else
@@ -4780,7 +4820,9 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 		/// rendering will dirty the copy
 		for (int pgs = 0; pgs < pages; pgs++)
 		{
-			auto& list = m_src.m_map[((bp >> 5) + pgs) & 0x1ff];
+			const u32 forja_page = ((bp >> 5) + pgs) & 0x1ff;
+			auto& list = m_src.m_map[forja_page];
+			if (m_src.Any(forja_page)) // 385 in the app
 			for (auto i = list.begin(); i != list.end();)
 			{
 				Source* s = *i;
@@ -4794,7 +4836,7 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 			}
 
 			const u32 bbp = bp + bw * 0x10;
-			if (bw >= 16 && bbp < 16384)
+			if (pgs == 0 && bw >= 16 && bbp < 16384 && m_src.Any(bbp >> 5)) // 385 in the app: the same list every time round, once
 			{
 				// Detect half of the render target (fix snow engine game)
 				// Target Page (8KB) have always a width of 64 pixels
@@ -4820,6 +4862,8 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 	GSVector4i r = rect;
 
 	off.loopPages(rect, [this, &rect, bp, bw, psm, &found](u32 page) {
+		if (!m_src.Any(page)) // 385 in the app
+			return;
 		auto& list = m_src.m_map[page];
 		for (auto i = list.begin(); i != list.end();)
 		{
@@ -4989,7 +5033,7 @@ void GSTextureCache::InvalidateLocalMem(const GSOffset& off, const GSVector4i& r
 	// Could be reading Z24/32 back as CT32 (Gundam Battle Assault 3)
 	if (GSLocalMemory::m_psm[psm].bpp >= 16)
 	{
-		if (GSConfig.HWDownloadMode > GSHardwareDownloadMode::EnabledForceFull)
+		if (GSConfig.HWDownloadMode > GSHardwareDownloadMode::EnabledForceFull && !ForjaLecturas::g_precisa)
 		{
 			// Forja SX2 (1.06): the first three, then one line in 1000 with the count. Dragon Ball Z Budokai Tenkaichi 4 asks ~44 times
 			// a second with the readbacks off: 21,145 of the 25,127 lines of a session's log (2026-10-21).
@@ -5264,7 +5308,7 @@ void GSTextureCache::InvalidateLocalMem(const GSOffset& off, const GSVector4i& r
 					}
 				}
 
-				if (GSConfig.HWDownloadMode > GSHardwareDownloadMode::EnabledForceFull)
+				if (GSConfig.HWDownloadMode > GSHardwareDownloadMode::EnabledForceFull && !ForjaLecturas::g_precisa)
 				{
 					static u32 s_forja_skipped_depth = 0; // Forja SX2 (1.06): as in InvalidateLocalMem
 					if (++s_forja_skipped_depth <= 3 || s_forja_skipped_depth % 1000 == 0)
@@ -5406,6 +5450,7 @@ bool GSTextureCache::Move(u32 SBP, u32 SBW, u32 SPSM, int sx, int sy, u32 DBP, u
 			if (dst->m_was_dst_matched || static_cast<u32>(Common::AlignUpPow2(w, 64) / GSLocalMemory::m_psm[new_TEX0.PSM].pgs.x) > dst->m_TEX0.TBW)
 			{
 				dst->m_TEX0 = new_TEX0;
+				ForjaRepBump(ForjaGsRepeat::BumpResize); // 330 in the app: it can be another address
 			}
 		}
 
@@ -5920,6 +5965,220 @@ GSVector2i GSTextureCache::GetTargetSize(u32 bp, u32 fbw, u32 psm, s32 min_width
 	return GSVector2i(min_width, min_height);
 }
 
+// 322 in the app (test version), "Dibujo repetido": the size GetTargetSize would give, leaving the list as it is.
+GSVector2i GSTextureCache::ForjaRepPeekTargetSize(u32 bp, u32 fbw, u32 psm, s32 min_width, s32 min_height, bool can_expand) const
+{
+	TargetHeightElem search = {};
+	search.bp = bp;
+	search.fbw = fbw;
+	search.psm = psm;
+	for (auto it = m_target_heights.begin(); it != m_target_heights.end(); ++it)
+	{
+		const TargetHeightElem& elem = *it;
+		if (elem.bits == search.bits)
+			return can_expand ? GSVector2i(std::max(elem.width, min_width), std::max(elem.height, min_height)) : GSVector2i(elem.width, elem.height);
+	}
+	return GSVector2i(min_width, min_height);
+}
+
+// 322 in the app (test version): LookupDrawTarget moves the target it finds to the front (the depth one only when the draw writes
+// depth). The short way does the same, so the next whole-way lookup finds what it would have.
+void GSTextureCache::ForjaRepTouch(Target* rt, Target* ds, bool ds_used)
+{
+	for (int type = 0; type < 2; type++)
+	{
+		Target* const t = type == RenderTarget ? rt : (ds_used ? ds : nullptr);
+		if (!t)
+			continue;
+		FastList<Target*>& list = m_dst[type];
+		auto i = list.begin();
+		if (i != list.end() && *i == t)
+			continue; // there already
+		for (; i != list.end(); ++i)
+		{
+			if (*i == t)
+			{
+				list.MoveFront(i.Index());
+				break;
+			}
+		}
+	}
+}
+
+static_assert(sizeof(GSTextureCache::s_forja_rep_bumps) == sizeof(g_forja_rep_epoch_by));
+
+// 445 in the app: see GSTextureCache.h.
+void GSTextureCache::ForjaRepEndMoved()
+{
+	if (GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::InsideTargets)
+		ForjaRepBump(ForjaGsRepeat::BumpResize);
+}
+
+// 340 in the app, "Dibujo repetido": see GSTextureCache.h.
+void GSTextureCache::ForjaRepWalkTargets(ForjaRepTarget& e, int type, u32 bp)
+{
+	g_forja_rep_n[ForjaGsRepeat::TargetWalks]++;
+	std::memcpy(g_forja_rep_epoch_by, s_forja_rep_bumps, sizeof(g_forja_rep_epoch_by)); // for the line: who made it look again
+	Target* found = nullptr;
+	u32 count = 0;
+	const FastList<Target*>& list = m_dst[type];
+	for (auto i = list.begin(); i != list.end(); ++i)
+	{
+		if ((*i)->m_TEX0.TBP0 != bp)
+			continue;
+		if (++count >= 2)
+			break;
+		found = *i;
+	}
+	// 445 in the app: with textureInsideRT the lookup can give another target of the type that shares memory with this one, or join the ones
+	// inside it. Any such neighbour counts as several: no target, and the draw goes the whole way. A target's end moves in UpdateValidity
+	// and ResizeValidity, which make this look again.
+	if (count == 1 && GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::InsideTargets)
+	{
+		const u32 start = found->m_TEX0.TBP0;
+		// (Worked out again too: here and there m_valid or the width change without the end.)
+		const u32 end = std::max(found->UnwrappedEndBlock(),
+			GSLocalMemory::GetUnwrappedEndBlockAddress(start, found->m_TEX0.TBW, found->m_TEX0.PSM, found->m_valid));
+		for (auto i = list.begin(); i != list.end() && count == 1; ++i)
+		{
+			if (*i == found)
+				continue;
+			const u32 a = (*i)->m_TEX0.TBP0;
+			const u32 b = (*i)->UnwrappedEndBlock();
+			if ((a <= end && start <= b) || (a + GS_MAX_BLOCKS <= end) || (start + GS_MAX_BLOCKS <= b)) // the last two: past the end of the memory
+				count = 2;
+		}
+	}
+	if (e.bp != bp)
+	{
+		e.valid = GSVector4i::cxpr(-1);
+		e.end_block = 0;
+	}
+	e.target = count == 1 ? found : nullptr;
+	e.count = count;
+	e.bp = bp;
+	e.epoch = s_forja_rep_epoch;
+}
+
+// 340: FindSourceInMap's choices, in LookupSource's order (the region's page first), and what LookupSource does when it finds one: to the
+// front of the list, and the loaded palette hung on it.
+GSTextureCache::Source* GSTextureCache::ForjaRepFindSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP,
+	const GSVector2i& lod, const GSVector4i* area, int& found)
+{
+	const GSLocalMemory::psm_t& psm_s = GSLocalMemory::m_psm[TEX0.PSM];
+	const u32* const clut = g_gs_renderer->m_mem.m_clut;
+	const SourceRegion region = SourceRegion::Create(TEX0, CLAMP);
+	const bool fixed_tex0 = region.IsFixedTEX0(1 << TEX0.TW, 1 << TEX0.TH);
+	const bool is_clamped = CLAMP.WMS == CLAMP_CLAMP && CLAMP.WMT == CLAMP_CLAMP;
+	const u32 lookup_page = TEX0.TBP0 >> 5;
+	u32 pages[2] = {lookup_page, lookup_page};
+	int n = 1;
+	found = ForjaRepNone;
+	if (region.GetMinX() != 0 || region.GetMinY() != 0)
+	{
+		const GSOffset offset(psm_s.info, TEX0.TBP0, TEX0.TBW, TEX0.PSM);
+		const u32 region_page = offset.bn(region.GetMinX(), region.GetMinY()) >> 5;
+		if (region_page != lookup_page)
+		{
+			pages[0] = region_page;
+			n = 2;
+		}
+	}
+	for (int p = 0; p < n; p++)
+	{
+		FastList<Source*>& map = m_src.m_map[pages[p]];
+		for (auto i = map.begin(); i != map.end(); ++i)
+		{
+			Source* const s = *i;
+			if (((TEX0.U32[0] ^ s->m_TEX0.U32[0]) | ((TEX0.U32[1] ^ s->m_TEX0.U32[1]) & 3)) != 0) // TBP0 TBW PSM TW TH
+				continue;
+			if (s->m_target)
+			{
+				found = ForjaRepFromTarget;
+				return nullptr;
+			}
+			if (psm_s.pal > 0)
+			{
+				if (!s->m_palette && !s->ClutMatch({clut, psm_s.pal}))
+					continue;
+			}
+			else if (psm_s.fmt > 0 && s->m_TEXA.U64 != TEXA.U64)
+				continue;
+			if (s->m_region.bits != 0 || fixed_tex0)
+			{
+				if (is_clamped && s->m_region.GetMinX() == 0 && s->m_region.GetMinY() == 0)
+				{
+					if (!area)
+					{
+						found = ForjaRepNeedsArea;
+						return nullptr;
+					}
+					const GSVector4i read_region = GSVector4i(0, 0, area->z, area->w);
+					const GSVector4i region_area = GSVector4i(0, 0, s->m_region.HasX() ? s->m_region.GetMaxX() : (1 << s->m_TEX0.TW),
+						s->m_region.HasY() ? s->m_region.GetMaxY() : (1 << s->m_TEX0.TW)); // TW: as FindSourceInMap
+					if (!region_area.rintersect(read_region).eq(read_region))
+						continue;
+				}
+				else if (s->m_region.bits != region.bits)
+					continue;
+			}
+			if (s->m_lod != lod)
+				continue;
+			map.MoveFront(i.Index());
+			if (s->m_from_target)
+			{
+				found = ForjaRepFromTarget;
+				return nullptr;
+			}
+			if (s->m_palette && (!s->m_palette_obj || !s->ClutMatch({clut, psm_s.pal})))
+			{
+				g_forja_rep_n[ForjaGsRepeat::NewPalette]++;
+				AttachPaletteToSource(s, psm_s.pal, true, true);
+				if (!s->m_palette)
+					return nullptr;
+			}
+			found = ForjaRepUsable;
+			return s;
+		}
+	}
+	return nullptr;
+}
+
+// 330 in the app, "Dibujo repetido": see GSTextureCache.h.
+bool GSTextureCache::ForjaRepNoSources(u32 first_page, u32 pages)
+{
+	if (pages > GS_MAX_PAGES)
+		pages = GS_MAX_PAGES;
+	for (u32 i = 0; i < pages; i++)
+	{
+		if (m_src.Any((first_page + i) % GS_MAX_PAGES))
+			return false;
+	}
+	for (u32 i = 0; i < pages; i++)
+		s_forja_rep_page[(first_page + i) % GS_MAX_PAGES] = 1;
+	return true;
+}
+
+bool GSTextureCache::ForjaRepSizeSettled(u32 bp, u32 fbw, u32 psm, const GSVector2i& bound, const GSVector2i& max)
+{
+	TargetHeightElem search = {};
+	search.bp = bp;
+	search.fbw = fbw;
+	search.psm = psm;
+	for (auto it = m_target_heights.begin(); it != m_target_heights.end(); ++it)
+	{
+		TargetHeightElem& elem = const_cast<TargetHeightElem&>(*it);
+		if (elem.bits != search.bits)
+			continue;
+		if (elem.width < bound.x || elem.height < bound.y || elem.width > max.x || elem.height > max.y)
+			return false;
+		elem.age = 0;
+		m_target_heights.MoveFront(it.Index());
+		return true;
+	}
+	return false;
+}
+
 bool GSTextureCache::HasTargetInHeightCache(u32 bp, u32 fbw, u32 psm, u32 max_age, bool move_front)
 {
 	TargetHeightElem search = {};
@@ -6023,6 +6282,7 @@ void GSTextureCache::InvalidateSourcesFromTarget(const Target* t)
 void GSTextureCache::ReplaceSourceTexture(Source* s, GSTexture* new_texture, float new_scale,
 	const GSVector2i& new_unscaled_size, HashCacheEntry* hc_entry, bool new_texture_is_shared)
 {
+	ForjaRepBump(ForjaGsRepeat::BumpSwap); // 322 in the app
 	pxAssert(!hc_entry || !new_texture_is_shared);
 
 	if (s->m_from_hash_cache)
@@ -7287,6 +7547,7 @@ void GSTextureCache::AgeHashCache()
 
 GSTextureCache::Target* GSTextureCache::Target::Create(GIFRegTEX0 TEX0, int w, int h, float scale, int type, bool clear)
 {
+	ForjaRepBump(ForjaGsRepeat::BumpCreate); // 322 in the app
 	pxAssert(type == RenderTarget || type == DepthStencil);
 
 	const int scaled_w = static_cast<int>(std::ceil(static_cast<float>(w) * scale));
@@ -7507,6 +7768,7 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r)
 	const GSOffset off = g_gs_renderer->m_mem.GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM);
 	u8* bits = const_cast<u8*>(dltex->get()->GetMapPointer());
 	const u32 pitch = dltex->get()->GetMapPitch();
+	ForjaClearOnce::Forget(off, r); // 378 in the app
 
 	switch (TEX0.PSM)
 	{
@@ -7550,6 +7812,7 @@ void GSTextureCache::Read(Source* t, const GSVector4i& r)
 	if (m_color_download_texture->Map(drc))
 	{
 		const GSOffset off = g_gs_renderer->m_mem.GetOffset(t->m_TEX0.TBP0, t->m_TEX0.TBW, t->m_TEX0.PSM);
+		ForjaClearOnce::Forget(off, r); // 378 in the app
 		g_gs_renderer->m_mem.WritePixel32(
 			const_cast<u8*>(m_color_download_texture->GetMapPointer()), m_color_download_texture->GetMapPitch(), off, r);
 		m_color_download_texture->Unmap();
@@ -7977,6 +8240,7 @@ GSTextureCache::Target::Target(GIFRegTEX0 TEX0, int type, const GSVector2i& unsc
 
 GSTextureCache::Target::~Target()
 {
+	ForjaRepBump(ForjaGsRepeat::BumpDelete); // 322 in the app
 	// Targets should never be shared.
 	pxAssert(!m_shared_texture);
 
@@ -8306,7 +8570,10 @@ void GSTextureCache::Target::ResizeValidity(const GSVector4i& rect)
 	{
 		m_valid = m_valid.rintersect(rect);
 		m_drawn_since_read = m_drawn_since_read.rintersect(rect);
+		const u32 old_end = m_end_block;
 		m_end_block = GSLocalMemory::GetEndBlockAddress(m_TEX0.TBP0, m_TEX0.TBW, m_TEX0.PSM, m_valid);
+		if (m_end_block != old_end)
+			ForjaRepEndMoved(); // 445 in the app
 	}
 
 	// Else No valid size, so need to resize down.
@@ -8316,6 +8583,7 @@ void GSTextureCache::Target::ResizeValidity(const GSVector4i& rect)
 
 void GSTextureCache::Target::UpdateValidity(const GSVector4i& rect, bool can_resize)
 {
+	const u32 old_end = m_end_block;
 	if (m_valid.eq(GSVector4i::zero()))
 	{
 		m_valid = rect;
@@ -8328,6 +8596,8 @@ void GSTextureCache::Target::UpdateValidity(const GSVector4i& rect, bool can_res
 
 		m_end_block = GSLocalMemory::GetEndBlockAddress(m_TEX0.TBP0, m_TEX0.TBW, m_TEX0.PSM, m_valid);
 	}
+	if (m_end_block != old_end)
+		ForjaRepEndMoved(); // 445 in the app
 	// GL_CACHE("TC: UpdateValidity (0x%x->0x%x) from R:%d,%d Valid: %d,%d", m_TEX0.TBP0, m_end_block, rect.z, rect.w, m_valid.z, m_valid.w);
 }
 
@@ -8340,6 +8610,7 @@ bool GSTextureCache::Target::ResizeTexture(int new_unscaled_width, int new_unsca
 	if (size.x == new_size.x && size.y == new_size.y && !require_new_rect)
 		return true;
 
+	ForjaRepBump(ForjaGsRepeat::BumpResize); // 322 in the app
 	const bool clear = (new_size.x > size.x || new_size.y > size.y);
 
 	GSTexture* tex = g_gs_device->CreateCompatible(m_texture, new_size, clear, PreferReusedLabelledTexture());
@@ -8427,13 +8698,22 @@ void GSTextureCache::SourceMap::Add(Source* s, const GIFRegTEX0& TEX0)
 	m_surfaces.insert(s);
 
 	// The source pointer will be stored/duplicated in all m_map[array of pages]
-	s->m_pages.loopPages([this, s](u32 page) {
+	u32 watched = 0; // 330 in the app: a page "Dibujo repetido" had seen empty
+	s->m_pages.loopPages([this, s, &watched](u32 page) {
 		s->m_erase_it[page] = m_map[page].InsertFront(s);
+		m_forja_used[page >> 6] |= 1ull << (page & 63); // 385 in the app
+		watched |= s_forja_rep_page[page];
 	});
+	if (watched != 0)
+	{
+		std::memset(s_forja_rep_page, 0, sizeof(s_forja_rep_page));
+		s_forja_rep_page_gen++;
+	}
 }
 
 void GSTextureCache::SourceMap::SwapTexture(GSTexture* old_tex, GSTexture* new_tex)
 {
+	ForjaRepBump(ForjaGsRepeat::BumpSwap); // 322 in the app
 	for (auto s : m_surfaces)
 	{
 		if (s->m_texture == old_tex)
@@ -8461,6 +8741,7 @@ void GSTextureCache::SourceMap::RemoveAll()
 	{
 		item.clear();
 	}
+	m_forja_used = {}; // 385 in the app
 }
 
 void GSTextureCache::SourceMap::RemoveAt(Source* s)
@@ -8472,6 +8753,8 @@ void GSTextureCache::SourceMap::RemoveAt(Source* s)
 
 	s->m_pages.loopPages([this, s](u32 page) {
 		m_map[page].EraseIndex(s->m_erase_it[page]);
+		if (m_map[page].empty()) // 385 in the app
+			m_forja_used[page >> 6] &= ~(1ull << (page & 63));
 	});
 
 	if (s->m_from_hash_cache)
@@ -8744,6 +9027,7 @@ void GSTextureCache::InvalidateTemporaryZ()
 {
 	if (!m_temporary_z)
 		return;
+	ForjaRepBump(ForjaGsRepeat::BumpTemp); // 322 in the app
 
 	g_gs_device->Recycle(m_temporary_z);
 	m_temporary_z = nullptr;

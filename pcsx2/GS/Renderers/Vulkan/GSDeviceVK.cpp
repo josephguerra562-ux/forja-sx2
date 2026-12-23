@@ -44,7 +44,7 @@
 #include <cstdio> // Forja SX2: the GPU-side flip's guard file
 #include <unistd.h> // (AI-assisted) access() for the PS4 flip marker
 #include "ps4/core/ForjaFlipThread.h" // 155 in the app, "Flip sin candado"
-extern bool g_orbis_fg_wanted, g_orbis_fg_gave_up; // 156 in the app: below in this file; frame generation keeps the GPU-side flip
+extern bool g_orbis_fg_wanted, g_orbis_fg_gave_up, g_orbis_fg_engaged; // 156 in the app: below in this file; frame generation keeps the GPU-side flip
 // 221 in the app, "Cuadros generados sin candado" ([Forja] FGSinCandado; ps4/vm/main.cpp): frame generation's presents and the game's
 // go out through the flip thread too (the 155's "Flip sin candado"). Shadow of the Colossus' 180 (2026-11-22): with frame generation
 // on, the GPU-side flip held the bridge's lock for the GPU's time and the GS spent 21 % of its time at the end of each frame.
@@ -2627,8 +2627,9 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 		// 156 in the app: not while frame generation is on (its pacing presents generated frames between the game's: the GPU-side
 		// flip, as before).
 		if (m_ps4_gpu_flip_next && ForjaFlipThread::wanted.load(std::memory_order_relaxed) == 2 &&
-			(!(g_orbis_fg_wanted && !g_orbis_fg_gave_up) || g_forja_fg_free_flip)) // frame generation that gave up for this game
-			// (Dragon Ball BT4) is off; 221: with FGSinCandado, frame generation flips from the thread too
+			(!(g_orbis_fg_wanted && g_orbis_fg_engaged && !g_orbis_fg_gave_up) || g_forja_fg_free_flip)) // frame generation that gave up for
+			// this game (Dragon Ball BT4) is off; 221: with FGSinCandado, frame generation flips from the thread too. 445: on but not
+			// generating (God of War II at 50 of 50, all of the session) is off as well: 18 profiles had it on and never got this flip.
 		{
 			if (present_swap_chain->PresentCurrentImageAfterFence(resources.fence))
 			{
@@ -2654,6 +2655,8 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 			}
 			// The flip thread could not take it: the GPU-side flip below, as before.
 		}
+		if (m_ps4_flip_thread_only) // 377: the deferred CPU flip below instead
+			m_ps4_gpu_flip_next = false;
 		if (m_ps4_gpu_flip_next)
 		{
 			m_ps4_gpu_flip_next = false;
@@ -4422,10 +4425,15 @@ bool GSDeviceVK::CreateDeviceAndSwapChain()
 		cpu_flip_this_session = true;
 		Console.Warning("PS4 GS: the last GPU-side flips did not get through their first seconds; the CPU flip for this session only (280)");
 	}
-	m_ps4_gpu_flip = m_ps4_async_flip && !cpu_flip_this_session && access("/data/ForjaSX2/vm-cpu-flip", F_OK) != 0;
+	// 377 in the app: that session keeps the flip thread (155), which flips from the CPU once the frame's fence is done: no GPU-side flip in
+	// it. Without it the GS thread waited for the GPU each frame (8 ms in Shadow of the Colossus: 34.6 FPS instead of 41.8), and closing a
+	// game in its first seconds was enough to get there.
+	m_ps4_gpu_flip = m_ps4_async_flip && access("/data/ForjaSX2/vm-cpu-flip", F_OK) != 0;
+	m_ps4_flip_thread_only = cpu_flip_this_session;
 	m_ps4_gpu_flip_next = m_ps4_gpu_flip_guard = false;
 	m_ps4_gpu_flips_ok = 0;
 	Console.WriteLn("PS4 GS: VideoOut flip %s (vm-cpu-flip: CPU flip once the frame completes; vm-sync-flip: GPU wait per frame)",
+		(m_ps4_gpu_flip && m_ps4_flip_thread_only) ? "from its own thread once the frame completes, never on the GPU (377)" :
 		m_ps4_gpu_flip ? "queued on the GPU behind each frame" :
 		m_ps4_async_flip ? "deferred until the frame completes" : "waits for the GPU in the present call");
 #else
@@ -4577,6 +4585,10 @@ void GSDeviceVK::DrawPrimitive()
 #ifdef ORBIS_VULKAN
 	m_orbis_submit_draws++;
 #endif
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::More()) // 383 in the app
+		return ForjaVkRec::CmdDraw(m_current_command_buffer, m_vertex.count, 1, m_vertex.start, 0, true);
+#endif
 	vkCmdDraw(GetCurrentCommandBuffer(), m_vertex.count, 1, m_vertex.start, 0);
 }
 
@@ -4591,6 +4603,10 @@ void GSDeviceVK::DrawIndexedPrimitive(int offset, int count)
 	g_perfmon.Put(GSPerfMon::DrawCalls, 1);
 #ifdef ORBIS_VULKAN
 	m_orbis_submit_draws++;
+#endif
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::More()) // 383 in the app
+		return ForjaVkRec::CmdDrawIndexed(m_current_command_buffer, count, 1, m_index.start + offset, m_vertex.start, 0, true);
 #endif
 	vkCmdDrawIndexed(GetCurrentCommandBuffer(), count, 1, m_index.start + offset, m_vertex.start, 0);
 }
@@ -5655,6 +5671,9 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 		return 0;
 
 	ps5::framegen::interpolator& fg = *s.fg;
+#if defined(PCSX2_PS4_VM_BOOT)
+	const ForjaVkRec::DirectScope forja_direct; // 383 in the app: cmd is kept to the end
+#endif
 	VkCommandBuffer cmd = GetCurrentCommandBuffer();
 	EndRenderPass();
 
@@ -6515,6 +6534,11 @@ void GSDeviceVK::OMSetRenderTargets(
 			{
 				const GSVector2i size = vkRt ? vkRt->GetSize() : vkDs->GetSize();
 				const VkClearRect cr = {{{0, 0}, {static_cast<u32>(size.x), static_cast<u32>(size.y)}}, 0u, 1u};
+#if defined(PCSX2_PS4_VM_BOOT)
+				if (ForjaVkRec::More()) // 383 in the app
+					ForjaVkRec::CmdClearAttachments(m_current_command_buffer, num_ca, cas.data(), cr);
+				else
+#endif
 				vkCmdClearAttachments(GetCurrentCommandBuffer(), num_ca, cas.data(), 1, &cr);
 			}
 		}
@@ -8949,6 +8973,11 @@ void GSDeviceVK::SetUtilityTexture(GSTexture* tex, VkSampler sampler)
 
 void GSDeviceVK::SetUtilityPushConstants(const void* data, u32 size)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::More()) // 383 in the app
+		return ForjaVkRec::CmdPushConstants(m_current_command_buffer, m_utility_pipeline_layout,
+			VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, size, data, true);
+#endif
 	vkCmdPushConstants(GetCurrentCommandBuffer(), m_utility_pipeline_layout,
 		VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, size, data);
 }
@@ -8995,6 +9024,11 @@ void GSDeviceVK::BeginRenderPass(VkRenderPass rp, const GSVector4i& rect)
 		nullptr};
 
 	m_command_buffer_render_passes++;
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::More()) // 383 in the app
+		ForjaVkRec::CmdBeginRenderPass(m_current_command_buffer, begin_info);
+	else
+#endif
 	vkCmdBeginRenderPass(GetCurrentCommandBuffer(), &begin_info, VK_SUBPASS_CONTENTS_INLINE);
 #ifdef ORBIS_VULKAN
 	OrbisGpStampPass(false); // vk-285-94
@@ -9013,6 +9047,11 @@ void GSDeviceVK::BeginClearRenderPass(VkRenderPass rp, const GSVector4i& rect, c
 		m_current_framebuffer, {{rect.x, rect.y}, {static_cast<u32>(rect.width()), static_cast<u32>(rect.height())}},
 		cv_count, cv};
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::More()) // 383 in the app
+		ForjaVkRec::CmdBeginRenderPass(m_current_command_buffer, begin_info);
+	else
+#endif
 	vkCmdBeginRenderPass(GetCurrentCommandBuffer(), &begin_info, VK_SUBPASS_CONTENTS_INLINE);
 #ifdef ORBIS_VULKAN
 	OrbisGpStampPass(true); // vk-285-94
@@ -9042,6 +9081,10 @@ void GSDeviceVK::EndRenderPass()
 	m_current_render_pass = VK_NULL_HANDLE;
 	g_perfmon.Put(GSPerfMon::RenderPasses, 1);
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::More()) // 383 in the app
+		return ForjaVkRec::CmdEndRenderPass(m_current_command_buffer);
+#endif
 	vkCmdEndRenderPass(GetCurrentCommandBuffer());
 }
 
@@ -9321,7 +9364,12 @@ bool GSDeviceVK::ApplyUtilityState(bool already_execed)
 	if (m_current_pipeline_layout == PipelineLayout::Utility && m_dirty_flags == 0)
 		return true;
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	const bool forja_queue = ForjaVkRec::More(); // 383 in the app
+	const VkCommandBuffer cmdbuf = forja_queue ? m_current_command_buffer : GetCurrentCommandBuffer();
+#else
 	const VkCommandBuffer cmdbuf = GetCurrentCommandBuffer();
+#endif
 	u32 flags = m_dirty_flags;
 	m_dirty_flags &= ~DIRTY_UTILITY_STATE;
 
@@ -9332,11 +9380,19 @@ bool GSDeviceVK::ApplyUtilityState(bool already_execed)
 		Vulkan::DescriptorSetUpdateBuilder dsub;
 		dsub.AddCombinedImageSamplerDescriptorWrite(
 			VK_NULL_HANDLE, 0, m_utility_texture->GetView(), m_utility_sampler, m_utility_texture->GetVkLayout());
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (forja_queue)
+			ForjaVkRec::CmdPushDescriptorSet(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_utility_pipeline_layout, 0, dsub.GetNumWrites(), dsub.GetWrites(), true);
+		else
+#endif
 		dsub.PushUpdate(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_utility_pipeline_layout, 0, false);
 	}
 
-
+#if defined(PCSX2_PS4_VM_BOOT)
+	ApplyBaseState(flags, cmdbuf, forja_queue);
+#else
 	ApplyBaseState(flags, cmdbuf);
+#endif
 	return true;
 }
 

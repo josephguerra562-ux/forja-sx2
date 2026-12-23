@@ -1198,8 +1198,14 @@ extern u8 g_forja_iop_inline_on;
 // kseg0 and kseg1 mirrors), masked to the exposed RAM. iopMemWriteN stays for the rest: hardware, scratchpad, SIF, DEV9, the BIOS,
 // the unmapped (where it drops the write), cache isolated (Status bit 16, where it drops it too), a page with translated code (where
 // it clears it), and side A of the A/B. bytes: 1 (SB), 2 (SH) or 4 (SW).
+// 297 (risky): without emptying the caller-saved registers first (_psxFlushCall wrote them back and dropped them, so the code after
+// each store loaded them again). Only eax and arg3 (the fast path's own) are freed; the slow path pushes the PS1 registers still
+// held in caller-saved ones around its call and pops them after: the allocator's state is the same on both paths. iopMemWriteN
+// reads no GPR of the IOP (the hardware writes, iopTestIntc and psxCpu->Clear use psxRegs' pc/cycle/CP0/hardware only).
 static void rpsxStoreInline(int bytes, void* slow)
 {
+	_freeX86reg(eax);
+	_freeX86reg(arg3reg.GetId());
 	xTEST(ptr8[&g_forja_iop_inline_on], 1);
 	xForwardJZ32 side_a;
 	xTEST(arg1regd, 0x1f800000);
@@ -1224,7 +1230,22 @@ static void rpsxStoreInline(int bytes, void* slow)
 	not_ram.SetTarget();
 	isolated.SetTarget();
 	code.SetTarget();
+	int keep[iREGCNT_GPR];
+	int n = 0;
+	for (u32 i = 0; i < iREGCNT_GPR; i++)
+	{
+		if (x86regs[i].inuse && xRegisterBase::IsCallerSaved(i))
+			keep[n++] = static_cast<int>(i);
+	}
+	for (int k = 0; k < n; k++)
+		xPUSH(xRegister64(keep[k]));
+	if (n & 1) // the call needs rsp as it was (16-byte aligned)
+		xSUB(rsp, 8);
 	xFastCall(slow);
+	if (n & 1)
+		xADD(rsp, 8);
+	for (int k = n - 1; k >= 0; k--)
+		xPOP(xRegister64(keep[k]));
 	done.SetTarget();
 }
 #endif
@@ -1233,14 +1254,14 @@ static void rpsxSB()
 {
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
-	_psxFlushCall(FLUSH_FULLVTLB);
 #if defined(PCSX2_PS4_VM_BOOT)
-	if (g_forja_iop_inline_mode != 0) // 296 in the app
+	if (g_forja_iop_inline_mode != 0) // 296 in the app; 297: without _psxFlushCall
 	{
 		rpsxStoreInline(1, (void*)iopMemWrite8);
 		return;
 	}
 #endif
+	_psxFlushCall(FLUSH_FULLVTLB);
 	xFastCall((void*)iopMemWrite8);
 }
 
@@ -1248,14 +1269,14 @@ static void rpsxSH()
 {
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
-	_psxFlushCall(FLUSH_FULLVTLB);
 #if defined(PCSX2_PS4_VM_BOOT)
-	if (g_forja_iop_inline_mode != 0) // 296 in the app
+	if (g_forja_iop_inline_mode != 0) // 296 in the app; 297: without _psxFlushCall
 	{
 		rpsxStoreInline(2, (void*)iopMemWrite16);
 		return;
 	}
 #endif
+	_psxFlushCall(FLUSH_FULLVTLB);
 	xFastCall((void*)iopMemWrite16);
 }
 
@@ -1271,14 +1292,14 @@ static void rpsxSW()
 
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
-	_psxFlushCall(FLUSH_FULLVTLB);
 #if defined(PCSX2_PS4_VM_BOOT)
-	if (g_forja_iop_inline_mode != 0) // 296 in the app
+	if (g_forja_iop_inline_mode != 0) // 296 in the app; 297: without _psxFlushCall
 	{
 		rpsxStoreInline(4, (void*)iopMemWrite32);
 		return;
 	}
 #endif
+	_psxFlushCall(FLUSH_FULLVTLB);
 	xFastCall((void*)iopMemWrite32);
 }
 

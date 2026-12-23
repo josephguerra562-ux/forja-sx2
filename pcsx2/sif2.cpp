@@ -7,6 +7,7 @@
 #include "Common.h"
 #include "Sif.h"
 #include "IopHw.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 _sif sif2;
 
@@ -357,6 +358,7 @@ __fi void  EEsif2Interrupt()
 
 __fi void dmaSIF2()
 {
+	ForjaIop::JuntarYAtender(ForjaIop::kSif1); // 336 in the app: it moves the IOP's side too
 	DevCon.Warning("SIF2 EE CHCR %x", sif2dma.chcr._u32);
 	SIF_LOG("dmaSIF2%s", sif2dma.cmqt_to_str().c_str());
 

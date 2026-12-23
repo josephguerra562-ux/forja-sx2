@@ -8,6 +8,7 @@
 #include "GS/GS.h"
 #include "ps4/core/WorkerProfilePS4.h"
 #include "ForjaGsPhase.h" // compilation 110
+#include "ForjaLecturas.h" // 415 in the app
 #include "GS/GSCapture.h"
 #if !defined(PCSX2_PS4)
 #include "GSDeviceOrbis.h"
@@ -473,8 +474,10 @@ void GSwriteCSR(u32 csr)
 void GSInitAndReadFIFO(u8* mem, u32 size)
 {
 	GL_PERF("Init and read FIFO %u qwc", size);
+	ForjaLecturas::g_precisa = true; // 415 in the app: whoever sends this command waits for it, whatever the mode is
 	g_gs_renderer->InitReadFIFO(mem, size);
 	g_gs_renderer->ReadFIFO(mem, size);
+	ForjaLecturas::g_precisa = false;
 }
 
 void GSReadLocalMemoryUnsync(u8* mem, u32 qwc, u64 BITBLITBUF, u64 TRXPOS, u64 TRXREG)

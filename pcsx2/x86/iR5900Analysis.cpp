@@ -45,6 +45,45 @@ void __fi R5900::AnalysisPass::DumpAnnotatedBlock(u32 start, u32 end, EEINST* in
 	}
 }
 
+// 425 in the app, "Banderas del VU0 a pedido" ([Forja] EEBanderasVU0; iR5900.cpp sets g_forja_vu0_lazy_active at each reset). The COP2
+// instructions' status and MAC flags were worked out at the end of every block with one, in case the next block reads them: 45 % of the
+// x86 of Bully's blocks with COP2 code (11 % of its EE time) for flags the game reads in one place, right after clearing them. With this
+// on they are only made between a CTC2 to the status flag and the CFC2 that reads it in the same block, and for a CFC2 of the MAC flag
+// with an instruction that sets it before. The first block that reads flags left by another one (below), or VU0 program that does
+// (microVU_Analyze.inl), turns this off for the game and has every block made again.
+extern bool g_forja_vu0_lazy_active;
+
+bool ForjaVu0ReadsEarlierFlags(u32 start, u32 end)
+{
+	bool cleared = false, status = false, mac = false;
+	for (u32 apc = start; apc < end; apc += 4)
+	{
+		cpuRegs.code = memRead32(apc);
+		if (_Opcode_ != 022)
+			continue;
+		if (_Rs_ == 6 && _Rd_ == REG_STATUS_FLAG)
+		{
+			cleared = true;
+			status = false;
+		}
+		else if (_Rs_ == 2 && _Rd_ == REG_STATUS_FLAG)
+		{
+			if (!cleared || !status)
+				return true;
+			cleared = false;
+		}
+		else if (_Rs_ == 2 && _Rd_ == REG_MAC_FLAG)
+		{
+			if (!mac)
+				return true;
+		}
+		const int flags = cop2flags(cpuRegs.code);
+		status |= (flags & 2) != 0; // 428 in the app: not the divider's (only 1), the bits an FMAC writes would be the ones from before
+		mac |= (flags & 2) != 0;
+	}
+	return false;
+}
+
 COP2FlagHackPass::COP2FlagHackPass()
 	: AnalysisPass()
 {
@@ -54,6 +93,7 @@ COP2FlagHackPass::~COP2FlagHackPass() = default;
 
 void COP2FlagHackPass::Run(u32 start, u32 end, EEINST* inst_cache)
 {
+	m_on_demand = g_forja_vu0_lazy_active; // 425 in the app
 	m_status_denormalized = false;
 	m_last_status_write = nullptr;
 	m_last_mac_write = nullptr;
@@ -129,8 +169,8 @@ void COP2FlagHackPass::Run(u32 start, u32 end, EEINST* inst_cache)
 		if (flags == 0)
 			return true;
 
-		// STATUS
-		if (flags & 1)
+		// STATUS. 425 in the app: only up to the CFC2 that follows a CTC2. 428: and the divider's always, a CTC2 keeps the last ones.
+		if ((flags & 1) && (!m_on_demand || apc < m_cfc2_pc || !(flags & 2)))
 		{
 			if (!m_status_denormalized)
 			{
@@ -213,7 +253,8 @@ void COP2FlagHackPass::CommitClipFlag()
 void COP2FlagHackPass::CommitAllFlags()
 {
 	CommitStatusFlag();
-	CommitMACFlag();
+	if (!m_on_demand) // 425 in the app: only for its CFC2
+		CommitMACFlag();
 	CommitClipFlag();
 }
 

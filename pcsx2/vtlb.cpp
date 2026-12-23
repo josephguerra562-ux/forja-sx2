@@ -32,10 +32,12 @@
 
 #include "GS/GSVector.h"
 
+#include <algorithm>
 #include <bit>
 #include <map>
 #include <unordered_set>
 #include <unordered_map>
+#include <vector>
 
 #define FASTMEM_LOG(...)
 //#define FASTMEM_LOG(...) Console.WriteLn(__VA_ARGS__)
@@ -74,6 +76,7 @@ struct LoadstoreBackpatchInfo
 	bool is_signed;
 	bool is_load;
 	bool is_fpr;
+	s16 disp; // 425 in the app: the offset inside the access
 };
 
 static constexpr size_t FASTMEM_AREA_SIZE = 0x100000000ULL;
@@ -83,7 +86,16 @@ static constexpr u32 NO_FASTMEM_MAPPING = 0xFFFFFFFFu;
 static std::unique_ptr<SharedMemoryMappingArea> s_fastmem_area;
 static std::vector<u32> s_fastmem_virtual_mapping; // maps vaddr -> mainmem offset
 static std::unordered_multimap<u32, u32> s_fastmem_physical_mapping; // maps mainmem offset -> vaddr
-static std::unordered_map<uptr, LoadstoreBackpatchInfo> s_fastmem_backpatch_info;
+// 421 in the app: this was a std::unordered_map, a node of its own for each load and store the recompiler makes (half a million). The code goes
+// up in memory, so the list is in order as it is made; looked up (binary search) only when an access faults.
+struct ForjaLoadStore
+{
+	uptr code;
+	LoadstoreBackpatchInfo info;
+};
+static std::vector<ForjaLoadStore> s_fastmem_backpatch_info;
+static bool s_fastmem_backpatch_in_order = true;
+static u32 s_fastmem_faulting_crc = 0; // the game s_fastmem_faulting_pcs belongs to
 static std::unordered_set<u32> s_fastmem_faulting_pcs;
 
 vtlb_private::VTLBPhysical vtlb_private::VTLBPhysical::fromPointer(sptr ptr)
@@ -1094,11 +1106,28 @@ bool vtlb_ResolveFastmemMapping(uptr* addr)
 	return true;
 }
 
+#if defined(PCSX2_PS4)
+// 425 in the app, "Direcciones directas" (ps4/core/HostSysPS4.cpp): the room on both sides of the fast memory's 4 GiB. An address there is
+// the PS2's one modulo 4 GiB, as the subtractions below give it.
+extern bool g_forja_fastmem_guards;
+static bool vtlb_InFastmem(uptr at)
+{
+	const uptr start = (uptr)vtlbdata.fastmem_base;
+	const uptr below = g_forja_fastmem_guards ? 0x80200000u : 0, above = g_forja_fastmem_guards ? 0x200000u : 0;
+	return start != 0 && at >= start - below && at <= start + 0xFFFFFFFFu + above;
+}
+#else
+static bool vtlb_InFastmem(uptr at)
+{
+	const uptr start = (uptr)vtlbdata.fastmem_base;
+	return at >= start && at <= start + 0xFFFFFFFFu;
+}
+#endif
+
 bool vtlb_GetGuestAddress(uptr host_addr, u32* guest_addr)
 {
 	uptr fastmem_start = (uptr)vtlbdata.fastmem_base;
-	uptr fastmem_end = fastmem_start + 0xFFFFFFFFu;
-	if (host_addr < fastmem_start || host_addr > fastmem_end)
+	if (!vtlb_InFastmem(host_addr))
 		return false;
 
 	*guest_addr = static_cast<u32>(host_addr - fastmem_start);
@@ -1139,44 +1168,57 @@ void vtlb_UpdateFastmemProtection(u32 paddr, u32 size, PageProtectionMode prot)
 void vtlb_ClearLoadStoreInfo()
 {
 	s_fastmem_backpatch_info.clear();
+	s_fastmem_backpatch_in_order = true;
+#if defined(PCSX2_PS4)
+	// 421 in the app: the places of the same game that touch the hardware's registers stay known after a reset of the recompiler (a save
+	// state's load): each one was a fault, a clear and its block made again, every time.
+	const u32 crc = VMManager::GetCurrentCRC();
+	if (crc != 0 && crc == s_fastmem_faulting_crc)
+		return;
+	s_fastmem_faulting_crc = crc;
+#endif
 	s_fastmem_faulting_pcs.clear();
 }
 
-void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr)
+void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr, s16 disp)
 {
 	pxAssert(code_size < std::numeric_limits<u8>::max());
 
-	auto iter = s_fastmem_backpatch_info.find(code_address);
-	if (iter != s_fastmem_backpatch_info.end())
-		s_fastmem_backpatch_info.erase(iter);
-
-	LoadstoreBackpatchInfo info{guest_pc, gpr_bitmask, fpr_bitmask, static_cast<u8>(code_size), address_register, data_register, size_in_bits, is_signed, is_load, is_fpr};
-	s_fastmem_backpatch_info.emplace(code_address, info);
+	LoadstoreBackpatchInfo info{guest_pc, gpr_bitmask, fpr_bitmask, static_cast<u8>(code_size), address_register, data_register, size_in_bits, is_signed, is_load, is_fpr, disp};
+	if (!s_fastmem_backpatch_info.empty() && s_fastmem_backpatch_info.back().code >= code_address)
+		s_fastmem_backpatch_in_order = false;
+	s_fastmem_backpatch_info.push_back({code_address, info});
 }
 
 bool vtlb_BackpatchLoadStore(uptr code_address, uptr fault_address)
 {
 	uptr fastmem_start = (uptr)vtlbdata.fastmem_base;
-	uptr fastmem_end = fastmem_start + 0xFFFFFFFFu;
-	if (fault_address < fastmem_start || fault_address > fastmem_end)
+	if (!vtlb_InFastmem(fault_address))
 		return false;
 
-	auto iter = s_fastmem_backpatch_info.find(code_address);
-	if (iter == s_fastmem_backpatch_info.end())
+	if (!s_fastmem_backpatch_in_order)
+	{
+		std::stable_sort(s_fastmem_backpatch_info.begin(), s_fastmem_backpatch_info.end(), [](const ForjaLoadStore& a, const ForjaLoadStore& b) { return a.code < b.code; });
+		s_fastmem_backpatch_in_order = true;
+	}
+	// The last one with that address (the newest); used only once: its code_size goes to 0 then.
+	const auto iter = std::upper_bound(s_fastmem_backpatch_info.begin(), s_fastmem_backpatch_info.end(), code_address,
+		[](uptr code, const ForjaLoadStore& entry) { return code < entry.code; });
+	if (iter == s_fastmem_backpatch_info.begin() || std::prev(iter)->code != code_address || std::prev(iter)->info.code_size == 0)
 		return false;
 
-	const LoadstoreBackpatchInfo& info = iter->second;
+	LoadstoreBackpatchInfo& info = std::prev(iter)->info;
 	const u32 guest_addr = static_cast<u32>(fault_address - fastmem_start);
 	vtlb_DynBackpatchLoadStore(code_address, info.code_size, info.guest_pc, guest_addr,
 		info.gpr_bitmask, info.fpr_bitmask, info.address_register, info.data_register,
-		info.size_in_bits, info.is_signed, info.is_load, info.is_fpr);
+		info.size_in_bits, info.is_signed, info.is_load, info.is_fpr, info.disp);
 
 	// queue block for recompilation later
 	Cpu->Clear(info.guest_pc, 1);
 
 	// and store the pc in the faulting list, so that we don't emit another fastmem loadstore
 	s_fastmem_faulting_pcs.insert(info.guest_pc);
-	s_fastmem_backpatch_info.erase(iter);
+	info.code_size = 0;
 	return true;
 }
 
@@ -1184,6 +1226,57 @@ bool vtlb_IsFaultingPC(u32 guest_pc)
 {
 	return (s_fastmem_faulting_pcs.find(guest_pc) != s_fastmem_faulting_pcs.end());
 }
+
+#if defined(PCSX2_PS4)
+// 418 in the app, "Memoria en páginas grandes" (ps4/core/MemoryMapPS4.cpp): the fast memory's views are made page by page (16 KiB), each a
+// mapping of its own. Where a whole 2 MiB of a view is the same 2 MiB of the PS2's memory, with no page of it write protected (the game's
+// code), it is mapped again in one piece: one entry of the processor's TLB instead of 512. Only the EE's thread uses the views.
+bool ForjaMapDirectView(void* at, size_t offset, size_t bytes, int prot);
+bool ForjaDataIsDirect();
+double ForjaPageWalkAt(const void* at, size_t bytes);
+
+static void vtlb_ForjaLargeViews(u32 vaddr, u64 size)
+{
+	constexpr u32 big = 0x200000, pages = big / VTLB_PAGE_SIZE;
+	if (!ForjaDataIsDirect() || !vtlb_IsFastmemAvailable())
+		return;
+	u32 made = 0, split = 0;
+	u32 first_view = 0;
+	for (u64 at = (static_cast<u64>(vaddr) + big - 1) & ~static_cast<u64>(big - 1); at + big <= static_cast<u64>(vaddr) + size; at += big)
+	{
+		const u32 first = static_cast<u32>(at / VTLB_PAGE_SIZE), offset = s_fastmem_virtual_mapping[first];
+		if (offset == NO_FASTMEM_MAPPING || (offset & (big - 1)) != 0 || offset + big > HostMemoryMap::EEmemOffset + Ps2MemSize::ExposedRam)
+			continue;
+		bool whole = true;
+		for (u32 i = 0; i < pages && whole; i++)
+		{
+			const u32 want = offset + i * VTLB_PAGE_SIZE;
+			whole = s_fastmem_virtual_mapping[first + i] == want && mmap_GetRamPageInfo(want - HostMemoryMap::EEmemOffset) != ProtMode_Write;
+		}
+		if (!whole)
+		{
+			split++;
+			continue;
+		}
+		if (!ForjaMapDirectView(s_fastmem_area->OffsetPointer(static_cast<u32>(at)), offset, big, 3))
+			return;
+		if (made++ == 0)
+			first_view = static_cast<u32>(at);
+	}
+	if (made > 0)
+	{
+		static u32 s_logged = 0;
+		if (s_logged++ < 12)
+			std::printf("[PS4] Fast memory in large pages (418): %u pieces of 2 MiB from 0x%08x (%u with code in them stay as they are)\n", made, first_view, split);
+	}
+}
+
+void vtlb_ForjaPageWalkReport()
+{
+	if (vtlb_IsFastmemAvailable() && s_fastmem_virtual_mapping[0x20000000u / VTLB_PAGE_SIZE] == 0)
+		std::printf("[PS4] Page walk (418): fast memory at 0x20000000 %.1f ns a read\n", ForjaPageWalkAt(s_fastmem_area->OffsetPointer(0x20000000u), Ps2MemSize::MainRam));
+}
+#endif
 
 //virtual mappings
 //TODO: Add invalid paddr checks
@@ -1208,6 +1301,10 @@ void vtlb_VMap(u32 vaddr, u32 paddr, u32 size)
 			else
 				vtlb_RemoveFastmemMapping(current_vaddr);
 		}
+#if defined(PCSX2_PS4)
+		if (size >= 0x200000)
+			vtlb_ForjaLargeViews(vaddr, size); // 418 in the app
+#endif
 	}
 
 	while (size > 0)
@@ -1413,6 +1510,9 @@ void vtlb_ResetFastmem()
 		if (vtlb_GetMainMemoryOffsetFromPtr(vm.assumePtr(vaddr), &mainmem_offset, &mainmem_size, &prot))
 			vtlb_CreateFastmemMapping(vaddr, mainmem_offset, prot);
 	}
+#if defined(PCSX2_PS4)
+	vtlb_ForjaLargeViews(0, 0x100000000ull); // 418 in the app
+#endif
 }
 
 // Reserves the vtlb core allocation used by various emulation components!
@@ -1641,7 +1741,7 @@ PageFaultHandler::HandlerResult PageFaultHandler::HandlePageFault(void* exceptio
 
 		uptr ptr = (uptr)PSM(vaddr);
 		uptr offset = (ptr - (uptr)eeMem->Main);
-		if (ptr && m_PageProtectInfo[offset >> __pageshift].Mode == ProtMode_Write)
+		if (ptr && offset < Ps2MemSize::ExposedRam && m_PageProtectInfo[offset >> __pageshift].Mode == ProtMode_Write) // 428 in the app: a ROM's isn't there
 		{
 			// fprintf(stderr, "Not backpatching code write at %08X\n", vaddr);
 			mmap_ClearCpuBlock(offset);
@@ -1679,4 +1779,7 @@ void mmap_ResetBlockTracking()
 	if (eeMem)
 		HostSys::MemProtect(eeMem->Main, Ps2MemSize::ExposedRam, PageAccess_ReadWrite());
 	vtlb_UpdateFastmemProtection(0, Ps2MemSize::ExposedRam, PageAccess_ReadWrite());
+#if defined(PCSX2_PS4)
+	vtlb_ForjaLargeViews(0, 0x100000000ull); // 418 in the app: the pages that had code are free again
+#endif
 }

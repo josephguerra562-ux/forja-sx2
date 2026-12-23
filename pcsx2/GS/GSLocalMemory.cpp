@@ -48,6 +48,12 @@ GSLocalMemory::readImage GSLocalMemory::m_readImageX;
 
 //
 
+GSLocalMemory::GSLocalMemory(ForjaNoMemory)
+	: m_vm8(nullptr)
+	, m_clut(this)
+{
+}
+
 GSLocalMemory::GSLocalMemory()
 	: m_clut(this)
 {

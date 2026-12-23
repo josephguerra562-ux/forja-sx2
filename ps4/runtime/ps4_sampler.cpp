@@ -43,7 +43,12 @@ constexpr int kRipIndex = 20, kRspIndex = 23;
 // function that called into them: the first eboot code address on the stack, tagged.
 constexpr uint64_t kSystemLibs = 0x800000000ULL, kCallerTag = 1ULL << 62;
 constexpr uintptr_t kTextWindow = 0x4000000;
-constexpr int kMaxThreads = 4;
+// 315 in the app: where the eboot's code ends (its executable segment, from writeModuleList). A caller is a return address into the
+// code: the first eboot address on the stack could be data (the thread's own descriptor near its stack's top, a semaphore in .bss),
+// and the GS thread's sleeps showed as "MTGS::s_mtx_RingBufferBusy2+0x20" (informes/RUTA_50_FPS_Y_DRAGON_BALL_2026-12-19.md §8).
+// 0 until the module list is written: the old window then.
+std::atomic<uintptr_t> s_code_end{0};
+constexpr int kMaxThreads = 8;  // 368 in the app: the IOP's and the GS front's too
 constexpr int kMaxSamples = 16384;  // per thread and window (10 s at 1 kHz fits)
 
 struct ThreadSamples {
@@ -83,8 +88,10 @@ void profHandler(int, siginfo_t*, void* context) {
                 if (in_system)
                     sample |= kCallerTag;
                 const auto* stack = reinterpret_cast<const uint64_t*>(regs[kRspIndex]);
+                const uintptr_t code_end = s_code_end.load(std::memory_order_relaxed);
+                const uintptr_t limit = code_end > text ? code_end : text + kTextWindow; // 315 in the app: code only
                 for (int word = 0; word < 48 && !caller; word++) {
-                    if (stack[word] >= text && stack[word] < text + kTextWindow)
+                    if (stack[word] >= text && stack[word] < limit)
                         caller = static_cast<uint32_t>(stack[word] - text);
                 }
             }
@@ -174,10 +181,12 @@ void report(int fd, ThreadSamples& t, double window_start) {
     snprintf(line, sizeof(line), "  totals samples=%d elf=%d jit=%d sys=%d\n", n, eboot_samples, kind_jit, kind_sys);
     writeLine(fd, line);
     int listed_other = 0, listed_elf = 0;
+    // 429 in the app: with vm-ee-cuentas (iR5900.cpp) every JIT bucket, once or more: what a pass of each block costs.
+    static const bool all_jit = access("/data/ForjaSX2/vm-ee-cuentas", F_OK) == 0;
     for (int i = 0; i < unique; i++) {
         const bool jit = entries[i].key >> 63, sys = !jit && (entries[i].key & kCallerTag);
         if (jit || sys) {
-            if (listed_other >= 1500 || entries[i].count < 2)
+            if (!(all_jit && jit) && (listed_other >= 1500 || entries[i].count < 2))
                 continue;
             listed_other++;
         } else if (listed_elf++ >= 4000) {
@@ -273,6 +282,13 @@ void writeModuleList(int fd) {
         if (sceKernelGetModuleInfo(handles[m], &info) != 0)
             continue;
         int len = snprintf(line, sizeof(line), "module %s", info.name);
+        // 315 in the app: the executable segment holding __text_start ends the callers' window (profHandler).
+        for (uint32_t g = 0; g < info.segment_count && g < 4; g++) {
+            const uintptr_t a = reinterpret_cast<uintptr_t>(info.segments[g].address);
+            const uintptr_t t = reinterpret_cast<uintptr_t>(__text_start);
+            if ((info.segments[g].prot & 4) && t >= a && t < a + info.segments[g].size)
+                s_code_end.store(a + info.segments[g].size, std::memory_order_relaxed);
+        }
         for (uint32_t g = 0; g < info.segment_count && g < 4; g++)
             len += snprintf(line + len, sizeof(line) - len, " seg %p+0x%x/%d",
                             info.segments[g].address, info.segments[g].size, info.segments[g].prot);
@@ -344,7 +360,11 @@ void* samplerThread(void*) {
     // its priority. It then only ran when the EE blocked, and every EE sample landed in a libkernel wait ("EE: 100 % sys",
     // compilations 25-26). Off the workers' cores, above their priority, it interrupts them when it should.
     const unsigned long long mask = g_sampler_cpu_mask.load();
-    const int affinity = mask ? scePthreadSetaffinity(scePthreadSelf(), mask) : 0;
+    // 358 in the app: core 6 first, where nothing of the emulator but the audio runs: on the helpers' core it stopped the IOP's thread.
+    int affinity = scePthreadSetaffinity(scePthreadSelf(), 1ULL << 6);
+    const bool on_six = affinity == 0;
+    if (!on_six)
+        affinity = mask ? scePthreadSetaffinity(scePthreadSelf(), mask) : 0;
     const int priority = scePthreadSetprio(scePthreadSelf(), 300);
     // Forja SX2 (compilation 98): the last run's is kept: going back to the library starts the app again, and its first second
     // erased the game's samples (F-4026, 2026-10-30).
@@ -354,7 +374,7 @@ void* samplerThread(void*) {
         return nullptr;
     char placement[160];
     snprintf(placement, sizeof(placement), "sampler thread: cpu mask 0x%llx (result 0x%x), priority 300 (result 0x%x)\n",
-             mask, affinity, priority);
+             on_six ? 1ULL << 6 : mask, affinity, priority);
     writeLine(fd, placement);
     writeModuleList(fd);
     const double start = now();

@@ -33186,6 +33186,7 @@ SLKA-25363:
     autoFlush: 1 # Fixes bloom intensity.
     halfPixelOffset: 4 # Mostly aligns post-processing.
     nativeScaling: 1 # Fixes post-processing smoothness and position.
+    getSkipCount: "GSC_GuitarHero"
 SLKA-25364:
   name: "기동전사 건담 - 클라이막스 U.C."
   name-sort: "Gidong Jeonsa Gundam - Climax U.C."

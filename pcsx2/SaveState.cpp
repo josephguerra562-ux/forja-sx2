@@ -30,6 +30,9 @@
 #include "VMManager.h"
 #include "VUmicro.h"
 #include "ps2/BiosTools.h"
+#if defined(PCSX2_PS4)
+#include "ForjaSinEE.h" // 344 in the app
+#endif
 
 #include "common/Error.h"
 #include "common/FileSystem.h"
@@ -40,6 +43,7 @@
 
 #include "IconsFontAwesome.h"
 #include "fmt/format.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 #include <csetjmp>
 // eerec-282: no libpng/libzip on Orbis: states are flat files without a screenshot (see below).
@@ -52,6 +56,13 @@ static tlbs s_tlb_backup[std::size(tlb)];
 
 static void PreLoadPrep()
 {
+#if defined(PCSX2_PS4)
+	// 344 in the app, "Cadena sin el EE": a chain running is cut here. The cut writes in the VU1's ring and the GS's (they give the chain's
+	// buffer back), so it has to be before the waits: in vif1Freeze, after them, the VU1's thread could still be on it when mtvuFreeze put the
+	// ring's places back to 0 (VU_Thread::Reset), and then read from the wrong one.
+	if (g_forja_sinee_viva)
+		ForjaSinEE::Corta();
+#endif
 	// ensure everything is in sync before we start overwriting stuff.
 	if (THREAD_VU1)
 		vu1Thread.WaitVU();
@@ -69,6 +80,9 @@ static void PreLoadPrep()
 // Forja SX2 (compilation 134): "Código listo al arrancar" (x86/ix86-32/iR5900.cpp) makes the blocks the game was running before the
 // load, now that its memory is back and before it runs a frame: the load is a pause already, and they were a hitch in its first frame.
 extern bool ForjaCodeAheadCatchUp(double budget_ms) __attribute__((weak));
+extern void ForjaCodeAheadSlotCatchUp(const char* path, double budget_ms) __attribute__((weak)); // 417 in the app
+extern void ForjaVu0TakeMode() __attribute__((weak)); // 430 in the app
+std::string g_forja_slot_code_path; // 417 in the app: the list of the slot being loaded (VMManager::DoLoadState)
 
 static void PostLoadPrep()
 {
@@ -92,6 +106,10 @@ static void PostLoadPrep()
 	if (VMManager::Internal::HasBootedELF())
 		R5900SymbolImporter.OnElfLoadedInMemory();
 
+	if (ForjaVu0TakeMode)
+		ForjaVu0TakeMode(); // 430 in the app: the loaded state's CRC is in place only now, and no block is made yet
+	if (ForjaCodeAheadSlotCatchUp)
+		ForjaCodeAheadSlotCatchUp(g_forja_slot_code_path.c_str(), 2500.0); // 417 in the app
 	if (ForjaCodeAheadCatchUp)
 		ForjaCodeAheadCatchUp(300.0); // compilation 134
 }
@@ -181,6 +199,13 @@ bool SaveStateBase::FreezeBios()
 
 bool SaveStateBase::FreezeInternals(Error* error)
 {
+	// 336 in the app, "IOP en paralelo": the IOP still, EEsCycle what it owes, and nothing it asked for left out of the state. A state
+	// loaded: its thread off, and on again 2 s later.
+	if (IsLoading())
+		ForjaIop::Reinicio(false);
+	else
+		ForjaIop::JuntarYAtender(ForjaIop::kOtros);
+
 	// Print this until the MTVU problem in gifPathFreeze is taken care of (rama)
 	if (THREAD_VU1)
 		Console.Warning("MTVU speedhack is enabled, saved states may not be stable");
@@ -194,6 +219,8 @@ bool SaveStateBase::FreezeInternals(Error* error)
 		return false;
 
 	Freeze(cpuRegs);		// cpu regs + COP0
+	if (IsLoading())
+		g_forja_spr_pend = 0; // 412 in the app: a copy that was left without an event ends at the next one
 	Freeze(psxRegs);		// iop regs
 	Freeze(fpuRegs);
 	Freeze(tlb);			// tlbs

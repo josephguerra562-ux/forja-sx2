@@ -44,7 +44,7 @@ set(gs_sources
   pcsx2/GS/Renderers/Vulkan/VKShaderCache.cpp pcsx2/GS/Renderers/Vulkan/VKStreamBuffer.cpp
   pcsx2/GS/Renderers/Vulkan/VKSwapChain.cpp pcsx2/GS/Renderers/Vulkan/vk_mem_alloc.cpp
   pcsx2/GS/GS.cpp pcsx2/GS/GSVector.cpp pcsx2/GS/GSPerfMon.cpp pcsx2/Pcsx2Config.cpp
-  pcsx2/GS/GSState.cpp pcsx2/GS/GSLocalMemory.cpp pcsx2/GS/GSLocalMemoryMultiISA.cpp
+  pcsx2/GS/GSState.cpp pcsx2/GS/ForjaGsDosHilos.cpp pcsx2/GS/GSLocalMemory.cpp pcsx2/GS/GSLocalMemoryMultiISA.cpp
   pcsx2/GS/GSBlock.cpp pcsx2/GS/GSClut.cpp pcsx2/GS/GSTables.cpp pcsx2/GS/GSUtil.cpp
   pcsx2/GS/GSDrawingContext.cpp pcsx2/GS/GSDrawingEnvironment.cpp pcsx2/GS/GSXXH.cpp pcsx2/GS/GSPng.cpp
   pcsx2/GS/Renderers/Common/GSVertexTrace.cpp pcsx2/GS/Renderers/Common/GSVertexTraceFMM.cpp
@@ -112,6 +112,7 @@ set(vm_sources
   pcsx2/GS/GSPerfMon.cpp
   pcsx2/GS/GSRingHeap.cpp
   pcsx2/GS/GSState.cpp
+  pcsx2/GS/ForjaGsDosHilos.cpp
   pcsx2/GS/GSTables.cpp
   pcsx2/GS/GSUtil.cpp
   pcsx2/GS/GSVector.cpp
@@ -141,6 +142,11 @@ set(vm_sources
   pcsx2/MTGS.cpp
   pcsx2/MTVU.cpp
   pcsx2/ForjaVU1Mano.cpp
+  pcsx2/ForjaVU1Mano2120.cpp
+  pcsx2/ForjaVU1ManoShadow.cpp
+  pcsx2/ForjaVU1ManoShadowA.cpp
+  pcsx2/ForjaVU1ManoShadowB.cpp
+  pcsx2/ForjaIopThread.cpp
   pcsx2/Patch.cpp
   pcsx2/Pcsx2Config.cpp
   pcsx2/PINE.cpp
@@ -186,6 +192,7 @@ set(vm_sources
   pcsx2/Vif_Unpack.cpp
   pcsx2/Vif.cpp
   pcsx2/Vif0_Dma.cpp
+  pcsx2/ForjaSinEE.cpp
   pcsx2/Vif1_Dma.cpp
   pcsx2/VMManager.cpp
   pcsx2/vtlb.cpp
@@ -332,7 +339,7 @@ target_link_options(vm_boot PRIVATE --gc-sections --error-limit=0)
 # Forja SX2 (compilation 121): ThinLTO for vm_boot's own sources (the emulator's C++: events, IOP, VIF, GS, the menus), so the
 # compiler optimizes across files. Only if the linker ps4.cmake calls can read this clang's bitcode: love-ps4's ps4.cmake used
 # ld.lld 12, and clang 21's bitcode needs an lld 21. The check and the result go to the build log (compile.log); the eboot's own
-# log says "lto=1" or "lto=0" next to the build number. FORJA_LTO=OFF turns it off. Mesa and the static libraries stay as they
+# log says "lto=1" or "lto=0" next to the build number. Since 1.10 build.yml passes lld 21 (FORJA_CMAKE_LINKER), so GitHub's have it on. FORJA_LTO=OFF turns it off. Mesa and the static libraries stay as they
 # are (lld links bitcode and plain objects together). The 119's sampler: in Bully ~32 % of the EE thread is this C++.
 option(FORJA_LTO "ThinLTO for vm_boot when the linker reads this compiler's bitcode" ON)
 set(_forja_ld "${CMAKE_LINKER}")

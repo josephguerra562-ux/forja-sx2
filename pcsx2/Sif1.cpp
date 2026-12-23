@@ -7,6 +7,7 @@
 #include "Common.h"
 #include "Sif.h"
 #include "IopHw.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 _sif sif1;
 
@@ -318,6 +319,7 @@ __fi void  EEsif1Interrupt()
 // Main difference is this checks for iop, where psxDma10 checks for ee.
 __fi void dmaSIF1()
 {
+	ForjaIop::JuntarYAtender(ForjaIop::kSif1); // 336 in the app: it moves the IOP's side too
 	SIF_LOG("dmaSIF1 %s", sif1ch.cmqt_to_str().c_str());
 
 	if (sif1.fifo.readPos != sif1.fifo.writePos)

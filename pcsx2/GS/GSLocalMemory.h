@@ -510,6 +510,11 @@ protected:
 
 public:
 	GSLocalMemory();
+	// 335 in the app, "GS en dos hilos": no GS memory, only the palette's state and the tables a renderer already made (they are shared).
+	struct ForjaNoMemory
+	{
+	};
+	explicit GSLocalMemory(ForjaNoMemory);
 	~GSLocalMemory();
 
 	__forceinline u8* vm8() const { return m_vm8; }

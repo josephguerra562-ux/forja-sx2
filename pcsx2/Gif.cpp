@@ -4,6 +4,7 @@
 #include "Common.h"
 #if defined(PCSX2_PS4)
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
+#include "ForjaSinEE.h" // 411 in the app: g_espera_gif
 #endif
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -16,18 +17,24 @@
 alignas(16) GIF_Fifo gif_fifo;
 alignas(16) gifStruct gif;
 
-static __fi void GifDMAInt(int cycles)
+// 306 in the app, "GIF en menos turnos" (R5900.cpp, ForjaGifMayJoin): set around the GifDMAInt of a step that moved data to the GS.
+extern bool g_forja_gif_step;
+static bool s_forja_gif_to_gs = false; // WRITERING_DMA's last call sent its data to the GS (not to the FIFO, not blocked)
+
+// 305 in the app: the caller's line goes to the meter of what asks for each event test (206, R5900.cpp), so the GIF's events (Bully:
+// ~58,000 a second, all of them "Gif.cpp:30" up to the 304) say which step or wait asked for them.
+static __fi void GifDMAInt(int cycles, const char* why_file = __builtin_FILE(), int why_line = __builtin_LINE())
 {
 	if (dmacRegs.ctrl.MFD == MFD_GIF)
 	{
 		if (!(cpuRegs.interrupt & (1 << DMAC_MFIFO_GIF)) || cpuRegs.eCycle[DMAC_MFIFO_GIF] < (u32)cycles)
 		{
-			CPU_INT(DMAC_MFIFO_GIF, cycles);
+			CPU_INT(DMAC_MFIFO_GIF, cycles, why_file, why_line);
 		}
 	}
 	else if (!(cpuRegs.interrupt & (1 << DMAC_GIF)) || cpuRegs.eCycle[DMAC_GIF] < (u32)cycles)
 	{
-		CPU_INT(DMAC_GIF, cycles);
+		CPU_INT(DMAC_GIF, cycles, why_file, why_line);
 	}
 }
 __fi void clearFIFOstuff(bool full)
@@ -197,11 +204,12 @@ __fi void gifCheckPathStatus(bool calledFromGIF)
 	// GIF DMA isn't running but VIF might be waiting on PATH3 so resume it here
 	if (calledFromGIF && gifUnit.gifPath[GIF_PATH_3].state == GIF_PATH_IDLE)
 	{
-		if (vif1Regs.stat.VGW)
+		if (vif1Regs.stat.VGW || ForjaSinEE::g_espera_gif)
 		{
 			// Check if VIF is in a cycle or is currently "idle" waiting for GIF to come back.
-			if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)))
+			if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)) || ForjaSinEE::g_espera_gif) // 411 in the app: its next look was a long way off
 				CPU_INT(DMAC_VIF1, 1);
+			ForjaSinEE::g_espera_gif = false;
 
 			// Make sure it loops if the GIF packet is empty to prepare for the next packet
 			// or end if it was the end of a packet.
@@ -221,11 +229,12 @@ __fi void gifInterrupt()
 
 	if (gifUnit.gifPath[GIF_PATH_3].state == GIF_PATH_IDLE)
 	{
-		if (vif1Regs.stat.VGW)
+		if (vif1Regs.stat.VGW || ForjaSinEE::g_espera_gif)
 		{
 			// Check if VIF is in a cycle or is currently "idle" waiting for GIF to come back.
-			if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)))
+			if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)) || ForjaSinEE::g_espera_gif) // 411 in the app: its next look was a long way off
 				CPU_INT(DMAC_VIF1, 1);
+			ForjaSinEE::g_espera_gif = false;
 
 			// Make sure it loops if the GIF packet is empty to prepare for the next packet
 			// or end if it was the end of a packet.
@@ -306,6 +315,7 @@ __fi void gifInterrupt()
 static u32 WRITERING_DMA(u32* pMem, u32 qwc)
 {
 	const u32 originalQwc = qwc;
+	s_forja_gif_to_gs = false; // 306 in the app
 
 	if (gifRegs.stat.IMT)
 	{
@@ -338,6 +348,7 @@ static u32 WRITERING_DMA(u32* pMem, u32 qwc)
 
 	size = gifUnit.TransferGSPacketData(GIF_TRANS_DMA, (u8*)pMem, qwc * 16) / 16;
 	incGifChAddr(size);
+	s_forja_gif_to_gs = size > 0; // 306 in the app
 	return size;
 }
 
@@ -359,7 +370,11 @@ static __fi void GIFchain()
 	gif.gscycles += transferred * BIAS;
 
 	if (!gifUnit.Path3Masked() || (gif_fifo.fifoSize < 16))
+	{
+		g_forja_gif_step = s_forja_gif_to_gs; // 306 in the app: a piece sent to the GS may join the event scan
 		GifDMAInt(gif.gscycles);
+		g_forja_gif_step = false;
+	}
 }
 
 static __fi bool checkTieBit(tDMA_TAG*& ptag)
@@ -468,7 +483,9 @@ void GIFdma()
 	}
 
 	gif.prevcycles = 0;
+	g_forja_gif_step = true; // 306 in the app: the chain's end (the next look ends the DMA) may join the event scan
 	GifDMAInt(16);
+	g_forja_gif_step = false;
 }
 
 #if defined(PCSX2_PS4)
@@ -724,11 +741,12 @@ void gifMFIFOInterrupt()
 
 	if (gifUnit.gifPath[GIF_PATH_3].state == GIF_PATH_IDLE)
 	{
-		if (vif1Regs.stat.VGW)
+		if (vif1Regs.stat.VGW || ForjaSinEE::g_espera_gif)
 		{
 			// Check if VIF is in a cycle or is currently "idle" waiting for GIF to come back.
-			if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)))
+			if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)) || ForjaSinEE::g_espera_gif) // 411 in the app: its next look was a long way off
 				CPU_INT(DMAC_VIF1, 1);
+			ForjaSinEE::g_espera_gif = false;
 
 			// Make sure it loops if the GIF packet is empty to prepare for the next packet
 			// or end if it was the end of a packet.

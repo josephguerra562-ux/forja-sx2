@@ -216,6 +216,11 @@ namespace Threading
 		void WaitForWork();
 		/// Wait for work to be added to the queue, spinning for a bit before sleeping the thread
 		void WaitForWorkWithSpin();
+		/// Forja SX2 (315 in the app): the same, spinning spin_ns before sleeping (a worker with a core of its own: whoever gives it work
+		/// then pays no kernel call to wake it)
+		/// 318: returns how long it spun (ns, ShortSpin's count), so a caller can take that out of its thread's measured use.
+		/// 321: and, given slept, sets *slept = true if it slept on the semaphore (the spin ran out: whoever posts pays a kernel call).
+		u32 WaitForWorkWithSpinNs(u32 spin_ns, bool* slept = nullptr);
 		/// Wait for the worker thread to finish processing all entries in the queue or die
 		/// Returns false if the thread is dead
 		bool WaitForEmpty();
@@ -246,6 +251,14 @@ namespace Threading
 		void Post()
 		{
 			if (m_counter.fetch_add(1, std::memory_order_release) < 0)
+				m_sema.Post();
+		}
+
+		/// Forja SX2 (381 in the app): n posts at once.
+		void Post(int32_t n)
+		{
+			const int32_t old = m_counter.fetch_add(n, std::memory_order_release);
+			for (int32_t i = old < 0 ? (-old < n ? -old : n) : 0; i > 0; i--)
 				m_sema.Post();
 		}
 

@@ -592,8 +592,23 @@ void GSTextureVK::OverrideImageLayout(Layout new_layout)
 	m_layout = new_layout;
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+static bool s_forja_queue_barrier = false; // 383 in the app, "Grabador completo": TransitionToLayout(layout)'s goes to the recorder's queue
+#endif
+
 void GSTextureVK::TransitionToLayout(Layout layout)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (m_layout == layout) // 383 in the app: nothing to say, so nothing to wait for
+		return;
+	if (ForjaVkRec::More())
+	{
+		s_forja_queue_barrier = true;
+		TransitionToLayout(GSDeviceVK::GetInstance()->ForjaCommandBufferNoWait(), layout);
+		s_forja_queue_barrier = false;
+		return;
+	}
+#endif
 	TransitionToLayout(GSDeviceVK::GetInstance()->GetCurrentCommandBuffer(), layout);
 }
 
@@ -796,6 +811,11 @@ void GSTextureVK::TransitionSubresourcesToLayout(
 			dstStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
 			break;
 	}
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (s_forja_queue_barrier)
+		ForjaVkRec::QueueImageBarrier(command_buffer, srcStageMask, dstStageMask, barrier);
+	else
+#endif
 	vkCmdPipelineBarrier(command_buffer, srcStageMask, dstStageMask, 0, 0, nullptr, 0, nullptr, 1, &barrier);
 
 	// Count as a UAV barrier if we transition to/from UAV.

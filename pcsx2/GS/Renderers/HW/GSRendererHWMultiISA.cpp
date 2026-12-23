@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/ForjaClearOnce.h"
 #include "GSRendererHW.h"
 
 #include "GS/Renderers/SW/GSTextureCacheSW.h"
@@ -88,6 +89,8 @@ bool GSRendererHWFunctions::SwPrimRender(GSRendererHW& hw, bool invalidate_tc, b
 
 	data.scissor = scissor;
 	data.bbox = bbox;
+	ForjaClearOnce::Forget(context->offset.fb, bbox); // 378 in the app: this draw writes the GS's memory
+	ForjaClearOnce::Forget(context->offset.zb, bbox);
 	data.frame = g_perfmon.GetFrame();
 
 	gd.vm = hw.m_mem.m_vm8;

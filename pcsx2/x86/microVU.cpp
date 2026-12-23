@@ -17,6 +17,8 @@
 
 // Forja SX2 (compilation 132): "Saltos rápidos del VU1" (microVU_Branch.inl, normJumpCompile), set by ps4/vm/main.cpp from the game's row.
 std::atomic<bool> g_forja_vu_jump_inline{false};
+// 445 in the app: a VU1 program with the T bit in it was translated in this run (ForjaSinEE.cpp). It never goes back.
+std::atomic<bool> g_forja_vu1_bit_t{false};
 
 //------------------------------------------------------------------
 // Micro VU - Main Functions

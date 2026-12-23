@@ -11,6 +11,7 @@
 
 #include "Sif.h"
 #include "DEV9/DEV9.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 using namespace R3000A;
 
@@ -185,9 +186,23 @@ void psxDma9(u32 madr, u32 bcr, u32 chcr)
 {
 	SIF_LOG("IOP: dmaSIF0 chcr = %lx, madr = %lx, bcr = %lx, tadr = %lx", chcr, madr, bcr, HW_DMA9_TADR);
 
+	// 336 in the app: from the IOP's thread, the EE does it (it writes the EE's memory), at its next event test.
+	if (ForjaIop::SoyElIop()) [[unlikely]]
+	{
+		ForjaIop::Avisar(ForjaIop::kAvisoDma9);
+		return;
+	}
+
 	sif0.iop.busy = true;
 	sif0.iop.end = false;
 
+	if (ForjaIop::g_activo == ForjaIop::kMidiendo) [[unlikely]] // 336 in the app: timed apart from the IOP's turn
+	{
+		const u64 since = ForjaIop::EmpezarDma();
+		SIF0Dma();
+		ForjaIop::TerminarDma(since, ForjaIop::kAvisoDma9);
+		return;
+	}
 	SIF0Dma();
 }
 
@@ -195,9 +210,23 @@ void psxDma10(u32 madr, u32 bcr, u32 chcr)
 {
 	SIF_LOG("IOP: dmaSIF1 chcr = %lx, madr = %lx, bcr = %lx", chcr, madr, bcr);
 
+	// 336 in the app: from the IOP's thread, the EE does it (it writes the EE's memory), at its next event test.
+	if (ForjaIop::SoyElIop()) [[unlikely]]
+	{
+		ForjaIop::Avisar(ForjaIop::kAvisoDma10);
+		return;
+	}
+
 	sif1.iop.busy = true;
 	sif1.iop.end = false;
 
+	if (ForjaIop::g_activo == ForjaIop::kMidiendo) [[unlikely]] // 336 in the app: timed apart from the IOP's turn
+	{
+		const u64 since = ForjaIop::EmpezarDma();
+		SIF1Dma();
+		ForjaIop::TerminarDma(since, ForjaIop::kAvisoDma10);
+		return;
+	}
 	SIF1Dma();
 }
 

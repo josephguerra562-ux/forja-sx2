@@ -18,6 +18,7 @@
 #include "CDVD/CDVD.h"
 
 #include "IopDma.h" // for iopIntcIrq
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 using namespace R5900;
 
@@ -160,21 +161,25 @@ void _hwWrite32( u32 mem, u32 value )
 					//psHu32(mem) = value;
 				break;
 
+				// 336 in the app, "IOP en paralelo": these three change on both sides (IopMem.cpp), so with a locked instruction.
 				mcase(SBUS_F220):
-					psHu32(mem) |= value;
+					ForjaIop::Poner(&psHu32(mem), value);
 				return;
 
 				mcase(SBUS_F230):
-					psHu32(mem) &= ~value;
+					ForjaIop::Quitar(&psHu32(mem), value);
 				return;
 
 				mcase(SBUS_F240):
+					if (value & ((1 << 18) | (1 << 19)))
+						ForjaIop::Juntar(ForjaIop::kOtros); // 336 in the app
 					if (value & (1 << 18))
 					{
 						iopIntcIrq(1);
 					}
 					if (value & (1 << 19))
 					{
+						ForjaIop::Reinicio(false); // 336 in the app: PS1 mode, the IOP in this thread (Sondeo keeps it there)
 						u64 cycle = psxRegs.cycle;
 						//pgifInit();
 						psxReset();
@@ -186,9 +191,9 @@ void _hwWrite32( u32 mem, u32 value )
 						psxRegs.cycle = cycle;
 					}
 					if(!(value & 0x100))
-						psHu32(mem) &= ~0x100;
+						ForjaIop::Quitar(&psHu32(mem), 0x100);
 					else
-						psHu32(mem) |= 0x100;
+						ForjaIop::Poner(&psHu32(mem), 0x100);
 				return;
 
 				mcase(SBUS_F260):

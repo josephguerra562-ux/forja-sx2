@@ -43,6 +43,7 @@ namespace R5900
 		void CommitClipFlag();
 		void CommitAllFlags();
 
+		bool m_on_demand = false; // 425 in the app (iR5900Analysis.cpp)
 		bool m_status_denormalized = false;
 		EEINST* m_last_status_write = nullptr;
 		EEINST* m_last_mac_write = nullptr;

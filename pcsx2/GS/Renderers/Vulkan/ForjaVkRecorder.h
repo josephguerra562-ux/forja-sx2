@@ -15,6 +15,7 @@
 
 #if defined(PCSX2_PS4_VM_BOOT)
 
+#include "common/HostSys.h" // 321: SPIN_TIME_NS
 #include "common/Threading.h"
 #include "common/Timer.h"
 
@@ -34,11 +35,21 @@ extern void ProbeLog(const char* format, ...);
 // What the player chose for the running game (main.cpp: the row, and ApplyGameProfile at the game's start). The GS thread
 // takes it at the next command buffer, when the queue is empty (ForjaVkRec::FrameBoundary).
 std::atomic<bool> g_forja_draw_thread_wanted{false};
+// 315 in the app, "Grabador despierto": with a core of its own (5), the recorder spins 2 ms for the next draw before it sleeps, instead
+// of 50 us. Each draw that found it asleep made the GS thread wake it with a kernel call (Shadow: KernelSemaphore::Post 3.4 % of the
+// GS thread, the 311; ~20,000 draws a second, one every ~50 us). 0 off, 1 on, 2 A/B (a side each Performance window, main.cpp turns it).
+// Its naps (a wait longer than the spin: the GS paid for that wake-up) and its waits are counted for the window's line.
+std::atomic<int> g_forja_rec_awake_mode{0}, g_forja_rec_awake_side{0};
+std::atomic<u64> g_forja_rec_naps{0}, g_forja_rec_waits{0};
+// 318: the recorder's core, for the A/B line (ps4/vm/HostVM.cpp): it only spins longer on core 5, its own.
+std::atomic<int> g_forja_rec_core{-1};
 
 namespace ForjaVkRec
 {
 	// GS thread: the draws' commands go to the queue now. Only FrameBoundary changes it, with the queue empty.
 	bool g_on = false;
+	std::atomic<bool> g_more{false}; // 383 in the app (GSDeviceVK.h)
+	u32 g_direct = 0;
 
 	enum Op : u32
 	{
@@ -55,6 +66,9 @@ namespace ForjaVkRec
 		OP_IMAGE_BARRIER,
 		OP_DRAW,
 		OP_DRAW_INDEXED,
+		OP_BEGIN_RENDER_PASS, // 383 in the app, "Grabador completo": these three
+		OP_END_RENDER_PASS,
+		OP_CLEAR_ATTACHMENTS,
 	};
 
 	// Every record starts with this and is a multiple of 16 bytes, so a wrap header always fits before the ring's end.
@@ -96,6 +110,9 @@ namespace ForjaVkRec
 	};
 	struct RDraw { Header h; u32 vertex_count, instance_count, first_vertex, first_instance; };
 	struct RDrawIndexed { Header h; u32 index_count, instance_count, first_index; s32 vertex_offset; u32 first_instance, pad; };
+	struct RBeginRenderPass { Header h; VkRenderPass pass; VkFramebuffer framebuffer; VkRect2D area; u32 clears; u32 pad[3]; }; // + VkClearValue[clears]
+	struct REndRenderPass { Header h; };
+	struct RClearAttachments { Header h; VkClearRect rect; u32 count; u32 pad; VkClearAttachment attachments[2]; };
 
 	// A Dragon Ball BT4 frame is ~2,150 draws of ~10 records (~250 bytes a draw): the ring holds about two, and every render
 	// pass change, upload or readback empties it anyway.
@@ -117,7 +134,7 @@ namespace ForjaVkRec
 	static std::atomic<int> s_core{-1};
 
 	// For the "GS recorder:" line, per interval. s_worker_ticks is the worker's; the rest the GS thread's.
-	static u32 s_draws = 0, s_records = 0, s_drains_waited = 0, s_room_waits = 0;
+	static u32 s_draws = 0, s_records = 0, s_drains_waited = 0, s_room_waits = 0, s_passes = 0;
 	static Common::Timer::Value s_drain_ticks = 0;
 	static std::atomic<Common::Timer::Value> s_worker_ticks{0};
 	static Common::Timer::Value s_interval_start = 0;
@@ -191,6 +208,23 @@ namespace ForjaVkRec
 				vkCmdDrawIndexed(h->cmd, r->index_count, r->instance_count, r->first_index, r->vertex_offset, r->first_instance);
 				break;
 			}
+			case OP_BEGIN_RENDER_PASS:
+			{
+				const auto* r = reinterpret_cast<const RBeginRenderPass*>(h);
+				const VkRenderPassBeginInfo info = {VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, r->pass, r->framebuffer, r->area, r->clears,
+					r->clears ? reinterpret_cast<const VkClearValue*>(r + 1) : nullptr};
+				vkCmdBeginRenderPass(h->cmd, &info, VK_SUBPASS_CONTENTS_INLINE);
+				break;
+			}
+			case OP_END_RENDER_PASS:
+				vkCmdEndRenderPass(h->cmd);
+				break;
+			case OP_CLEAR_ATTACHMENTS:
+			{
+				const auto* r = reinterpret_cast<const RClearAttachments*>(h);
+				vkCmdClearAttachments(h->cmd, r->count, r->attachments, 1, &r->rect);
+				break;
+			}
 			default:
 				break;
 		}
@@ -219,7 +253,18 @@ namespace ForjaVkRec
 		s_core.store(PS4ThreadAffinity::PinCurrentThreadToRecorder(), std::memory_order_relaxed);
 		for (;;)
 		{
-			s_sema.WaitForWorkWithSpin();
+			// 315 in the app, "Grabador despierto" (above g_forja_rec_awake_mode).
+			const int am = g_forja_rec_awake_mode.load(std::memory_order_relaxed);
+			const bool awake = (am == 1 || (am == 2 && g_forja_rec_awake_side.load(std::memory_order_relaxed) == 1)) &&
+							   s_core.load(std::memory_order_relaxed) == 5;
+			// 321: a nap is a wait that slept on the semaphore (the GS thread paid a kernel call to wake it), as the wait itself tells. The
+			// 318 timed it (over 2.002 / 0.052 ms): a spin the system interrupted, or work found at its very end, counted as naps too.
+			bool slept = false;
+			s_sema.WaitForWorkWithSpinNs(awake ? 2000000u : SPIN_TIME_NS, &slept);
+			g_forja_rec_waits.fetch_add(1, std::memory_order_relaxed);
+			if (slept)
+				g_forja_rec_naps.fetch_add(1, std::memory_order_relaxed);
+			g_forja_rec_core.store(s_core.load(std::memory_order_relaxed), std::memory_order_relaxed);
 			if (s_quit.load(std::memory_order_acquire))
 				break;
 			// 224 in the app: a change of the cores plan (L3+R3 > Núcleos) moves this thread too.
@@ -251,7 +296,7 @@ namespace ForjaVkRec
 		s_sema.Reset();
 		pthread_attr_t attr;
 		pthread_attr_init(&attr);
-		pthread_attr_setstacksize(&attr, 512 * 1024); // the driver's draw path, not deep
+		pthread_attr_setstacksize(&attr, 2048 * 1024); // 383: a pass's clear may make the driver compile its own shader here (512 KB before)
 		const int rc = pthread_create(&s_thread, &attr, WorkerMain, nullptr);
 		pthread_attr_destroy(&attr);
 		if (rc != 0)
@@ -527,14 +572,44 @@ namespace ForjaVkRec
 		s_sema.NotifyOfWork();
 	}
 
+	// 383 in the app, "Grabador completo" (GSDeviceVK.h, More): with it, the passes' beginnings and ends too.
+	static void CmdBeginRenderPass(VkCommandBuffer cmd, const VkRenderPassBeginInfo& info)
+	{
+		RBeginRenderPass* r = Begin<RBeginRenderPass>(OP_BEGIN_RENDER_PASS, cmd, info.clearValueCount * static_cast<u32>(sizeof(VkClearValue)));
+		r->pass = info.renderPass;
+		r->framebuffer = info.framebuffer;
+		r->area = info.renderArea;
+		r->clears = info.clearValueCount;
+		if (info.clearValueCount)
+			std::memcpy(r + 1, info.pClearValues, info.clearValueCount * sizeof(VkClearValue));
+		Commit(r->h);
+		s_passes++;
+	}
+	static void CmdEndRenderPass(VkCommandBuffer cmd)
+	{
+		Commit(Begin<REndRenderPass>(OP_END_RENDER_PASS, cmd)->h);
+	}
+	static void CmdClearAttachments(VkCommandBuffer cmd, u32 count, const VkClearAttachment* attachments, const VkClearRect& rect)
+	{
+		RClearAttachments* r = Begin<RClearAttachments>(OP_CLEAR_ATTACHMENTS, cmd);
+		r->rect = rect;
+		r->count = count;
+		std::memcpy(r->attachments, attachments, count * sizeof(VkClearAttachment));
+		Commit(r->h);
+	}
+	void QueueImageBarrier(VkCommandBuffer cmd, VkPipelineStageFlags src_stages, VkPipelineStageFlags dst_stages, const VkImageMemoryBarrier& barrier)
+	{
+		CmdImageBarrier(cmd, src_stages, dst_stages, 0, barrier, true);
+	}
+
 	static void LogInterval(double seconds)
 	{
 		const double worker_ms = Common::Timer::ConvertValueToMilliseconds(s_worker_ticks.exchange(0, std::memory_order_relaxed));
 		ProbeLog("GS recorder: interval=%.3f on=%d core=%d draws=%u records=%u drains_waited=%u drain_wait_ms=%.2f "
-				 "worker_busy_ms=%.2f room_waits=%u\n",
+				 "worker_busy_ms=%.2f room_waits=%u passes=%u\n",
 			seconds, g_on ? 1 : 0, s_core.load(std::memory_order_relaxed), s_draws, s_records, s_drains_waited,
-			Common::Timer::ConvertValueToMilliseconds(s_drain_ticks), worker_ms, s_room_waits);
-		s_draws = s_records = s_drains_waited = s_room_waits = 0;
+			Common::Timer::ConvertValueToMilliseconds(s_drain_ticks), worker_ms, s_room_waits, s_passes);
+		s_draws = s_records = s_drains_waited = s_room_waits = s_passes = 0;
 		s_drain_ticks = 0;
 	}
 

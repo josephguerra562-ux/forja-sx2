@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#if defined(PCSX2_PS4)
+#include "ForjaSinEE.h" // 344 in the app
+#endif
 #include "Hardware.h"
 #include "MTVU.h"
 
@@ -302,6 +305,16 @@ __fi u32 dmacRead32( u32 mem )
 template< uint page >
 __fi bool dmacWrite32( u32 mem, mem32_t& value )
 {
+#if defined(PCSX2_PS4)
+	// 344 in the app, "Cadena sin el EE": the game writes the VIF1's channel with a chain running: the usual way until its end.
+	if (g_forja_sinee_viva && (mem & ~0xffu) == 0x10009000u) [[unlikely]]
+		ForjaSinEE::Toca();
+#endif
+	if constexpr (page == 0x0d || page == 0x0e) // 410 in the app: its event, as before (or its end, if it was due)
+	{
+		if (g_forja_spr_pend) [[unlikely]]
+			ForjaSprMira(0);
+	}
 	// DMA Writes are invalid to everything except the STR on CHCR when it is busy
 	// However this isn't completely confirmed and this might vary depending on if
 	// using chain or normal modes, DMA's may be handled internally.

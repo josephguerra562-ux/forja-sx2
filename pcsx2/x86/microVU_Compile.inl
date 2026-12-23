@@ -833,6 +833,8 @@ static void* mVUcompileBlock(microVU& mVU, u32 startPC, uptr pState)
 		if (curI & _Tbit_)
 		{
 			mVUup.tBit = true;
+			if (isVU1)
+				g_forja_vu1_bit_t.store(true, std::memory_order_relaxed); // 445 in the app: ForjaSinEE.cpp
 		}
 		mVUsetCycles(mVU);
 		// Update XGKick information

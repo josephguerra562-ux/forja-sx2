@@ -66,6 +66,11 @@ void Threading::WorkSema::WaitForWork()
 
 void Threading::WorkSema::WaitForWorkWithSpin()
 {
+	WaitForWorkWithSpinNs(SPIN_TIME_NS);
+}
+
+u32 Threading::WorkSema::WaitForWorkWithSpinNs(u32 spin_ns, bool* slept)
+{
 	s32 value = m_state.load(std::memory_order_relaxed);
 	pxAssert(!IsDead(value));
 	while (IsReadyForSleep(value))
@@ -81,10 +86,12 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 	u32 waited = 0;
 	while (value < 0)
 	{
-		if (waited > SPIN_TIME_NS)
+		if (waited > spin_ns)
 		{
 			if (!m_state.compare_exchange_weak(value, STATE_SLEEPING, std::memory_order_relaxed))
 				continue;
+			if (slept) // 321
+				*slept = true;
 			m_sema.Wait();
 			break;
 		}
@@ -93,6 +100,7 @@ void Threading::WorkSema::WaitForWorkWithSpin()
 	}
 	// Clear back to STATE_RUNNING_0 (but preserve waiting empty flag)
 	m_state.fetch_and(STATE_FLAG_WAITING_EMPTY, std::memory_order_acquire);
+	return waited;
 }
 
 bool Threading::WorkSema::WaitForEmpty()

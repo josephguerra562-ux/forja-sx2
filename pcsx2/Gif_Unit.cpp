@@ -11,6 +11,17 @@ OrbisGifFakeCounts g_orbis_gif_fake; // vk-285-90 (Gif_Unit.h); before gifUnit, 
 Gif_Unit gifUnit;
 std::atomic<u32> g_forja_gif_exceeded{0}; // Forja SX2 (compilation 61): Gif_Unit.h, GetGSPacketSize
 std::atomic<bool> g_forja_xgkick_one{false}; // 218 in the app (Gif_Unit.h)
+std::atomic<int> g_forja_vu1_ligero{0}; // 379 in the app (Gif_Unit.h)
+u32 g_forja_quick_checked = 0, g_forja_quick_wrong = 0;
+alignas(64) s32 g_forja_pend_read = 0;
+s32 g_forja_pend = 0;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Winvalid-offsetof"
+void Gif_Path::ForjaLayout()
+{
+	static_assert(offsetof(Gif_Path, mtvu) + sizeof(Gif_Path_MTVU) == sizeof(Gif_Path), "mtvu must be last: save states");
+}
+#pragma clang diagnostic pop
 std::atomic<u64> g_forja_xgk_packets{0}, g_forja_xgk_ad{0}, g_forja_xgk_handler{0};
 
 // Returns true on stalling SIGNAL

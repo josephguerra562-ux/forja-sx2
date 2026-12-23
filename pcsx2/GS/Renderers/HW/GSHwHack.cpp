@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "GS/ForjaClearOnce.h"
 #include "GS/Renderers/HW/GSRendererHW.h"
 #include "GS/Renderers/HW/GSHwHack.h"
 #include "GS/GSGL.h"
@@ -260,6 +261,7 @@ void GSHwHack::ForjaClearZByBlocks(GSRendererHW& r, const GSOffset& off, const G
 	const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[off.psm()];
 	u32* const vm = r.m_mem.vm32();
 	const u32 keep = psm.fmt == GSLocalMemory::PSM_FMT_24 ? 0xff000000u : 0u; // what ClearGSLocalMemory keeps of a depth word
+	ForjaClearOnce::Reset(); // 378 in the app
 	const GSOffset o = off.assertSizesMatch(GSLocalMemory::swizzle32);
 	const auto clear_pixel = [vm, keep](u32 at) { vm[at] &= keep; };
 	for (int yb = rect.y & ~7; yb < rect.w; yb += 8)
@@ -659,6 +661,7 @@ bool GSHwHack::GSC_GuitarHero(GSRendererHW& r, int& skip)
 					continue;
 				const u64 work_t0 = Common::Timer::GetCurrentValue();
 				u8* const vm = r.m_mem.vm8();
+				ForjaClearOnce::Reset(); // 378 in the app
 				size_t from = 0;
 				for (u32 bit = 0; bit < 64; bit++)
 				{
@@ -1524,6 +1527,7 @@ bool GSHwHack::OI_PointListPalette(GSRendererHW& r, GSTexture* rt, GSTexture* ds
 				continue;
 			const u32 c = vi.RGBAQ.U32[0];
 			r.m_mem.WritePixel32(x, y, c, FBP, FBW);
+			ForjaClearOnce::Reset(); // 378 in the app
 		}
 		g_texture_cache->InvalidateVideoMem(r.m_context->offset.fb, r.m_r);
 		return false;

@@ -7,6 +7,7 @@
 #include "Common.h"
 #include "Sif.h"
 #include "IopHw.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 _sif sif0;
 extern void ForjaCodeLoaded(u32 addr, u32 bytes) __attribute__((weak)); // compilation 141 (x86/ix86-32/iR5900.cpp)
@@ -347,6 +348,7 @@ __fi void  EEsif0Interrupt()
 
 __fi void dmaSIF0()
 {
+	ForjaIop::JuntarYAtender(ForjaIop::kSif0); // 336 in the app: it moves the IOP's side too
 	SIF_LOG("dmaSIF0 %s", sif0ch.cmqt_to_str().c_str());
 
 	if (sif0.fifo.readPos != sif0.fifo.writePos)

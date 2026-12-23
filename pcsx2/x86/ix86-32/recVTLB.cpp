@@ -463,7 +463,7 @@ void vtlb_DynGenDispatchers()
 // Recompiled input registers:
 //   ecx - source address to read from
 //   Returns read value in eax.
-int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc)
+int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc, s16 disp)
 {
 	pxAssume(bits <= 64);
 
@@ -521,16 +521,16 @@ int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_Rea
 		switch (bits)
 		{
 		case 8:
-			sign ? xMOVSX(x86reg, ptr8[RFASTMEMBASE + x86addr]) : xMOVZX(xRegister32(x86reg), ptr8[RFASTMEMBASE + x86addr]);
+			sign ? xMOVSX(x86reg, ptr8[RFASTMEMBASE + x86addr + disp]) : xMOVZX(xRegister32(x86reg), ptr8[RFASTMEMBASE + x86addr + disp]);
 			break;
 		case 16:
-			sign ? xMOVSX(x86reg, ptr16[RFASTMEMBASE + x86addr]) : xMOVZX(xRegister32(x86reg), ptr16[RFASTMEMBASE + x86addr]);
+			sign ? xMOVSX(x86reg, ptr16[RFASTMEMBASE + x86addr + disp]) : xMOVZX(xRegister32(x86reg), ptr16[RFASTMEMBASE + x86addr + disp]);
 			break;
 		case 32:
-			sign ? xMOVSX(x86reg, ptr32[RFASTMEMBASE + x86addr]) : xMOV(xRegister32(x86reg), ptr32[RFASTMEMBASE + x86addr]);
+			sign ? xMOVSX(x86reg, ptr32[RFASTMEMBASE + x86addr + disp]) : xMOV(xRegister32(x86reg), ptr32[RFASTMEMBASE + x86addr + disp]);
 			break;
 		case 64:
-			xMOV(x86reg, ptr64[RFASTMEMBASE + x86addr]);
+			xMOV(x86reg, ptr64[RFASTMEMBASE + x86addr + disp]);
 			break;
 
 			jNO_DEFAULT
@@ -542,7 +542,7 @@ int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_Rea
 		x86_dest_reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0);
 		codeStart = x86Ptr;
 		const xRegisterSSE xmmreg(x86_dest_reg);
-		xMOVSSZX(xmmreg, ptr32[RFASTMEMBASE + x86addr]);
+		xMOVSSZX(xmmreg, ptr32[RFASTMEMBASE + x86addr + disp]);
 	}
 
 	const u32 padding = LOADSTORE_PADDING - std::min<u32>(static_cast<u32>(x86Ptr - codeStart), 5);
@@ -552,7 +552,7 @@ int vtlb_DynGenReadNonQuad(u32 bits, bool sign, bool xmm, int addr_reg, vtlb_Rea
 	vtlb_AddLoadStoreInfo((uptr)codeStart, static_cast<u32>(x86Ptr - codeStart),
 		pc, GetAllocatedGPRBitmask(), GetAllocatedXMMBitmask(),
 		static_cast<u8>(addr_reg), static_cast<u8>(x86_dest_reg),
-		static_cast<u8>(bits), sign, true, xmm);
+		static_cast<u8>(bits), sign, true, xmm, disp);
 
 	return x86_dest_reg;
 }
@@ -869,7 +869,7 @@ int vtlb_DynGenReadQuad_Const(u32 bits, u32 addr_const, vtlb_ReadRegAllocCallbac
 //////////////////////////////////////////////////////////////////////////////////////////
 //                            Dynarec Store Implementations
 
-void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
+void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg, s16 disp)
 {
 #ifdef LOG_STORES
 	{
@@ -956,16 +956,16 @@ void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
 		switch (sz)
 		{
 		case 8:
-			xMOV(ptr8[RFASTMEMBASE + vaddr_reg], xRegister8(xRegister32(value_reg)));
+			xMOV(ptr8[RFASTMEMBASE + vaddr_reg + disp], xRegister8(xRegister32(value_reg)));
 			break;
 		case 16:
-			xMOV(ptr16[RFASTMEMBASE + vaddr_reg], xRegister16(value_reg));
+			xMOV(ptr16[RFASTMEMBASE + vaddr_reg + disp], xRegister16(value_reg));
 			break;
 		case 32:
-			xMOV(ptr32[RFASTMEMBASE + vaddr_reg], xRegister32(value_reg));
+			xMOV(ptr32[RFASTMEMBASE + vaddr_reg + disp], xRegister32(value_reg));
 			break;
 		case 64:
-			xMOV(ptr64[RFASTMEMBASE + vaddr_reg], xRegister64(value_reg));
+			xMOV(ptr64[RFASTMEMBASE + vaddr_reg + disp], xRegister64(value_reg));
 			break;
 
 			jNO_DEFAULT
@@ -977,10 +977,10 @@ void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
 		switch (sz)
 		{
 		case 32:
-			xMOVSS(ptr32[RFASTMEMBASE + vaddr_reg], xRegisterSSE(value_reg));
+			xMOVSS(ptr32[RFASTMEMBASE + vaddr_reg + disp], xRegisterSSE(value_reg));
 			break;
 		case 128:
-			xMOVAPS(ptr128[RFASTMEMBASE + vaddr_reg], xRegisterSSE(value_reg));
+			xMOVAPS(ptr128[RFASTMEMBASE + vaddr_reg + disp], xRegisterSSE(value_reg));
 			break;
 
 			jNO_DEFAULT
@@ -994,7 +994,7 @@ void vtlb_DynGenWrite(u32 sz, bool xmm, int addr_reg, int value_reg)
 	vtlb_AddLoadStoreInfo((uptr)codeStart, static_cast<u32>(x86Ptr - codeStart),
 		pc, GetAllocatedGPRBitmask(), GetAllocatedXMMBitmask(),
 		static_cast<u8>(addr_reg), static_cast<u8>(value_reg),
-		static_cast<u8>(sz), false, false, xmm);
+		static_cast<u8>(sz), false, false, xmm, disp);
 }
 
 
@@ -1137,10 +1137,11 @@ void vtlb_DynV2P()
 }
 
 extern bool g_forja_cycle_reg_active; // iR5900.cpp (215 in the app)
+extern bool g_forja_short_exits_active; // ditto (423 in the app)
 
 void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, u32 guest_addr,
 	u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register,
-	u8 size_in_bits, bool is_signed, bool is_load, bool is_xmm)
+	u8 size_in_bits, bool is_signed, bool is_load, bool is_xmm, s16 disp)
 {
 	static constexpr u32 GPR_SIZE = 8;
 	static constexpr u32 XMM_SIZE = 16;
@@ -1158,7 +1159,7 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		address_register, data_register, size_in_bits, is_signed, is_load);
 #endif
 
-	u8* thunk = recBeginThunk();
+	u8* thunk = recBeginThunk(guest_pc);
 
 	// save regs
 	u32 num_gprs = 0;
@@ -1203,6 +1204,12 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 				stack_offset += GPR_SIZE;
 			}
 		}
+	}
+
+	if (disp != 0) // 425 in the app: the access added it; from here on the address is in arg1
+	{
+		xLEA(arg1regd, ptr32[xAddressReg(address_register) + disp]);
+		address_register = static_cast<u8>(arg1id);
 	}
 
 	if (is_load)
@@ -1282,7 +1289,8 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 	}
 
 	// 215 in the app, "Reloj en registro" (iR5900.cpp): the handler is C (an I/O read may move the clock on) and r11 isn't saved.
-	if (g_forja_cycle_reg_active)
+	// 423 in the app: with "Salidas cortas" the call above already did.
+	if (g_forja_cycle_reg_active && !g_forja_short_exits_active)
 		xMOV(r11, ptr64[&cpuRegs.cycle]);
 	xJMP((void*)(code_address + code_size));
 

@@ -1126,8 +1126,8 @@ tr: Yes (slower: this game does not need it)
 es: FPU exacto:  < %s >
 tr: Exact FPU:  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: Test: the game's decimal math, exact but slower. The game database turns it on in some games (Bully) for one specific detail. On No it can run faster; if something goes wrong, set it back to Yes. Saved for this game
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: The game's decimal math, exact but slower. Some games need it at one specific moment: in Bully, set it to Yes to take the bottle from the trophy case (chapter 2, Hattrick vs Galloway), then back to No. Saved for this game
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: Fast IOP writes:  < %s >
@@ -1185,6 +1185,18 @@ tr: Light graphics:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Test: textures without their distance levels (mipmaps) and the minimum colour blending, so the GS has less work. Far things look grainier and the water may change colour. Saved for this game
+
+es: Medir
+tr: Measure
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: Repeated draw:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: Test (322): when the game repeats a draw with the same state as the previous one (Dragon Ball), the GS can skip the texture search and the draw setup. Measure only counts and compares, without changing anything; Yes uses it; A/B alternates it every two windows to measure it. If it finds a difference, it turns itself off until the game restarts. Saved for this game
 
 es: Código listo al arrancar:  < %s >
 tr: Code ready at start:  < %s >
@@ -1332,6 +1344,9 @@ tr: In the videos
 
 es: %d/%m a las %H:%M
 tr: %d/%m at %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: Automatic test: step %d of %d
 
 es: Reportar este juego:  < %s >
 tr: Report this game:  < %s >
@@ -1620,3 +1635,9 @@ tr: Fewer effects: screen passes (experimental)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Removes effects the game draws in separate images (glow, blur, reflections). If something important is missing, turn it off
+
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS where possible:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: The game makes at most 30 frames per second. With Yes, where the console can manage it goes above 30, up to 60, at the same speed. If something in the game acts strangely, or you prefer an even 30, set it to No. Saved for this game

@@ -1126,8 +1126,8 @@ tr: Evet (daha yavaş: bu oyun buna ihtiyaç duymaz)
 es: FPU exacto:  < %s >
 tr: Hassas FPU:  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: Test: Oyunun ondalıklı hesapları, tam doğru ama daha yavaş. Oyun veritabanı bunu bazı oyunlarda (Bully) belirli bir ayrıntı için açar. Hayır'da daha hızlı çalışabilir; bir sorun olursa Evet'e geri alın. Bu oyun için kaydedilir
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: Oyunun ondalık hesapları, kesin ama daha yavaş. Bazı oyunlar belirli bir anda bunlara ihtiyaç duyar: Bully içinde kupa vitrinindeki şişeyi almak için Evet yap (bölüm 2, Hattrick ve Galloway), sonra Hayır değerine dön. Bu oyun için kaydedilir
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: Hızlı IOP yazmaları:  < %s >
@@ -1185,6 +1185,18 @@ tr: Hafif grafik:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Test: dokular uzak seviyeleri (mipmap) olmadan ve renk karışımı en düşükte, GS'nin işi azalsın diye. Uzaktakiler daha grenli görünür ve suyun rengi değişebilir. Bu oyun için kaydedilir
+
+es: Medir
+tr: Ölç
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: Tekrarlanan çizim:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: Deneme (322): oyun bir çizimi öncekiyle aynı durumla tekrarladığında (Dragon Ball), GS doku aramasını ve çizim hazırlığını atlayabilir. Ölç yalnızca sayar ve karşılaştırır, hiçbir şeyi değiştirmez; Evet kullanır; A/B ölçmek için her iki pencerede bir değiştirir. Bir fark bulursa oyun yeniden başlayana kadar kendini kapatır. Bu oyun için kaydedilir
 
 es: Código listo al arrancar:  < %s >
 tr: Başlangıçta hazır kod:  < %s >
@@ -1332,6 +1344,9 @@ tr: Videolarda
 
 es: %d/%m a las %H:%M
 tr: %d.%m, %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: Otomatik test: adım %d / %d
 
 es: Reportar este juego:  < %s >
 tr: Bu oyunu bildir:  < %s >
@@ -1620,3 +1635,9 @@ tr: Daha az efekt: ekran geçişleri (deneysel)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Oyunun ayrı görüntülerde çizdiği efektleri kaldırır (parlama, bulanıklık, yansıma). Önemli bir şey eksilirse kapat
+
+es: 60 FPS donde quepa:  < %s >
+tr: Mümkün olan yerde 60 FPS:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Oyun saniyede en fazla 30 kare yapar. Evet ile, konsolun yettiği yerlerde aynı hızda 30 üzerine, 60 kareye kadar çıkar. Oyunda bir şey garip davranırsa veya sabit 30 istersen Hayır yap. Bu oyun için kaydedilir

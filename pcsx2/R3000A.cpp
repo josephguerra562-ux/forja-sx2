@@ -14,6 +14,7 @@
 #include "IopDma.h"
 #include "CDVD/Ps1CD.h"
 #include "CDVD/CDVD.h"
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 using namespace R3000A;
 
@@ -28,6 +29,7 @@ u32 g_psxHasConstReg, g_psxFlushedConstReg;
 // is true, even if it's already running ahead a bit.
 bool iopEventAction = false;
 
+extern u8 g_forja_ev_long_on; // R5900.cpp (303 in the app, "Eventos a la larga": the IOP's own wait 768 IOP cycles on its side B)
 #if defined(PCSX2_PS4_VM_BOOT)
 // Forja SX2 (compilation 67): in a movie the EE stops for ~430,000 events a second (Tales of the Abyss, 2026-10-20), and at every
 // one it ran the IOP to catch up and its event test, while the IOP sat in its idle loop at almost every look (41 of 45 heartbeats
@@ -344,9 +346,31 @@ bool ForjaIopMayWait(s32 ee_behind)
 	}
 	if (need >= next)
 		return false;
-	psxRegs.iopNextEventCycle = std::min<u64>(next, need + 384); // iopWaitCycles, past the time it is left behind
+	psxRegs.iopNextEventCycle = std::min<u64>(next, need + (g_forja_ev_long_on ? 768 : 384)); // iopWaitCycles (303: 768), past the time it is left behind
 	g_forja_iop_cap_moved++;
 	return true;
+}
+
+// 310 in the app, "Uniones sin la espera del IOP" (R5900.cpp ForjaJoinPastIopWait): may a VIF1 or GIF step join the event scan though
+// the IOP's next event test comes before it? Only when that event test is just the IOP's wait (384/768 IOP cycles with nothing due,
+// not an event), no interrupt waits for it, its real next event (its counters, its scheduled events) comes after the time it would
+// catch up to, and it is left behind by fewer than 8192 EE cycles (the 246's limit) -- the same tests as ForjaIopMayWait.
+bool ForjaIopOnlyItsWait(s64 ee_owed)
+{
+	if (ee_owed <= 0 || ee_owed >= 8192 || PSXCLK != 36864000 || (psxHu32(HW_ICFG) & (1 << 3)))
+		return false;
+	if (g_forja_iop_why_file != kForjaIopWaitWhy)
+		return false;
+	if (psxHu32(HW_ICTRL) != 0 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) != 0)
+		return false;
+	const u64 need = psxRegs.cycle + (static_cast<u64>(ee_owed) + 7) / 8 + 8;
+	u64 next = psxNextStartCounter + static_cast<u64>(static_cast<s64>(psxNextDeltaCounter));
+	for (u32 m = psxRegs.interrupt; m != 0; m &= m - 1)
+	{
+		const int n = __builtin_ctz(m);
+		next = std::min<u64>(next, psxRegs.sCycle[n] + static_cast<u64>(static_cast<s64>(psxRegs.eCycle[n])));
+	}
+	return need < next;
 }
 #endif
 
@@ -453,6 +477,18 @@ __fi int psxRemainingCycles(IopEventId n)
 __fi void PSX_INT( IopEventId n, s32 ecycle, const char* why_file, int why_line )
 {
 #if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaIop::EnHilo()) [[unlikely]] // 336 in the app
+	{
+		if (ForjaIop::SoyElIop()) // its own event, in its own time: the EE has nothing to schedule
+		{
+			psxRegs.interrupt |= 1 << n;
+			psxRegs.sCycle[n] = psxRegs.cycle;
+			psxRegs.eCycle[n] = ecycle;
+			psxSetNextBranchDelta(ecycle, why_file, why_line);
+			return;
+		}
+		ForjaIop::Tocado();
+	}
 	// Forja SX2 (compilation 67): scheduled by the EE while the IOP sleeps behind it: from the EE's time, as with the IOP in step,
 	// and the IOP catches up at the EE's next event, soon.
 	if (g_forja_iop_sleep_lag != 0)
@@ -542,7 +578,7 @@ static __fi void _psxTestInterrupts()
 
 __ri void iopEventTest()
 {
-	psxRegs.iopNextEventCycle = psxRegs.cycle + iopWaitCycles;
+	psxRegs.iopNextEventCycle = psxRegs.cycle + (g_forja_ev_long_on ? iopWaitCycles * 2 : iopWaitCycles); // 303 in the app
 	g_forja_iop_why_file = kForjaIopWaitWhy; // 206 in the app (246: one literal, ForjaIopMayWait compares it)
 	g_forja_iop_why_line = 0;
 
@@ -585,6 +621,17 @@ void iopTestIntc()
 {
 	if( psxHu32(HW_ICTRL) == 0 ) return;
 	if( (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) == 0 ) return;
+
+	if (ForjaIop::EnHilo()) [[unlikely]] // 336 in the app
+	{
+		if (ForjaIop::SoyElIop()) // in its turn, as below with the event test active
+		{
+			if (!iopEventTestIsActive)
+				psxSetNextBranchDelta(2);
+			return;
+		}
+		ForjaIop::Tocado();
+	}
 
 	if( !eeEventTestIsActive )
 	{

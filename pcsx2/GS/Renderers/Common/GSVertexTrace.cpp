@@ -32,7 +32,7 @@ namespace
 	// out could only change a minimum or maximum the check would see.
 	alignas(16) u16 s_forja_used[65536];
 
-	u32 ForjaUsedVertices(const u16* index, int count, int v_count)
+	u32 ForjaUsedVertices(const u16* index, int count, int v_count, u16* const s_forja_used)
 	{
 		(void)v_count;
 		int highest = -1;
@@ -82,12 +82,13 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 	if (forja_once && iip && primclass == GS_TRIANGLE_CLASS && m_state->PRIM->PRIM == GS_TRIANGLESTRIP && i_count >= 6 &&
 		v_count > 0 && v_count <= 65536)
 	{
-		const u32 unique = ForjaUsedVertices(index, i_count, v_count);
+		u16* const used = m_forja_used_buffer ? m_forja_used_buffer : s_forja_used; // 378 in the app: the front thread has its own
+		const u32 unique = ForjaUsedVertices(index, i_count, v_count, used);
 		if (unique * 3 <= static_cast<u32>(i_count) * 2)
 		{
 			if (forja_once == 2)
 			{
-				m_fmm[color][fst][tme][iip][primclass](*this, vertex, s_forja_used, static_cast<int>(unique));
+				m_fmm[color][fst][tme][iip][primclass](*this, vertex, used, static_cast<int>(unique));
 				g_forja_gs_vt_once_draws.fetch_add(1, std::memory_order_relaxed);
 				g_forja_gs_vt_once_saved.fetch_add(static_cast<u32>(i_count) - unique, std::memory_order_relaxed);
 			}
@@ -96,7 +97,7 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 				m_fmm[color][fst][tme][iip][primclass](*this, vertex, index, i_count);
 				const Vertex old_min = m_min, old_max = m_max;
 				const u32 old_nan = nan.value;
-				m_fmm[color][fst][tme][iip][primclass](*this, vertex, s_forja_used, static_cast<int>(unique));
+				m_fmm[color][fst][tme][iip][primclass](*this, vertex, used, static_cast<int>(unique));
 				const u32 which = !ForjaSameFloats(old_min.p, m_min.p) || !ForjaSameFloats(old_max.p, m_max.p) ? 1 :
 								  !ForjaSameFloats(old_min.t, m_min.t) || !ForjaSameFloats(old_max.t, m_max.t) ? 2 :
 								  !old_min.c.eq(m_min.c) || !old_max.c.eq(m_max.c)                           ? 3 :
@@ -225,6 +226,48 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 				break;
 		}
 	}
+}
+
+// 378 in the app, "Traza delante". The filter and the LOD are only worked out with a texture: without one they stay as they were.
+void GSVertexTrace::ForjaGive(ForjaResult& r) const
+{
+	r.min = m_min;
+	r.max = m_max;
+	r.lod = m_lod;
+	r.eq = m_eq.value;
+	r.nan = nan.value;
+	r.filter = m_filter.mmag | (m_filter.mmin << 1) | (m_filter.linear << 2) | (m_filter.opt_linear << 3);
+	r.primclass = static_cast<u32>(m_primclass);
+	r.accurate_stq = m_accurate_stq;
+	r.pad = 0;
+}
+
+void GSVertexTrace::ForjaTake(const ForjaResult& r, bool tme)
+{
+	m_primclass = static_cast<GS_PRIM_CLASS>(r.primclass);
+	m_min = r.min;
+	m_max = r.max;
+	m_eq.value = r.eq;
+	nan.value = r.nan;
+	m_alpha.valid = false;
+	m_accurate_stq |= r.accurate_stq != 0;
+	if (tme)
+	{
+		m_filter.mmag = r.filter & 1;
+		m_filter.mmin = (r.filter >> 1) & 1;
+		m_filter.linear = (r.filter >> 2) & 1;
+		m_filter.opt_linear = (r.filter >> 3) & 1;
+		m_lod = r.lod;
+	}
+}
+
+bool GSVertexTrace::ForjaSame(const ForjaResult& r, bool tme) const
+{
+	ForjaResult mine;
+	ForjaGive(mine);
+	const auto same = [](const Vertex& a, const Vertex& b) { return a.c.eq(b.c) && std::memcmp(&a.p, &b.p, 16) == 0 && std::memcmp(&a.t, &b.t, 16) == 0; };
+	return same(mine.min, r.min) && same(mine.max, r.max) && mine.eq == r.eq && mine.nan == r.nan && mine.primclass == r.primclass &&
+		(!tme || mine.filter == r.filter);
 }
 
 void GSVertexTrace::CorrectDepthTrace(const void* vertex, int count)

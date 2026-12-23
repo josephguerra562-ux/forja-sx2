@@ -23,6 +23,10 @@
 #include "Memory.h"
 #include "OrbisEEProf.h" // compilation 110: g_orbis_ee_waiting
 #include "ForjaGsPhase.h"
+#include "ForjaSinEE.h" // 344 in the app (test version)
+#include "ForjaGsRepeat.h" // 322 in the app (test version)
+#include "ForjaGsPares.h" // 333 in the app (test version)
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 #include "ps4/core/ForjaFlipThread.h" // 154 in the app
 #include "ps4/core/TelemetryPS4.h" // 233 in the app: the one-second line for the PC's live dashboard
 extern std::atomic<u64> g_forja_disc_reads, g_forja_disc_read_ns, g_forja_disc_read_max_ns; // pcsx2/CDVD/ThreadedFileReader.cpp (156)
@@ -190,6 +194,7 @@ static void ForjaStartEePcMeter()
 		pthread_detach(thread);
 }
 extern void ForjaLogFramePacing(); // compilation 65: ps4/core/GSRendererPS4.cpp, the frame pacing meter
+extern u32 ForjaGsLeftOutTotal();   // 321 in the app: there too, the frames Saltar cuadros left out so far (GS thread)
 extern bool g_orbis_fg_movie;   // pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp: a movie playing (main.cpp sets it)
 extern bool g_orbis_fg_engaged; // ...and frame generation generating now
 extern bool g_orbis_fg_wanted;
@@ -205,6 +210,27 @@ extern unsigned long long g_forja_ee_limiter_ticks[3]; // pcsx2/VMManager.cpp (2
 extern std::atomic<int> g_forja_copia_ab; // pcsx2/MTVU.cpp (258 in the app, "Copia A/B")
 extern int g_forja_iop_inline_mode; // pcsx2/x86/iR3000A.cpp (296 in the app, "Escrituras del IOP en línea")
 extern u8 g_forja_iop_inline_on;
+extern int g_forja_ev_long_mode; // pcsx2/R5900.cpp (303 in the app, "Eventos a la larga")
+extern u8 g_forja_ev_long_on;
+extern u64 g_forja_ev_long_used, g_forja_ev_long_short;
+extern int g_forja_gif_join_mode; // pcsx2/R5900.cpp (306 in the app, "GIF en menos turnos")
+namespace ForjaGsDos { extern std::atomic<int> g_key, g_want; extern int g_mode; extern std::atomic<u64> g_vu_look_ns; } // pcsx2/GS/ForjaGsDosHilos.h (335, "GS en dos hilos")
+// 315/318 in the app, "Grabador despierto" (pcsx2/GS/Renderers/Vulkan/ForjaVkRecorder.h).
+extern std::atomic<int> g_forja_rec_awake_mode, g_forja_rec_awake_side, g_forja_rec_core;
+extern std::atomic<u64> g_forja_rec_naps, g_forja_rec_waits;
+extern u8 g_forja_gif_join_on;
+extern int g_forja_join_iopwait_mode; // pcsx2/R5900.cpp (310 in the app, "Uniones sin la espera del IOP")
+extern u8 g_forja_join_iopwait_on;
+extern u64 g_forja_join_iopwait_vif1, g_forja_join_iopwait_gif, g_forja_join_iopwait_real;
+extern u64 g_forja_vif1_fused; // pcsx2/R5900.cpp (151: the VIF1's steps joined)
+extern u64 g_forja_gif_joined, g_forja_gif_not_joined[6];
+extern std::atomic<u64> g_orbis_ee_evtests; // pcsx2/R5900.cpp (the EE's event tests; 308: counted in the A/B lines, by side)
+extern int g_forja_hlines_mode; // pcsx2/Counters.cpp (307 in the app, "Líneas sin parar")
+extern u8 g_forja_hlines_on;
+extern u64 g_forja_hlines_late, g_forja_hlines_free, g_forja_hlines_heard;
+extern u32 g_forja_hlines_who;
+extern u64 g_forja_hclock_far, g_forja_hclock_lines; // pcsx2/Counters.cpp (309 in the app, "Líneas con reloj")
+extern void ForjaHclockPeek(u32 out[3]);
 extern u64 g_forja_vif_inner_codes; // pcsx2/Vif_Transfer.cpp (212 in the app)
 extern void OrbisEEStats(u64 out[8]); // pcsx2/MTVU.cpp ([2]: the VU1's programs, Gif_Unit's fast way)
 extern unsigned long long g_forja_gif_wait_ticks[3];
@@ -422,6 +448,37 @@ void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>&)
 	// No persistent settings storage on PS4; use defaults.
 }
 
+// 321 in the app: PerformanceMetrics' values (recomputed every ~0.5 s) added up weighted by time: ForjaTelemetryLive's sum, taken out of it
+// so the "Window means (321):" line has it every 5 s too, telemetry or not (the "Performance:" line copies only the last half second).
+struct ForjaTimeMeans
+{
+	enum { kHz, kSpeed, kFps, kFrameMs, kEe, kEeMs, kVu1, kVu1Ms, kGs, kGsMs, kGpu, kGpuMs, kEeExact, kVu1Exact, kCount };
+	double sum[kCount] = {}, weight[kCount] = {};
+	void Clear()
+	{
+		std::fill(std::begin(sum), std::end(sum), 0.0);
+		std::fill(std::begin(weight), std::end(weight), 0.0);
+	}
+	// PerformanceMetrics' values of the update just made, weighted by dt seconds (a value that isn't a number is left out).
+	void Add(double dt)
+	{
+		const double values[kCount] = {PerformanceMetrics::GetFPS(), PerformanceMetrics::GetSpeed(), PerformanceMetrics::GetInternalFPS(),
+			PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetCPUThreadAverageTime(),
+			PerformanceMetrics::GetVUThreadUsage(), PerformanceMetrics::GetVUThreadAverageTime(), PerformanceMetrics::GetGSThreadUsage(),
+			PerformanceMetrics::GetGSThreadAverageTime(), PerformanceMetrics::GetGPUUsage(), PerformanceMetrics::GetGPUAverageTime(),
+			PerformanceMetrics::GetCPUThreadUsageExact(), PerformanceMetrics::GetVUThreadUsageExact()};
+		for (int i = 0; i < kCount; i++)
+		{
+			if (std::isfinite(values[i]) && dt > 0.0)
+			{
+				sum[i] += values[i] * dt;
+				weight[i] += dt;
+			}
+		}
+	}
+	double Mean(int i) const { return weight[i] > 0.0 ? sum[i] / weight[i] : std::numeric_limits<double>::quiet_NaN(); }
+};
+
 // 233 in the app: Forja SX2 en vivo (herramientas/en_vivo on the PC). PerformanceMetrics recomputes its values every ~0.5 s and the
 // "Performance:" line copies only the last half second every 5 s; this adds up every half second, weighted by its length, and
 // once a second sends their means, the flips (images on the screen, generated frames too) and whether frames are being generated
@@ -429,9 +486,9 @@ void Host::LoadSettings(SettingsInterface& si, std::unique_lock<std::mutex>&)
 // players) or with the PC's server closed, nothing is added up nor sent.
 static void ForjaTelemetryLive(Common::Timer::Value now, Common::Timer::Value first_update)
 {
-	enum { kHz, kSpeed, kFps, kFrameMs, kEe, kEeMs, kVu1, kVu1Ms, kGs, kGsMs, kGpu, kGpuMs, kCount };
+	using M = ForjaTimeMeans;
 	static Common::Timer::Value start = 0, previous = 0;
-	static double sum[kCount] = {}, weight[kCount] = {};
+	static ForjaTimeMeans means; // 321 in the app: the sum and its weights
 	static double frame_max = 0.0;
 	static std::uint64_t flips_at_start = 0, ns_at_start = 0;
 	if (!PS4Telemetry::IsConnected())
@@ -442,8 +499,7 @@ static void ForjaTelemetryLive(Common::Timer::Value now, Common::Timer::Value fi
 	if (start == 0)
 	{
 		start = previous = now;
-		std::fill(std::begin(sum), std::end(sum), 0.0);
-		std::fill(std::begin(weight), std::end(weight), 0.0);
+		means.Clear();
 		frame_max = 0.0;
 		flips_at_start = ForjaFlipThread::flips.load(std::memory_order_relaxed);
 		ns_at_start = ForjaFlipThread::ns.load(std::memory_order_relaxed);
@@ -451,43 +507,32 @@ static void ForjaTelemetryLive(Common::Timer::Value now, Common::Timer::Value fi
 	}
 	const double dt = Common::Timer::ConvertValueToSeconds(now - previous);
 	previous = now;
-	const double values[kCount] = {PerformanceMetrics::GetFPS(), PerformanceMetrics::GetSpeed(), PerformanceMetrics::GetInternalFPS(),
-		PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetCPUThreadUsage(), PerformanceMetrics::GetCPUThreadAverageTime(),
-		PerformanceMetrics::GetVUThreadUsage(), PerformanceMetrics::GetVUThreadAverageTime(), PerformanceMetrics::GetGSThreadUsage(),
-		PerformanceMetrics::GetGSThreadAverageTime(), PerformanceMetrics::GetGPUUsage(), PerformanceMetrics::GetGPUAverageTime()};
-	for (int i = 0; i < kCount; i++)
-	{
-		if (std::isfinite(values[i]) && dt > 0.0)
-		{
-			sum[i] += values[i] * dt;
-			weight[i] += dt;
-		}
-	}
+	means.Add(dt);
 	const double frame_max_now = PerformanceMetrics::GetMaximumFrameTime();
 	if (std::isfinite(frame_max_now))
 		frame_max = std::max(frame_max, frame_max_now);
 	const double secs = Common::Timer::ConvertValueToSeconds(now - start);
 	if (secs < 0.95)
 		return;
-	const auto mean = [&](int i) { return weight[i] > 0.0 ? sum[i] / weight[i] : std::numeric_limits<double>::quiet_NaN(); };
+	const auto mean = [&](int i) { return means.Mean(i); };
 	const std::uint64_t flips = ForjaFlipThread::flips.load(std::memory_order_relaxed);
 	const std::uint64_t flip_ns = ForjaFlipThread::ns.load(std::memory_order_relaxed);
 	const std::uint64_t d_flips = flips - flips_at_start;
 	PS4Telemetry::LiveSample sample;
 	sample.seconds = Common::Timer::ConvertValueToSeconds(now - first_update);
-	sample.ps2_hz = mean(kHz);
-	sample.speed_pct = mean(kSpeed);
-	sample.game_fps = mean(kFps);
-	sample.frame_ms = mean(kFrameMs);
+	sample.ps2_hz = mean(M::kHz);
+	sample.speed_pct = mean(M::kSpeed);
+	sample.game_fps = mean(M::kFps);
+	sample.frame_ms = mean(M::kFrameMs);
 	sample.frame_max_ms = frame_max;
-	sample.ee_pct = mean(kEe);
-	sample.ee_ms = mean(kEeMs);
-	sample.vu1_pct = mean(kVu1);
-	sample.vu1_ms = mean(kVu1Ms);
-	sample.gs_pct = mean(kGs);
-	sample.gs_ms = mean(kGsMs);
-	sample.gpu_pct = mean(kGpu);
-	sample.gpu_ms = mean(kGpuMs);
+	sample.ee_pct = mean(M::kEe);
+	sample.ee_ms = mean(M::kEeMs);
+	sample.vu1_pct = mean(M::kVu1);
+	sample.vu1_ms = mean(M::kVu1Ms);
+	sample.gs_pct = mean(M::kGs);
+	sample.gs_ms = mean(M::kGsMs);
+	sample.gpu_pct = mean(M::kGpu);
+	sample.gpu_ms = mean(M::kGpuMs);
 	sample.images_per_s = static_cast<double>(d_flips) / secs;
 	sample.flip_ms = d_flips ? static_cast<double>(flip_ns - ns_at_start) / static_cast<double>(d_flips) / 1e6 : 0.0;
 	sample.generating = g_orbis_fg_wanted && g_orbis_fg_engaged ? 1 : 0;
@@ -495,8 +540,7 @@ static void ForjaTelemetryLive(Common::Timer::Value now, Common::Timer::Value fi
 		sample.gpu_pct));
 	PS4Telemetry::Live(sample);
 	start = now;
-	std::fill(std::begin(sum), std::end(sum), 0.0);
-	std::fill(std::begin(weight), std::end(weight), 0.0);
+	means.Clear();
 	frame_max = 0.0;
 	flips_at_start = flips;
 	ns_at_start = flip_ns;
@@ -690,6 +734,13 @@ void Host::OnPerformanceMetricsUpdated()
 	static Common::Timer::Value last_log = 0;
 	const auto now = Common::Timer::GetCurrentValue();
 	ForjaTelemetryLive(now, first_update); // 233 in the app: only with the telemetry connected
+	// 321 in the app: every update (~0.5 s), weighted by its own length, for the "Window means (321):" line; always.
+	static ForjaTimeMeans s_window_means;
+	{
+		const float update_s = PerformanceMetrics::GetUpdateSeconds();
+		if (update_s > 0.0f && std::isfinite(update_s))
+			s_window_means.Add(update_s);
+	}
 	// Forja SX2: keep the Vulkan pipeline cache on disk while playing (every 30 s, only when it changed),
 	// so closing the app from the PS button does not throw away the compiled effects.
 	static Common::Timer::Value last_cache_save = now;
@@ -715,6 +766,11 @@ void Host::OnPerformanceMetricsUpdated()
 	const int limit = ForjaSession::ClassifyLimit(PerformanceMetrics::GetSpeed(), ee_usage, vu_usage, gs_usage,
 		PerformanceMetrics::GetGPUUsage());
 	g_forja_limit.store(limit, std::memory_order_relaxed);
+	// 321 in the app: the frames Saltar cuadros left out in these 5 s, for the summary's "sostenido por Saltar cuadros".
+	static u32 s_left_out_seen = 0;
+	const u32 left_out_total = ForjaGsLeftOutTotal();
+	const u32 left_out = left_out_total - s_left_out_seen;
+	s_left_out_seen = left_out_total;
 	// Compilation 80: the GS's draws in these 5 s, for the scene.
 	static u64 last_draws = 0;
 	const u64 draws = g_forja_gs_draws_total.load(std::memory_order_relaxed);
@@ -746,18 +802,36 @@ void Host::OnPerformanceMetricsUpdated()
 		double usages[] = {ee_usage, vu_usage, gs_usage, PerformanceMetrics::GetGPUUsage()};
 		std::sort(std::begin(usages), std::end(usages), std::greater<double>());
 		window.two_at_limit = window.speed < 97.0 && usages[1] >= 80.0 && usages[0] - usages[1] <= 10.0;
+		// 321 in the app: frames left out and the GS at its top (90 % or more, the busiest): Saltar cuadros held the speed up (at 97 % or
+		// more ClassifyLimit says "none", and it stays so: the HUD and the telemetry use it).
+		window.gs_saved_by_skip = left_out > 0 && gs_usage >= 90.0 && gs_usage >= usages[0];
 		ForjaSession::AddWindow(window);
 	}
 	ProbeLog("Performance: seconds=%.1f PS2_Hz=%.2f Speed_pct=%.2f Game_FPS=%.2f FPS_method=%s "
 		"Frame_ms=%.2f Frame_max_ms=%.2f EE_pct=%.2f EE_ms=%.2f GS_pct=%.2f GS_ms=%.2f "
-		"VU1_pct=%.2f VU1_ms=%.2f CPU_timing=%s CPU_clock=owner_sampled_100ms GPU_pct=%.2f GPU_ms=%.2f GPU_timing=%s Limit=%s\n",
+		"VU1_pct=%.2f VU1_ms=%.2f CPU_timing=%s CPU_clock=owner_sampled_100ms GPU_pct=%.2f GPU_ms=%.2f GPU_timing=%s Limit=%s "
+		"EE_pct_exact=%.2f VU1_pct_exact=%.2f\n",
 		Common::Timer::ConvertValueToSeconds(now - first_update), PerformanceMetrics::GetFPS(),
 		PerformanceMetrics::GetSpeed(), PerformanceMetrics::GetInternalFPS(), method,
 		PerformanceMetrics::GetAverageFrameTime(), PerformanceMetrics::GetMaximumFrameTime(),
 		ee_usage, PerformanceMetrics::GetCPUThreadAverageTime(), gs_usage, PerformanceMetrics::GetGSThreadAverageTime(),
 		vu_usage, PerformanceMetrics::GetVUThreadAverageTime(),
 		(ee_usage + gs_usage + vu_usage > 0.0) ? "samples" : "no_samples",
-		PerformanceMetrics::GetGPUUsage(), gpu_ms, gpu_ms > 0.0f ? "samples" : "no_samples", ForjaSession::LimitName(limit));
+		PerformanceMetrics::GetGPUUsage(), gpu_ms, gpu_ms > 0.0f ? "samples" : "no_samples", ForjaSession::LimitName(limit),
+		PerformanceMetrics::GetCPUThreadUsageExact(), PerformanceMetrics::GetVUThreadUsageExact()); // 321 in the app: the two exact columns
+	// 321 in the app: the means of every update of these 5 s, weighted by time (the line above has the last half second only).
+	// interval: the window's length (from the last Performance line); covered: the updates' time added up (less after a pause).
+	if (profile_interval > 0.0)
+	{
+		using M = ForjaTimeMeans;
+		const ForjaTimeMeans& w = s_window_means;
+		ProbeLog("Window means (321): seconds=%.1f interval=%.3f covered=%.3f PS2_Hz=%.2f speed=%.2f fps=%.2f EE=%.2f VU1=%.2f GS=%.2f "
+				 "GPU=%.2f EE_exact=%.2f VU1_exact=%.2f Frame_ms=%.2f EE_ms=%.2f VU1_ms=%.2f GS_ms=%.2f GPU_ms=%.2f\n",
+			Common::Timer::ConvertValueToSeconds(now - first_update), profile_interval, w.weight[M::kHz], w.Mean(M::kHz),
+			w.Mean(M::kSpeed), w.Mean(M::kFps), w.Mean(M::kEe), w.Mean(M::kVu1), w.Mean(M::kGs), w.Mean(M::kGpu), w.Mean(M::kEeExact),
+			w.Mean(M::kVu1Exact), w.Mean(M::kFrameMs), w.Mean(M::kEeMs), w.Mean(M::kVu1Ms), w.Mean(M::kGsMs), w.Mean(M::kGpuMs));
+	}
+	s_window_means.Clear();
 	// Compilation 82: how long the EE waited for the GS each PS2 refresh. Guitar Hero III's songs (2026-10-24) had the EE and the GS
 	// at ~50 ms a refresh in every window, rising and falling together (44.9/47.8, 52.0/50.5, 31.1/32.4): the EE may be
 	// waiting for the GS, not working, and "Limit=EE" would then point at the wrong part.
@@ -817,6 +891,369 @@ void Host::OnPerformanceMetricsUpdated()
 		{
 			ProbeLog("IOP stores A/B (296): side=%c\n", g_forja_iop_inline_on ? 'B' : 'A');
 			g_forja_iop_inline_on ^= 1;
+		}
+		// 344 in the app, "Cadena sin el EE" A/B ([Forja] VifCadenaSinEE=3): this window's side (A as always, B without the EE), two windows each
+		// (A A B B) from when its first chains are checked ("-" until then, or if a difference turned it off).
+		if (ForjaSinEE::g_modo.load(std::memory_order_relaxed) == 3 && profile_interval > 0.0)
+		{
+			static u32 s_sinee_window = 0;
+			static bool s_sinee_counted = false; // this window counts: armed since its start
+			const bool good = ForjaSinEE::Armada() && !ForjaSinEE::Vetada();
+			ProbeLog("VIF1 chain without the EE A/B (344): side=%c window=%u\n",
+				!(good && s_sinee_counted) ? '-' : ForjaSinEE::g_lado.load(std::memory_order_relaxed) ? 'B' : 'A', (s_sinee_window & 1) + 1);
+			if (!good)
+				s_sinee_window = 0;
+			else if (s_sinee_counted)
+				s_sinee_window++;
+			s_sinee_counted = good;
+			ForjaSinEE::g_lado.store(static_cast<int>((s_sinee_window >> 1) & 1), std::memory_order_relaxed);
+		}
+		// 303 in the app, "Eventos a la larga" A/B: this window's side (B the long waits, A 3072/384), how many event tests took the long
+		// wait and how many stayed short because a VU was running, then the other side.
+		if (g_forja_ev_long_mode == 2 && profile_interval > 0.0)
+		{
+			static u64 s_long_used = 0, s_long_short = 0;
+			ProbeLog("Event waits A/B (303): side=%c long=%llu kept_short_vu=%llu\n", g_forja_ev_long_on ? 'B' : 'A',
+				static_cast<unsigned long long>(g_forja_ev_long_used - s_long_used),
+				static_cast<unsigned long long>(g_forja_ev_long_short - s_long_short));
+			s_long_used = g_forja_ev_long_used;
+			s_long_short = g_forja_ev_long_short;
+			g_forja_ev_long_on ^= 1;
+		}
+		// 306 in the app, "GIF en menos turnos" A/B: this window's side (B the GIF's steps join the scan, A each its own event test), the
+		// steps joined and those not joined by why (only side B looks), then the other side.
+		if (g_forja_gif_join_mode == 2 && profile_interval > 0.0)
+		{
+			static u64 s_joined = 0, s_not[6] = {};
+			unsigned long long n[6];
+			for (int i = 0; i < 6; i++)
+			{
+				n[i] = static_cast<unsigned long long>(g_forja_gif_not_joined[i] - s_not[i]);
+				s_not[i] = g_forja_gif_not_joined[i];
+			}
+			static u64 s_tests = 0;
+			const u64 tests = g_orbis_ee_evtests.load(std::memory_order_relaxed);
+			ProbeLog("GIF in fewer turns A/B (306): side=%c tests=%llu joined=%llu not_joined: over_1024=%llu counter_due=%llu iop_owed=%llu "
+					 "other_channel_first=%llu run_cap=%llu outside_or_stalled=%llu\n",
+				g_forja_gif_join_on ? 'B' : 'A', static_cast<unsigned long long>(tests - s_tests),
+				static_cast<unsigned long long>(g_forja_gif_joined - s_joined), n[0], n[1], n[2], n[3], n[4], n[5]);
+			s_joined = g_forja_gif_joined;
+			s_tests = tests;
+			g_forja_gif_join_on ^= 1;
+		}
+		// 336 in the app, "IOP en paralelo" A/B ([Forja] IopParalelo=3): this window's side (A the IOP in the EE's thread, B in its own), then
+		// the next one's, two windows each (A A B B). The EE changes it at its next poll, with the IOP still (pcsx2/ForjaIopThread.cpp); "asked"
+		// B with side A: the thread is off, and its line says why. thread_pct: how much of the window the IOP was in its thread; a clean A has
+		// ~0 and a clean B ~100, and one in between (a loaded state, a change of mode) is a mix to leave out.
+		{
+			static u64 s_in_thread = 0;
+			const u64 in_thread = ForjaIop::g_us_en_hilo.load(std::memory_order_relaxed);
+			if (ForjaIop::g_modo.load(std::memory_order_relaxed) == 3 && profile_interval > 0.0)
+			{
+				static u32 s_window = 0;
+				const int asked = ForjaIop::g_lado_pedido.load(std::memory_order_relaxed);
+				ProbeLog("IOP parallel A/B (336): side=%c asked=%c window=%u thread_pct=%.0f\n", ForjaIop::EnHilo() ? 'B' : 'A',
+					asked ? 'B' : 'A', (s_window & 1) + 1,
+					std::min(100.0, static_cast<double>(in_thread - s_in_thread) / (profile_interval * 10000.0)));
+				s_window++;
+				ForjaIop::g_lado_pedido.store(static_cast<int>((s_window >> 1) & 1), std::memory_order_relaxed);
+			}
+			s_in_thread = in_thread;
+		}
+		// 335 in the app, "GS en dos hilos" A/B (GsDosHilos=3): this window's side (B two threads, A as always; works=0 if it turned itself
+		// off: its own line says why), then the next one, in the order A A B B. vu_look_pct: the ring's reader looking for the VU1's next packet,
+		// which is inside A's GS_pct and not in B's (it's the front's there): A's work is GS_pct minus this.
+		static u64 s_two_look = 0;
+		const u64 two_look = ForjaGsDos::g_vu_look_ns.load(std::memory_order_relaxed);
+		if (ForjaGsDos::g_key.load(std::memory_order_relaxed) == 3 && profile_interval > 0.0)
+		{
+			static u32 s_two_window = 0;
+			const bool side = ForjaGsDos::g_want.load(std::memory_order_relaxed) != 0;
+			ProbeLog("GS dos hilos A/B (335): side=%c works=%d vu_look_pct=%.1f\n", side ? 'B' : 'A', (ForjaGsDos::g_mode != 0) == side ? 1 : 0,
+				static_cast<double>(two_look - s_two_look) / (profile_interval * 10000000.0));
+			s_two_window++;
+			ForjaGsDos::g_want.store(((s_two_window >> 1) & 1) ? 2 : 0, std::memory_order_relaxed);
+		}
+		s_two_look = two_look;
+		// 315 in the app, "Grabador despierto" A/B (318: here, with this Performance window): this window's side (A the old 50 us spin,
+		// B 2 ms), whether it can work (only with the recorder on core 5, its own), the recorder's naps a second (each a wake-up the
+		// GS thread paid for with a kernel call), then the other side.
+		{
+			static u64 s_rec_naps = 0, s_rec_waits = 0;
+			const u64 naps = g_forja_rec_naps.load(std::memory_order_relaxed), waits = g_forja_rec_waits.load(std::memory_order_relaxed);
+			const int am = g_forja_rec_awake_mode.load(std::memory_order_relaxed);
+			if (am == 2 && profile_interval > 0.0)
+			{
+				const int side = g_forja_rec_awake_side.load(std::memory_order_relaxed);
+				const int core = g_forja_rec_core.load(std::memory_order_relaxed);
+				ProbeLog("GS recorder awake A/B (318): side=%c core=%d %s naps_per_second=%.0f waits_per_second=%.0f\n", side ? 'B' : 'A',
+					core, core == 5 ? "works" : "no_effect", static_cast<double>(naps - s_rec_naps) / profile_interval,
+					static_cast<double>(waits - s_rec_waits) / profile_interval);
+				g_forja_rec_awake_side.store(side ^ 1, std::memory_order_relaxed);
+			}
+			s_rec_naps = naps;
+			s_rec_waits = waits;
+		}
+		// 322 in the app (test version), "Dibujo repetido" (pcsx2/ForjaGsRepeat.h): this window's draws it follows, the hits (the same
+		// state as the kept draw of their context) and the ones drawn the short way, a second; the misses a second by why (the epoch ones
+		// by who changed the texture cache); the checks (hits that went the whole way to be compared) and the configuration's bytes that
+		// differed most since the start. Mode 3 changes side every two windows (A A B B: the 318's A/B changes every window).
+		{
+			const int rm = g_forja_gs_rep_mode.load(std::memory_order_relaxed);
+			if (rm > 0 && profile_interval > 0.0)
+			{
+				using namespace ForjaGsRepeat;
+				static u64 s_rep[Count] = {}, s_rep_ab[Count] = {}, s_rep_by[BumpCount] = {};
+				static u32 s_rep_windows = 0;
+				u64 d[Count], da[Count], by[BumpCount];
+				for (int i = 0; i < Count; i++)
+				{
+					d[i] = g_forja_rep_n[i] - s_rep[i];
+					s_rep[i] = g_forja_rep_n[i];
+					da[i] = g_forja_rep_ab_n[i] - s_rep_ab[i];
+					s_rep_ab[i] = g_forja_rep_ab_n[i];
+				}
+				for (int i = 0; i < BumpCount; i++)
+				{
+					by[i] = g_forja_rep_epoch_by[i] - s_rep_by[i];
+					s_rep_by[i] = g_forja_rep_epoch_by[i];
+				}
+				const auto ps = [&](u64 v) { return static_cast<double>(v) / profile_interval; };
+				const auto pct = [](u64 a, u64 b) { return b ? 100.0 * static_cast<double>(a) / static_cast<double>(b) : 0.0; };
+				const auto ull = [](u64 v) { return static_cast<unsigned long long>(v); };
+				// The four bytes that differed most (counted over the whole session).
+				int top[4] = {-1, -1, -1, -1};
+				for (int i = 0; i < kDiffSlots; i++)
+				{
+					if (!g_forja_rep_diff_bytes[i])
+						continue;
+					for (int t = 0; t < 4; t++)
+					{
+						if (top[t] < 0 || g_forja_rep_diff_bytes[i] > g_forja_rep_diff_bytes[top[t]])
+						{
+							for (int m = 3; m > t; m--)
+								top[m] = top[m - 1];
+							top[t] = i;
+							break;
+						}
+					}
+				}
+				char diffs[4 * 64] = "-";
+				size_t used = 0;
+				for (int t = 0; t < 4 && top[t] >= 0; t++)
+				{
+					char field[48];
+					ForjaGsRepeatField(static_cast<u32>(top[t]), field, sizeof(field));
+					const int w = std::snprintf(diffs + used, sizeof(diffs) - used, "%s0x%x(%s)x%u", t ? "," : "", top[t], field,
+						g_forja_rep_diff_bytes[top[t]]);
+					if (w < 0 || static_cast<size_t>(w) >= sizeof(diffs) - used)
+						break;
+					used += static_cast<size_t>(w);
+				}
+				char first[64] = "-";
+				const s32 fd = g_forja_rep_first_diff;
+				if (fd >= 0)
+				{
+					char field[48];
+					ForjaGsRepeatField(static_cast<u32>(fd), field, sizeof(field));
+					std::snprintf(first, sizeof(first), "conf:0x%x(%s)", fd, field);
+				}
+				else if (fd <= -2 && -2 - fd < StCount)
+					std::snprintf(first, sizeof(first), "state:%s", kStateNames[-2 - fd]);
+				const int rside = g_forja_gs_rep_side.load(std::memory_order_relaxed);
+				if (rm == 3 && rside != static_cast<int>((s_rep_windows / 2) & 1)) // ApplyGameProfile put side A back: A A B B again
+					s_rep_windows = rside ? 2u : 0u;
+				ProbeLog("GS repeated draw (322): mode=%d side=%c draws_per_second=%.0f hits_per_second=%.0f hit_pct=%.1f ctx0=%.1f ctx1=%.1f "
+						 "fast_per_second=%.0f misses_per_second: empty=%.0f key=%.0f vtx=%.0f alpha=%.0f palette=%.0f epoch=%.0f"
+						 "(create=%llu delete=%llu resize=%llu swap=%llu temp=%llu config=%llu) special=%.0f resize=%.0f dirty=%.0f region=%.0f ztest=%.0f "
+						 "state=%.0f checked=%llu verified=%llu mismatches=%llu check_lost=%llu saved=%llu not_saved=%llu tail_lost=%llu "
+						 "diff_bytes=%s first_diff=%s%s\n",
+					rm, rm == 3 ? (rside ? 'B' : 'A') : '-', ps(d[Draws]), ps(d[Hits]), pct(d[Hits], d[Draws]), pct(d[HitsCtx0], d[DrawsCtx0]),
+					pct(d[HitsCtx1], d[DrawsCtx1]), ps(d[Fast]), ps(d[MissEmpty]), ps(d[MissKey]), ps(d[MissVtx]), ps(d[MissAlpha]),
+					ps(d[MissPalette]), ps(d[MissEpoch]), ull(by[BumpCreate]), ull(by[BumpDelete]), ull(by[BumpResize]), ull(by[BumpSwap]),
+					ull(by[BumpTemp]), ull(by[BumpConfig]), ps(d[MissSpecial]), ps(d[MissResize]), ps(d[MissDirty]), ps(d[MissRegion]), ps(d[MissZtest]),
+					ps(d[MissState]), ull(d[Checked]), ull(d[Verified]), ull(d[Mismatches]), ull(d[CheckLost]), ull(d[Saved]), ull(d[NotSaved]),
+					ull(d[TailLost]), diffs, first, g_forja_rep_off ? " short_way_off" : "");
+				// 330: the parts of "special" and "vtx", what the short way fetched or left out, and what a draw costs each way (1 in 17 timed:
+				// short_us in modes 2/3, whole_us the hits of mode 1 and all of mode 3's side A, miss_us the draws that were not a hit, the
+				// failed try included). Microseconds inside GSRendererHW::Draw. mean_us: this window's mean draw, all counted as the timed
+				// ones: side B's against side A's is what the whole thing gains.
+				{
+					static u64 s_ticks[kTicks] = {}, s_tsc = 0;
+					u64 dt[kTicks];
+					for (int i = 0; i < kTicks; i++)
+					{
+						dt[i] = g_forja_rep_ticks[i] - s_ticks[i];
+						s_ticks[i] = g_forja_rep_ticks[i];
+					}
+					const u64 tsc = __builtin_ia32_rdtsc();
+					const double per_us = s_tsc ? static_cast<double>(tsc - s_tsc) / (profile_interval * 1e6) : 0.0;
+					s_tsc = tsc;
+					const auto us = [&](u64 ticks, u64 n) {
+						return n && per_us > 0.0 ? static_cast<double>(ticks) / static_cast<double>(n) / per_us : 0.0;
+					};
+					ProbeLog("GS repeated draw more (330): side=%c special_by: oi=%.0f clut=%.0f scale=%.0f vtx_by: filter=%.0f z=%.0f flat=%.0f "
+							 "color=%.0f alpha=%.0f overlap=%.0f boundary=%.0f new_palettes=%.0f skipped_invalidations=%.0f evicted=%.0f "
+							 "short_us=%.2f(n=%llu) whole_us=%.2f(n=%llu) miss_us=%.2f(n=%llu) mean_us=%.2f\n",
+						rm == 3 ? (rside ? 'B' : 'A') : '-', ps(d[SpecialOi]), ps(d[SpecialClut]), ps(d[SpecialScale]), ps(d[VtxFilter]), ps(d[VtxZ]),
+						ps(d[VtxFlat]), ps(d[VtxColor]), ps(d[VtxAlpha]), ps(d[VtxOverlap]), ps(d[VtxBoundary]), ps(d[NewPalette]),
+						ps(d[SkippedInval]), ps(d[Evicted]), us(dt[0], dt[1]), ull(dt[1]), us(dt[2], dt[3]), ull(dt[3]), us(dt[4], dt[5]),
+						ull(dt[5]), us(dt[0] + dt[2] + dt[4], dt[1] + dt[3] + dt[5]));
+					// 340: the same for the preparations of the 183's joined draws alone (they are in the lines above too, but for the times).
+					// why_not: a second, the misses and special cases by name; first_time and not_keepable are parts of them. joined_us: a joined
+					// draw whole, its preparations and the sending (side B's against side A's is what it gains).
+					if (d[ClassAbCapture] != 0)
+					{
+						static const struct { int at; const char* name; } kWhy[] = {{MissEmpty, "empty"}, {MissKey, "key"}, {MissVtx, "vtx"},
+							{MissState, "state"}, {MissDirty, "dirty"}, {MissRegion, "region"}, {MissResize, "resize"}, {MissZtest, "ztest"},
+							{MissNoSource, "no_source"}, {MissTargetSource, "target_source"}, {MissTarget, "no_target"}, {Cold, "cold"},
+							{SpecialOi, "oi"}, {SpecialClut, "clut"}, {SpecialScale, "scale"}, {SpecialDate, "date"}, {SpecialAa1, "aa1"},
+							{SpecialFrame16, "frame16"}, {SpecialDepthTex, "depth_texture"}, {SpecialSameBase, "same_base"},
+							{SpecialNoColor, "no_color"}, {SpecialNoTexture, "no_texture"}, {SpecialEmpty, "empty_rect"}, {SpecialMip, "mipmap"},
+							{SpecialOther, "other"}, {FirstTime, "first_time"}, {KnownNotKept, "not_keepable"}};
+						static u64 s_no[kNotKeptCount] = {};
+						char why[768] = {}, no[768] = {};
+						size_t used = 0;
+						for (const auto& w : kWhy)
+						{
+							if (da[w.at] != 0 && used < sizeof(why) - 48)
+								used += static_cast<size_t>(std::snprintf(why + used, sizeof(why) - used, " %s=%.0f", w.name, ps(da[w.at])));
+						}
+						used = 0;
+						for (int i = 0; i < kNotKeptCount; i++)
+						{
+							const u64 n = g_forja_rep_ab_not_kept[i] - s_no[i];
+							s_no[i] = g_forja_rep_ab_not_kept[i];
+							if (n != 0 && used < sizeof(no) - 48)
+								used += static_cast<size_t>(std::snprintf(no + used, sizeof(no) - used, " %s=%llu", kNotKept[i], ull(n)));
+						}
+						ProbeLog("GS repeated draw A/B (340): side=%c joined_per_second=%.0f preparations=%.0f followed=%.0f hits=%.0f hit_pct=%.1f "
+								 "fast=%.0f checked=%llu verified=%llu saved=%llu not_saved=%llu range_remembered=%.0f range_forgotten=%.0f "
+								 "short_us=%.2f(n=%llu) whole_us=%.2f(n=%llu) miss_us=%.2f(n=%llu) joined_us=%.1f why_not:%s not_kept_by:%s\n",
+							rm == 3 ? (rside ? 'B' : 'A') : '-', ps(dt[13]), ps(d[ClassAbCapture]), ps(da[Draws]), ps(da[Hits]),
+							pct(da[Hits], da[Draws]), ps(da[Fast]), ull(da[Checked]), ull(da[Verified]), ull(da[Saved]), ull(da[NotSaved]),
+							ps(d[AbRemembered]), ps(d[AbForgotten]), us(dt[6], dt[7]), ull(dt[7]), us(dt[8], dt[9]), ull(dt[9]),
+							us(dt[10], dt[11]), ull(dt[11]), us(dt[12], dt[13]), why[0] ? why : " -", no[0] ? no : " -");
+					}
+				}
+				// 340: what becomes of every draw while the mode is on, a second: the ones it does not follow by class, the special cases, the
+				// misses that are new, and the table. first_time and not_keepable are parts of the misses above (empty, key, vtx, state).
+				ProbeLog("GS repeated draw table (340): side=%c all_draws=%.0f followed=%.0f hits=%.0f not_followed: sprites=%.0f untextured=%.0f "
+						 "lines=%.0f shuffles=%.0f of_joined: preparations=%.0f pieces=%.0f special_by: date=%.0f aa1=%.0f frame16=%.0f "
+						 "depth_texture=%.0f same_base=%.0f no_color=%.0f no_texture=%.0f empty_rect=%.0f mipmap=%.0f other=%.0f misses_by: "
+						 "no_source=%.0f target_source=%.0f no_target=%.0f lod=%.0f cold=%.0f first_time=%.0f not_keepable=%.0f textures_made=%.0f "
+						 "hits_mipmap=%.0f kept_now=%u saved_second_pass=%llu saved_rta=%llu target_walks=%.0f\n",
+					rm == 3 ? (rside ? 'B' : 'A') : '-', ps(d[Total]), ps(d[Draws]), ps(d[Hits]), ps(d[ClassSprite]), ps(d[ClassUntextured]),
+					ps(d[ClassLine]), ps(d[ClassShuffle]), ps(d[ClassAbCapture]), ps(d[ClassAbPiece]), ps(d[SpecialDate]), ps(d[SpecialAa1]),
+					ps(d[SpecialFrame16]), ps(d[SpecialDepthTex]), ps(d[SpecialSameBase]), ps(d[SpecialNoColor]), ps(d[SpecialNoTexture]),
+					ps(d[SpecialEmpty]), ps(d[SpecialMip]), ps(d[SpecialOther]), ps(d[MissNoSource]), ps(d[MissTargetSource]), ps(d[MissTarget]),
+					ps(d[VtxLod]), ps(d[Cold]), ps(d[FirstTime]), ps(d[KnownNotKept]), ps(d[SourceMade]), ps(d[HitsMip]), g_forja_rep_kept_now,
+					ull(d[SavedSecondPass]), ull(d[SavedRta]), ps(d[TargetWalks]));
+				// 334: the conditions that kept draws from being kept, all of them and, after the slash, when it was the only one.
+				{
+					static u64 s_no[kNotKeptCount] = {}, s_only[kNotKeptCount] = {};
+					char text[1024] = {};
+					size_t used = 0;
+					for (int i = 0; i < kNotKeptCount; i++)
+					{
+						const u64 all = g_forja_rep_not_kept[i] - s_no[i], only = g_forja_rep_not_kept_only[i] - s_only[i];
+						s_no[i] = g_forja_rep_not_kept[i];
+						s_only[i] = g_forja_rep_not_kept_only[i];
+						if (all != 0 && used < sizeof(text) - 64)
+							used += static_cast<size_t>(std::snprintf(text + used, sizeof(text) - used, " %s=%llu/%llu", kNotKept[i], ull(all), ull(only)));
+					}
+					if (used != 0)
+						ProbeLog("GS repeated draw not kept (334): by=all/only%s\n", text);
+				}
+				if (rm == 3)
+				{
+					s_rep_windows++;
+					g_forja_gs_rep_side.store(static_cast<int>((s_rep_windows / 2) & 1), std::memory_order_relaxed);
+				}
+			}
+		}
+		// 333 in the app (test version), "Pares juntos" (pcsx2/ForjaGsPares.h): this window's side (A as always, B on; '-' without the
+		// A/B). A second: the pairs that came (counted the same way on both sides), the runs, the pairs that went in one, the draws left
+		// out, all the GS's draws, why the runs ended and whose texture or palette changed, and the pairs that didn't start one. In the
+		// window: meshes that differed or repeated. gs_us_per_pair: the GS thread's whole time awake over the pairs, the number to compare
+		// between the sides; own_us_per_pair: what the joining itself takes (one run in 8 timed), inside the other. Mode 3 changes side
+		// every two windows (A A B B).
+		{
+			using namespace ForjaPares;
+			static u64 s_pares[Count] = {};
+			static u32 s_pares_windows = 0;
+			u64 d[Count];
+			for (int i = 0; i < Count; i++)
+			{
+				d[i] = g_forja_pares_n[i] - s_pares[i];
+				s_pares[i] = g_forja_pares_n[i];
+			}
+			const int pm = g_forja_gs_pares.load(std::memory_order_relaxed);
+			if (pm > 0 && profile_interval > 0.0)
+			{
+				const int pside = g_forja_gs_pares_side.load(std::memory_order_relaxed);
+				if (pm == 3 && pside != static_cast<int>((s_pares_windows / 2) & 1)) // ApplyGameProfile put side A back: A A B B again
+					s_pares_windows = pside ? 2u : 0u;
+				const auto ps = [&](int i) { return static_cast<double>(d[i]) / profile_interval; };
+				const double busy_us = std::max(0.0, profile_interval * 1e6 - ms[3] * refreshes * 1000.0);
+				ProbeLog("GS pares: mode=%d side=%c runs_s=%.0f pairs_s=%.0f joined_s=%.0f draws_saved_s=%.0f draws_s=%.0f mesh_diff=%llu "
+						 "repeated=%llu cut_why=[subida:%.0f,paleta:%.0f,registro:%.0f,malla:%.0f,limite:%.0f] change=[A:%.0f,B:%.0f] "
+						 "not_started=[regla:%.0f,tapada:%.0f,castigo:%.0f,memoria:%.0f] lone_s=%.0f gs_us_per_pair=%.2f own_us_per_pair=%.2f "
+						 "off=%d\n",
+					pm, pm == 3 ? (pside ? 'B' : 'A') : '-', ps(Runs), ps(Pairs), ps(Joined), ps(Saved), draws_per_s,
+					static_cast<unsigned long long>(d[MeshDiff]), static_cast<unsigned long long>(d[Repeated]), ps(CutUpload), ps(CutPalette),
+					ps(CutRegister), ps(CutMesh), ps(CutLimit), ps(TexA), ps(PalB), ps(NoRule), ps(NoOverlap), ps(NoSkipped),
+					ps(NoMemory), ps(Lone),
+					d[Pairs] ? busy_us / static_cast<double>(d[Pairs]) : 0.0,
+					d[OwnPairs] ? static_cast<double>(d[OwnTicks]) / 1600.0 / static_cast<double>(d[OwnPairs]) : 0.0, g_forja_pares_off ? 1 : 0);
+				if (pm == 3)
+				{
+					s_pares_windows++;
+					g_forja_gs_pares_side.store(static_cast<int>((s_pares_windows / 2) & 1), std::memory_order_relaxed);
+				}
+			}
+		}
+		// 307/309 in the app, "Líneas sin parar" + "Líneas con reloj" A/B: this window's side (B the edges late when nobody listens or only
+		// hblank-clocked counters do, A each its own event test), the EE's event tests, the edges run late, the counter updates with
+		// nobody listening, with someone, with only hblank-clocked counters (far) and how many lines ahead they looked, who listened last,
+		// the EE's counter 3; then the other side.
+		if (g_forja_hlines_mode == 2 && profile_interval > 0.0)
+		{
+			static u64 s_late = 0, s_free = 0, s_heard = 0, s_far = 0, s_lines = 0, s_tests = 0;
+			const u64 tests = g_orbis_ee_evtests.load(std::memory_order_relaxed);
+			const u64 far = g_forja_hclock_far - s_far;
+			u32 c3[3];
+			ForjaHclockPeek(c3);
+			ProbeLog("Lines with a clock A/B (309): side=%c tests=%llu late=%llu free=%llu heard=%llu far=%llu lines_ahead=%.1f who=0x%x "
+					 "counter3: mode=0x%x count=%u target=0x%x\n",
+				g_forja_hlines_on ? 'B' : 'A', static_cast<unsigned long long>(tests - s_tests),
+				static_cast<unsigned long long>(g_forja_hlines_late - s_late), static_cast<unsigned long long>(g_forja_hlines_free - s_free),
+				static_cast<unsigned long long>(g_forja_hlines_heard - s_heard), static_cast<unsigned long long>(far),
+				far ? static_cast<double>(g_forja_hclock_lines - s_lines) / far : 0.0, g_forja_hlines_who, c3[0], c3[1], c3[2]);
+			s_late = g_forja_hlines_late;
+			s_free = g_forja_hlines_free;
+			s_heard = g_forja_hlines_heard;
+			s_far = g_forja_hclock_far;
+			s_lines = g_forja_hclock_lines;
+			s_tests = tests;
+			g_forja_hlines_on ^= 1;
+		}
+		// 310 in the app, "Uniones sin la espera del IOP" A/B: this window's side, the EE's event tests, the VIF1's steps joined (all), the
+		// VIF1 and GIF steps joined past the IOP's wait, those stopped all the same (a real IOP event), then the other side.
+		if (g_forja_join_iopwait_mode == 2 && profile_interval > 0.0)
+		{
+			static u64 s_tests = 0, s_fused = 0, s_vif1 = 0, s_gif = 0, s_real = 0;
+			const u64 tests = g_orbis_ee_evtests.load(std::memory_order_relaxed);
+			ProbeLog("Joins past the IOP's wait A/B (310): side=%c tests=%llu vif1_joined=%llu past_iop_wait: vif1=%llu gif=%llu real_iop_event=%llu\n",
+				g_forja_join_iopwait_on ? 'B' : 'A', static_cast<unsigned long long>(tests - s_tests),
+				static_cast<unsigned long long>(g_forja_vif1_fused - s_fused), static_cast<unsigned long long>(g_forja_join_iopwait_vif1 - s_vif1),
+				static_cast<unsigned long long>(g_forja_join_iopwait_gif - s_gif), static_cast<unsigned long long>(g_forja_join_iopwait_real - s_real));
+			s_tests = tests;
+			s_fused = g_forja_vif1_fused;
+			s_vif1 = g_forja_join_iopwait_vif1;
+			s_gif = g_forja_join_iopwait_gif;
+			s_real = g_forja_join_iopwait_real;
+			g_forja_join_iopwait_on ^= 1;
 		}
 		// 154 in the app: the time inside the VideoOut flip call (ac_ps4_submit_flip: sceGnmSubmitAndFlipCommandBuffers, which returns
 		// once the GPU reaches the flip) per flip, in the GS thread (the old way) or in its own thread ("Flip en su propio hilo",

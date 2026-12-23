@@ -65,7 +65,7 @@ mVUop(mVU_DIV)
 
 		writeQreg(Fs, mVUinfo.writeQ);
 
-		if (mVU.cop2)
+		if (mVU.cop2 && sFLAG.doFlag) // 425 in the app: without it gprF0 isn't the status flag (iR5900Analysis.cpp)
 		{
 			xAND(gprF0, ~0xc0000);
 			xOR(gprF0, ptr32[&mVU.divFlag]);
@@ -94,7 +94,7 @@ mVUop(mVU_SQRT)
 		xSQRT.SS(Ft, Ft);
 		writeQreg(Ft, mVUinfo.writeQ);
 
-		if (mVU.cop2)
+		if (mVU.cop2 && sFLAG.doFlag) // 425 in the app: without it gprF0 isn't the status flag (iR5900Analysis.cpp)
 		{
 			xAND(gprF0, ~0xc0000);
 			xOR(gprF0, ptr32[&mVU.divFlag]);
@@ -141,7 +141,7 @@ mVUop(mVU_RSQRT)
 
 		writeQreg(Fs, mVUinfo.writeQ);
 
-		if (mVU.cop2)
+		if (mVU.cop2 && sFLAG.doFlag) // 425 in the app: without it gprF0 isn't the status flag (iR5900Analysis.cpp)
 		{
 			xAND(gprF0, ~0xc0000);
 			xOR(gprF0, ptr32[&mVU.divFlag]);
@@ -1734,8 +1734,11 @@ mVUop(mVU_XITOP)
 // XGkick
 //------------------------------------------------------------------
 
+extern void (*g_forja_vu1_kick_hook)(u32 addr); // pcsx2/ForjaVU1Mano.cpp (331 in the app): null but inside a comparison of a VU1 run
 void mVU_XGKICK_(u32 addr)
 {
+	if (g_forja_vu1_kick_hook) [[unlikely]]
+		g_forja_vu1_kick_hook(addr);
 	addr = (addr & 0x3ff) * 16;
 	u32 diff = 0x4000 - addr;
 	// 218 in the app, "XGKICK en una pasada" ([Forja] VU1XgkickUnaPasada): with the VU thread (the XGKICK branch of
@@ -1743,8 +1746,21 @@ void mVU_XGKICK_(u32 addr)
 	// needs the handler); after the copy, ExecuteGSPacketMTVU's walk runs only when one does.
 	if (THREAD_VU1 && !CHECK_XGKICKHACK && g_forja_xgkick_one.load(std::memory_order_relaxed))
 	{
-		bool needs_ad;
-		const u32 size = gifUnit.ForjaXgkickWalk(vuRegs[1].Mem, addr, needs_ad);
+		bool needs_ad = false;
+		u32 size = g_forja_vu1_ligero.load(std::memory_order_relaxed) ? gifUnit.ForjaXgkickQuick(vuRegs[1].Mem, addr) : 0; // 379 in the app
+		if (size == 0)
+			size = gifUnit.ForjaXgkickWalk(vuRegs[1].Mem, addr, needs_ad);
+		else if (g_forja_quick_checked < 65536) [[unlikely]] // the first ones, against the walk
+		{
+			const u32 walked = gifUnit.ForjaXgkickWalk(vuRegs[1].Mem, addr, needs_ad);
+			g_forja_quick_checked++;
+			if (walked != size || needs_ad)
+			{
+				g_forja_quick_wrong++;
+				g_forja_vu1_ligero.store(0, std::memory_order_relaxed);
+				size = walked;
+			}
+		}
 		if (size == 0)
 		{
 			gifUnit.TransferGSPacketData(GIF_TRANS_XGKICK, &vuRegs[1].Mem[addr], 0, true); // as before

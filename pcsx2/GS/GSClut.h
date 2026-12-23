@@ -139,6 +139,13 @@ public:
 		s.cbp[0] = m_CBP[0];
 		s.cbp[1] = m_CBP[1];
 	}
+	// 333 in the app (test version), "Pares juntos": the last load is that TEX0's palette and nothing has written over it since, so
+	// loading it again would give the same table.
+	bool ForjaHolds(const GIFRegTEX0& TEX0) const
+	{
+		constexpr u64 mask = 0x1FFFFFE000000000ull; // CSA CSM CPSM CBP, as IsDirty
+		return m_write.dirty == 0 && ((m_write.TEX0.U64 ^ TEX0.U64) & mask) == 0 && m_write.TEX0.PSM == TEX0.PSM;
+	}
 	void ForjaRestore(const ForjaSaved& s)
 	{
 		std::memcpy(m_clut, s.clut, sizeof(s.clut));
@@ -146,6 +153,39 @@ public:
 		m_CBP[0] = s.cbp[0];
 		m_CBP[1] = s.cbp[1];
 		m_read.dirty = true;
+	}
+	// 335 in the app, "GS en dos hilos" (pcsx2/GS/ForjaGsDosHilos.h): what decides whether a palette loads, without its colours.
+	struct ForjaMeta
+	{
+		u64 tex0, texclut, next_tex0;
+		u32 cbp[2];
+		u32 dirty, zero;
+	};
+	void ForjaGetMeta(ForjaMeta& m) const
+	{
+		m.tex0 = m_write.TEX0.U64;
+		m.texclut = m_write.TEXCLUT.U64;
+		m.next_tex0 = m_write.next_tex0;
+		m.cbp[0] = m_CBP[0];
+		m.cbp[1] = m_CBP[1];
+		m.dirty = m_write.dirty;
+		m.zero = 0;
+	}
+	void ForjaPutMeta(const ForjaMeta& m)
+	{
+		m_write.TEX0.U64 = m.tex0;
+		m_write.TEXCLUT.U64 = m.texclut;
+		m_write.next_tex0 = m.next_tex0;
+		m_CBP[0] = m.cbp[0];
+		m_CBP[1] = m.cbp[1];
+		m_write.dirty = static_cast<u8>(m.dirty);
+	}
+	// Write in the front, which has no GS memory to load the colours from.
+	void ForjaWriteMeta(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
+	{
+		m_write.TEX0 = TEX0;
+		m_write.TEXCLUT = TEXCLUT;
+		m_write.dirty = 0;
 	}
 #endif
 

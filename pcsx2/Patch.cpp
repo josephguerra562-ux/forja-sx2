@@ -366,6 +366,13 @@ std::vector<std::string> Patch::FindPatchFilesOnDisk(const std::string_view seri
 				FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
 		for (FILESYSTEM_FIND_DATA& fd : files)
 			ret.push_back(std::move(fd.FileName));
+		if (g_forja_build_casa) // 2026-12-22: the lab channel's copy (ps4/vm/ForjaLaboratorio.h) before the installed package's
+		{
+			FileSystem::FindFiles(Path::Combine(EmuFolders::DataRoot, "laboratorio/recursos/parches").c_str(),
+				GetPnachTemplate(serial, crc, true, true, all_crcs).c_str(), FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
+			for (FILESYSTEM_FIND_DATA& fd : files)
+				ret.push_back(std::move(fd.FileName));
+		}
 		const std::string factory = Path::Combine(EmuFolders::Resources, "parches");
 		FileSystem::FindFiles(factory.c_str(), GetPnachTemplate(serial, crc, true, true, all_crcs).c_str(),
 			FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);

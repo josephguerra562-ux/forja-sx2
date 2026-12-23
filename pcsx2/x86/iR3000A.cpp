@@ -48,6 +48,7 @@
 #include "Zycore/Format.h"
 #include "Zycore/Status.h"
 #endif
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 
 #ifdef TRACE_BLOCKS
 #include <zlib.h>
@@ -337,6 +338,11 @@ static void iopRecError(int err)
 			break;
 	}
 
+	if (ForjaIop::SoyElIop()) // 336 in the app: from its thread the pause is the EE's to make
+	{
+		ForjaIop::Pausar();
+		return;
+	}
 	VMManager::SetPaused(true);
 	Cpu->ExitExecution();
 }
@@ -990,6 +996,7 @@ extern u8 g_forja_iop_code_page[]; // 296 in the app (below, with ForjaIopMayHav
 
 void recResetIOP()
 {
+	ForjaIop::Juntar(ForjaIop::kOtros); // 336 in the app
 	DevCon.WriteLn("iR3000A Recompiler reset.");
 #if defined(PCSX2_PS4_VM_BOOT)
 	ForjaForgetIopIdleLoops(); // Forja SX2 (compilation 67)
@@ -1160,8 +1167,10 @@ static __fi u32 psxRecClearMem(u32 pc)
 		recBlocks.Remove(toRemoveFirst, (blockidx - 1));
 	}
 
-	blockidx = 0;
-	while (BASEBLOCKEX* pexblock = recBlocks[blockidx++])
+	// 421 in the app: only near it, not every block of the IOP on each clear (as recClear's in the 419).
+	blockidx = std::max(recBlocks.LastIndex(pc) - 64, 0);
+	const int forja_last = blockidx + 128;
+	while (BASEBLOCKEX* pexblock = blockidx < forja_last ? recBlocks[blockidx++] : nullptr)
 	{
 		if (pc >= pexblock->startpc && pc < pexblock->startpc + pexblock->size * 4) [[unlikely]]
 		{

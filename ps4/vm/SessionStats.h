@@ -57,6 +57,9 @@ namespace ForjaSession
 		int scene = SceneGame; // compilation 80
 		int pads = 1;          // compilation 80: controllers connected
 		bool two_at_limit = false; // compilation 80: a second part within 10 points of the busiest, both at 80 % or more
+		// 321 in the app: frames left out by Saltar cuadros in the window and the GS at its top (90 % or more, the busiest). The limit
+		// stays as ClassifyLimit says (at 97 % of speed or more, "none"): this only adds "sostenido por Saltar cuadros" to the summary.
+		bool gs_saved_by_skip = false;
 	};
 	void AddWindow(const Window& window);
 	// Compilation 80: the hang watch's (main.cpp) 10 s without a frame while the game runs.

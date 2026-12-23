@@ -10,6 +10,16 @@
 typedef u32 (*nVifCall)(void*, const void*);
 typedef void (*nVifrecCall)(uptr dest, uptr src);
 
+// 379 in the app (test version), "VU1 ligero": the VU1 UNPACK routines used last, by what they are translated for (nVifBlock's hash_key, key0
+// and key1), so that a step of "Cadena sin el EE" (MTVU.cpp) calls its routine without writing the VIF's registers and reading them back.
+// The VU thread's: each UNPACK's routine by its number (ForjaCadenaTramos.h, Numeros), from g_forja_upk_base; 0: not known yet. Emptied with
+// the routines (dVifReset). 380 and 395 looked them up by a hash of the step, CYCLE and MASK: a cache line for each and ~60 instructions.
+static constexpr u32 FORJA_UPK_NUMEROS = 8192;
+extern u32 g_forja_upk_code[FORJA_UPK_NUMEROS];
+extern uptr g_forja_upk_base;
+extern void ForjaUpkLearn(u32 n, u32 a, u32 cl, u32 wl, u32 mask); // after the usual way ran it once
+extern bool ForjaUpkCheck(u32 a, u32 cl, u32 wl, u32 mask, u32 code); // the same routine as nVifBlock's keys give
+
 extern void _nVifUnpack(int idx, const u8* data, uint mode, bool isFill);
 extern void dVifReset(int idx);
 extern void dVifRelease(int idx);

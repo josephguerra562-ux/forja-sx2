@@ -1126,8 +1126,8 @@ tr: Ja (langsamer: dieses Spiel braucht es nicht)
 es: FPU exacto:  < %s >
 tr: Exakte FPU:  < %s >
 
-es: Prueba: las cuentas con decimales del juego, exactas pero más lentas. La base de datos lo prende en algunos juegos (Bully) por un detalle puntual. En No puede ir más rápido; si algo sale mal, vuelve a Sí. Se guarda para este juego
-tr: Test: Die Kommazahl-Berechnungen des Spiels, genau, aber langsamer. Die Spieldatenbank schaltet das bei manchen Spielen (Bully) wegen eines einzelnen Details ein. Auf Nein kann es schneller laufen; wenn etwas schiefgeht, wieder auf Ja stellen. Für dieses Spiel gespeichert
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: Die Kommarechnungen des Spiels, exakt, aber langsamer. Manche Spiele brauchen sie an einer bestimmten Stelle: In Bully auf Ja stellen, um die Flasche aus der Trophäenvitrine zu nehmen (Kapitel 2, Hattrick gegen Galloway), danach wieder auf Nein. Wird für dieses Spiel gespeichert
 
 es: Escrituras rápidas del IOP:  < %s >
 tr: Schnelle IOP-Schreibzugriffe:  < %s >
@@ -1185,6 +1185,18 @@ tr: Leichte Grafik:  < %s >
 
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Test: die Texturen ohne ihre Stufen für die Ferne (Mipmaps) und die Farbmischung auf Minimum, damit der GS weniger Arbeit hat. Fernes wirkt körniger und das Wasser kann die Farbe ändern. Für dieses Spiel gespeichert
+
+es: Medir
+tr: Messen
+
+es: A/B
+tr: A/B
+
+es: Dibujo repetido:  < %s >
+tr: Wiederholte Zeichnung:  < %s >
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: Test (322): Wenn das Spiel eine Zeichnung mit demselben Zustand wie die vorherige wiederholt (Dragon Ball), kann der GS die Texturensuche und den Aufbau der Zeichnung überspringen. Messen zählt und vergleicht nur, ohne etwas zu ändern; Ja nutzt es; A/B wechselt alle zwei Fenster, um es zu messen. Findet es einen Unterschied, schaltet es sich bis zum Neustart des Spiels selbst ab. Für dieses Spiel gespeichert
 
 es: Código listo al arrancar:  < %s >
 tr: Code beim Start bereit:  < %s >
@@ -1332,6 +1344,9 @@ tr: In den Videos
 
 es: %d/%m a las %H:%M
 tr: %d.%m. um %H:%M
+
+es: Prueba automática: paso %d de %d
+tr: Automatischer Test: Schritt %d von %d
 
 es: Reportar este juego:  < %s >
 tr: Dieses Spiel melden:  < %s >
@@ -1620,3 +1635,9 @@ tr: Weniger Effekte: Bildschirmdurchgänge (experimentell)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Entfernt Effekte, die das Spiel in eigenen Bildern zeichnet (Leuchten, Unschärfe, Spiegelungen). Fehlt etwas Wichtiges, schalte es aus
+
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS, wo es geht:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Das Spiel macht höchstens 30 Bilder pro Sekunde. Mit Ja geht es dort, wo die Konsole es schafft, über 30 bis 60, bei gleicher Geschwindigkeit. Wenn sich etwas im Spiel seltsam verhält oder du gleichmäßige 30 bevorzugst, stelle es auf Nein. Wird für dieses Spiel gespeichert

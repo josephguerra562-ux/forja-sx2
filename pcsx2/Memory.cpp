@@ -45,6 +45,8 @@ extern "C" void orbis_stage(const char* stage) __attribute__((weak));
 #include "common/Error.h"
 #include <sys/mman.h>
 
+#include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+
 #ifdef ENABLECACHE
 #include "Cache.h"
 #endif
@@ -661,9 +663,18 @@ static void TAKES_R128 nullWrite128(u32 mem, r128 value)
 	MEM_LOG("Write uninstalled memory at address %08x", mem);
 }
 
+// 336 in the app, "IOP en paralelo": the pages where the EE reaches the IOP's side (its hardware 3, the DEV9 7, the SPU2 8, its memory 9).
+template <int p>
+static __fi void ForjaExtMemJoin()
+{
+	if constexpr (p == 3 || p == 7 || p == 8 || p == 9)
+		ForjaIop::Juntar(ForjaIop::kMem);
+}
+
 template<int p>
 static mem8_t _ext_memRead8 (u32 mem)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		case 3: // psh4
@@ -689,6 +700,7 @@ static mem8_t _ext_memRead8 (u32 mem)
 template<int p>
 static mem16_t _ext_memRead16(u32 mem)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		case 4: // b80
@@ -722,6 +734,7 @@ static mem16_t _ext_memRead16(u32 mem)
 template<int p>
 static mem32_t _ext_memRead32(u32 mem)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		case 6: // gsm
@@ -745,6 +758,7 @@ static mem32_t _ext_memRead32(u32 mem)
 template<int p>
 static u64 _ext_memRead64(u32 mem)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		case 6: // gsm
@@ -767,6 +781,7 @@ static u64 _ext_memRead64(u32 mem)
 template<int p>
 static RETURNS_R128 _ext_memRead128(u32 mem)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		//case 1: // hwm
@@ -793,6 +808,7 @@ static RETURNS_R128 _ext_memRead128(u32 mem)
 template<int p>
 static void _ext_memWrite8 (u32 mem, mem8_t  value)
 {
+	ForjaExtMemJoin<p>();
 	switch (p) {
 		case 3: // psh4
 			psxHw4Write8(mem, value); return;
@@ -815,6 +831,7 @@ static void _ext_memWrite8 (u32 mem, mem8_t  value)
 template<int p>
 static void _ext_memWrite16(u32 mem, mem16_t value)
 {
+	ForjaExtMemJoin<p>();
 	switch (p) {
 		case 5: // ba0
 			MEM_LOG("ba000000 Memory write16 address %x value %x", mem, value);
@@ -840,6 +857,7 @@ static void _ext_memWrite16(u32 mem, mem16_t value)
 template<int p>
 static void _ext_memWrite32(u32 mem, mem32_t value)
 {
+	ForjaExtMemJoin<p>();
 	switch (p) {
 		case 6: // gsm
 			gsWrite32(mem, value); return;
@@ -859,6 +877,7 @@ static void _ext_memWrite32(u32 mem, mem32_t value)
 template<int p>
 static void _ext_memWrite64(u32 mem, mem64_t value)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		case 9:
@@ -883,6 +902,7 @@ static void _ext_memWrite64(u32 mem, mem64_t value)
 template<int p>
 static void TAKES_R128 _ext_memWrite128(u32 mem, r128 value)
 {
+	ForjaExtMemJoin<p>();
 	switch (p)
 	{
 		case 9:
@@ -1168,6 +1188,21 @@ void memBindConditionalHandlers()
 }
 
 
+// 336 in the app, "IOP en paralelo": the IOP's hardware registers seen from the EE (these handlers are the EE's only: the IOP calls the
+// functions themselves).
+template <typename T, T (*F)(u32)>
+static T ForjaIopHwR(u32 mem)
+{
+	ForjaIop::Juntar(ForjaIop::kMem);
+	return F(mem);
+}
+template <typename T, void (*F)(u32, T)>
+static void ForjaIopHwW(u32 mem, T value)
+{
+	ForjaIop::Juntar(ForjaIop::kMem);
+	F(mem, value);
+}
+
 // --------------------------------------------------------------------------------------
 //  eeMemoryReserve  (implementations)
 // --------------------------------------------------------------------------------------
@@ -1218,23 +1253,23 @@ void memReset()
 	using namespace IopMemory;
 
 	tlb_fallback_2 = vtlb_RegisterHandler(
-		iopHwRead8_generic, iopHwRead16_generic, iopHwRead32_generic, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_generic, iopHwWrite16_generic, iopHwWrite32_generic, _ext_memWrite64<2>, _ext_memWrite128<2>
+		ForjaIopHwR<mem8_t, iopHwRead8_generic>, ForjaIopHwR<mem16_t, iopHwRead16_generic>, ForjaIopHwR<mem32_t, iopHwRead32_generic>, _ext_memRead64<2>, _ext_memRead128<2>,
+		ForjaIopHwW<mem8_t, iopHwWrite8_generic>, ForjaIopHwW<mem16_t, iopHwWrite16_generic>, ForjaIopHwW<mem32_t, iopHwWrite32_generic>, _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	iopHw_by_page_01 = vtlb_RegisterHandler(
-		iopHwRead8_Page1, iopHwRead16_Page1, iopHwRead32_Page1, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_Page1, iopHwWrite16_Page1, iopHwWrite32_Page1, _ext_memWrite64<2>, _ext_memWrite128<2>
+		ForjaIopHwR<mem8_t, iopHwRead8_Page1>, ForjaIopHwR<mem16_t, iopHwRead16_Page1>, ForjaIopHwR<mem32_t, iopHwRead32_Page1>, _ext_memRead64<2>, _ext_memRead128<2>,
+		ForjaIopHwW<mem8_t, iopHwWrite8_Page1>, ForjaIopHwW<mem16_t, iopHwWrite16_Page1>, ForjaIopHwW<mem32_t, iopHwWrite32_Page1>, _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	iopHw_by_page_03 = vtlb_RegisterHandler(
-		iopHwRead8_Page3, iopHwRead16_Page3, iopHwRead32_Page3, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_Page3, iopHwWrite16_Page3, iopHwWrite32_Page3, _ext_memWrite64<2>, _ext_memWrite128<2>
+		ForjaIopHwR<mem8_t, iopHwRead8_Page3>, ForjaIopHwR<mem16_t, iopHwRead16_Page3>, ForjaIopHwR<mem32_t, iopHwRead32_Page3>, _ext_memRead64<2>, _ext_memRead128<2>,
+		ForjaIopHwW<mem8_t, iopHwWrite8_Page3>, ForjaIopHwW<mem16_t, iopHwWrite16_Page3>, ForjaIopHwW<mem32_t, iopHwWrite32_Page3>, _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	iopHw_by_page_08 = vtlb_RegisterHandler(
-		iopHwRead8_Page8, iopHwRead16_Page8, iopHwRead32_Page8, _ext_memRead64<2>, _ext_memRead128<2>,
-		iopHwWrite8_Page8, iopHwWrite16_Page8, iopHwWrite32_Page8, _ext_memWrite64<2>, _ext_memWrite128<2>
+		ForjaIopHwR<mem8_t, iopHwRead8_Page8>, ForjaIopHwR<mem16_t, iopHwRead16_Page8>, ForjaIopHwR<mem32_t, iopHwRead32_Page8>, _ext_memRead64<2>, _ext_memRead128<2>,
+		ForjaIopHwW<mem8_t, iopHwWrite8_Page8>, ForjaIopHwW<mem16_t, iopHwWrite16_Page8>, ForjaIopHwW<mem32_t, iopHwWrite32_Page8>, _ext_memWrite64<2>, _ext_memWrite128<2>
 	);
 
 	// psHw Optimized Mappings
@@ -1340,6 +1375,8 @@ void memReset()
 	// Forja SX2: the PS2's memory has now been written (all of its pages are in use) and fastmem's views are mapped.
 	if (orbis_stage)
 		orbis_stage("memReset done (PS2 memory cleared, fastmem views mapped)");
+	extern void vtlb_ForjaPageWalkReport();
+	vtlb_ForjaPageWalkReport(); // 418 in the app
 #endif
 }
 

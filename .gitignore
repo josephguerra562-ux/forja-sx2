@@ -16,6 +16,7 @@ ps4/deps/src/
 # Private development notes and PC debug configuration/captures
 /MD/
 /tools/ps4-live-monitor/config.json
+/tools/ps4-live-monitor/telemetry.conf
 /tools/ps4-live-monitor/logs/
 **/__pycache__/
 *.pyc
