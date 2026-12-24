@@ -11,13 +11,19 @@
 
 using namespace R5900;
 
+extern u64 g_forja_ee_saltados; // 491 in the app (x86/ix86-32/iR5900.cpp)
+
 static __fi void IntCHackCheck()
 {
 	// Sanity check: To protect from accidentally "rewinding" the cyclecount
 	// on the few times nextBranchCycle can be behind our current cycle.
 	s64 diff = cpuRegs.nextEventCycle - cpuRegs.cycle;
 	// 412 in the app: 6144 cycles at most, as before the 410's longer waits: the kernel reads INTC_STAT once an interrupt too.
-	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8) cpuRegs.cycle += std::min<s64>(diff, 6144);
+	if (diff > 0 && (cpuRegs.cycle - cpuRegs.lastEventCycle) > 8)
+	{
+		cpuRegs.cycle += std::min<s64>(diff, 6144);
+		g_forja_ee_saltados += std::min<s64>(diff, 6144);
+	}
 }
 
 template< uint page > RETURNS_R128 _hwRead128(u32 mem);

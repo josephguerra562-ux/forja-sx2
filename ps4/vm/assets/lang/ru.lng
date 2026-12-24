@@ -523,6 +523,9 @@ tr: Внутреннее разрешение:  < %ux >  (родное)
 es: Resolución interna:  < %ux >
 tr: Внутреннее разрешение:  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: Внутреннее разрешение:  < %ux >  (снижено автоматически с %ux)
+
 es: Relación de aspecto:  < %s >
 tr: Соотношение сторон:  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  СЛОТ
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: Эксперименты для замеров и улучшения игр (в тесте). Если не знаете, что делает пункт, не меняйте его.
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: Разрешение: 1x-%ux (3x и выше — эксперимент, только для PS4 Pro).   Изменения в «Изображении» и «Производительности» сохраняются только для этой игры.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: Разрешение: 1x-%ux (3x и выше — эксперимент).   Изменения в «Изображении» и «Производительности» сохраняются только для этой игры.
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: другой раздел     Вверх/Вниз: выбрать     Влево/Вправо: изменить значение или слот

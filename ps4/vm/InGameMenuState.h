@@ -214,6 +214,7 @@ namespace PS4GameMenu
 		bool visible = false;
 		unsigned selected = 0;
 		unsigned upscale = 1;
+		unsigned upscale_from = 0; // 464 in the app: the player's own, when the resolution gave way
 		unsigned max_upscale = 1;
 		unsigned aspect = 1;
 		// Forja SX2 (compilation 44): 0 smooth (bilinear), 1 sharp bilinear, 2 AMD CAS, 3 strong CAS, 4 pixels (no filter).

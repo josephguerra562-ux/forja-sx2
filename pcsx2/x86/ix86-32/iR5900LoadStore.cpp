@@ -79,12 +79,10 @@ static void recLoadQuad(u32 bits, bool sign)
 	{
 		// Load ECX with the source memory address that we're reading from.
 		_freeX86reg(arg1regd);
-		ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_); // 425 in the app
+		s16 disp; // 494 in the app: aligned in there
+		const int address = ForjaDirectAddressQuad(_Rs_, _Imm_, &disp);
 
-		// force 16 byte alignment on 128 bit reads
-		xAND(arg1regd, ~0x0F);
-
-		xmmreg = vtlb_DynGenReadQuad(bits, arg1regd.GetId(), _Rt_ ? alloc_cb : nullptr);
+		xmmreg = vtlb_DynGenReadQuad(bits, address, _Rt_ ? alloc_cb : nullptr, disp);
 	}
 
 	// if there was a constant, it should have been invalidated.
@@ -177,14 +175,15 @@ static void recStore(u32 bits)
 		s16 disp = 0; // 425 in the app
 		int address = arg1regd.GetId();
 		if (_Rs_ == 0)
+		{
 			xMOV(arg1regd, _Imm_);
+			if (bits == 128)
+				xAND(arg1regd, ~0x0F);
+		}
 		else if (bits == 128)
-			ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_);
+			address = ForjaDirectAddressQuad(_Rs_, _Imm_, &disp); // 494 in the app: aligned in there
 		else
 			address = ForjaDirectAddress(_Rs_, _Imm_, &disp);
-
-		if (bits == 128)
-			xAND(arg1regd, ~0x0F);
 
 		vtlb_DynGenWrite(bits, xmm, address, regt, disp);
 	}

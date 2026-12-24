@@ -183,6 +183,56 @@ namespace
 #endif
 std::atomic<int> g_orbis_vu1_dump_request{0};
 void OrbisVU1Dump();
+#if defined(PCSX2_PS4_VM_BOOT)
+// 478 in the app, the lab's (vm-vu1-corridas; main.cpp raises g_orbis_vu1_dump_request to 2): 256 whole VU1 runs' inputs, one in ~2,048 at
+// random, to logs/vu1corridas-<n>.bin (8 a launch): what a program written by hand is compared with on the PC, instead of invented vertices.
+// The file: "VU1RUNS1", u32 runs, u32 sizeof(VURegs), and for each run u32 start (bytes), TOP, ITOP, 0, the VURegs, the micro memory and
+// the data memory (16 KB each). They hold the game's microcode: they stay on the PC.
+static void ForjaVU1RecordRun(u32 start, u32 top, u32 itop)
+{
+	constexpr u32 kRuns = 256, kFiles = 8;
+	constexpr size_t kOne = 16 + sizeof(VURegs) + 0x8000;
+	static u8* s_buf = nullptr;
+	static u32 s_n = 0, s_files = 0, s_pick = 0x6b43a9b5u;
+	if (!s_buf)
+	{
+		if (s_files >= kFiles || !(s_buf = static_cast<u8*>(std::malloc(16 + kRuns * kOne))))
+		{
+			g_orbis_vu1_dump_request.store(0, std::memory_order_relaxed);
+			return;
+		}
+		s_n = 0;
+	}
+	s_pick = s_pick * 1664525u + 1013904223u;
+	if ((s_pick >> 21) != 0)
+		return;
+	u8* p = s_buf + 16 + s_n * kOne;
+	const u32 head[4] = {start, top, itop, 0};
+	std::memcpy(p, head, 16);
+	std::memcpy(p + 16, static_cast<const void*>(&VU1), sizeof(VURegs));
+	std::memcpy(p + 16 + sizeof(VURegs), VU1.Micro, 0x4000);
+	std::memcpy(p + 16 + sizeof(VURegs) + 0x4000, VU1.Mem, 0x4000);
+	if (++s_n < kRuns)
+		return;
+	const u32 all[2] = {kRuns, static_cast<u32>(sizeof(VURegs))};
+	std::memcpy(s_buf, "VU1RUNS1", 8);
+	std::memcpy(s_buf + 8, all, 8);
+	g_orbis_vu1_dump_request.store(0, std::memory_order_relaxed);
+	std::thread([buf = s_buf, n = s_files]() {
+		char path[96];
+		std::snprintf(path, sizeof(path), "/data/ForjaSX2/logs/vu1corridas-%u.bin", n);
+		FILE* f = std::fopen(path, "wb");
+		const size_t size = 16 + kRuns * kOne, written = f ? std::fwrite(buf, 1, size, f) : 0;
+		if (f)
+			std::fclose(f);
+		printf("[vudump] %u runs' inputs -> %s: %s\n", kRuns, path, written == size ? "written" : "write failed");
+		fflush(stdout);
+		std::free(buf);
+	}).detach();
+	s_buf = nullptr;
+	s_files++;
+}
+#endif
 // vk-285-75: the emulated VU1 speed in percent, for Instant VU1 off (ExecuteVU): the busy time the EE
 // sees is the recent programs' average cycles divided by this. Set by main-boot.cpp from the settings
 // key EmuCore/Speedhacks/OrbisVU1Speed (gs.ini or a game's settings file; 25..800, default 100).
@@ -2026,6 +2076,10 @@ void VU_Thread::ExecuteRingBuffer()
 					const u32 orbis_start_tpc = (VU1.VI[REG_TPC].UL & 0x7ff) * 8;
 					const u16 orbis_start_vi3 = VU1.VI[3].US[0], orbis_start_vi4 = VU1.VI[4].US[0];
 					const u32 orbis_start_q0 = reinterpret_cast<const u32*>(VU1.Mem)[0];
+#if defined(PCSX2_PS4_VM_BOOT)
+					if (g_orbis_vu1_dump_request.load(std::memory_order_relaxed) == 2) [[unlikely]] // 478 in the app
+						ForjaVU1RecordRun(orbis_start_tpc, vifRegs.top & 0x3ff, vifRegs.itop & 0x3ff);
+#endif
 					CpuVU1->SetStartPC(VU1.VI[REG_TPC].UL << 3);
 #if defined(PCSX2_PS4_VM_BOOT)
 					// 261 in the app: a program with a DIRECT's GIF packet still open in PATH1 (on the PS2 its XGKICK would wait for the rest):
@@ -2160,7 +2214,7 @@ void VU_Thread::ExecuteRingBuffer()
 							}
 						}
 					}
-					if (g_orbis_vu1_dump_request.load(std::memory_order_relaxed)) [[unlikely]]
+					if (g_orbis_vu1_dump_request.load(std::memory_order_relaxed) == 1) [[unlikely]]
 					{
 						g_orbis_vu1_dump_request.store(0, std::memory_order_relaxed);
 						OrbisVU1Dump();

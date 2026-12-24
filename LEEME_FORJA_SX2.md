@@ -3,7 +3,7 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
-**Lo nuevo de la 1.10,** cómo se hizo y lo que no se pudo: [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+**Lo nuevo de la 1.11,** cómo se hizo y lo que no se pudo: [CAMBIOS_1.11.md](CAMBIOS_1.11.md). Lo de la anterior: [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
@@ -72,6 +72,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     aquí desde la 75), **Límite de velocidad** y **Modo seguro** (si un juego falla, prueba Parcial y después Total).
     - **60 FPS donde quepa** (desde la 1.10): en los juegos que se limitan solos a 30 cuadros (Bully y GTA San Andreas), los deja pasar de 30 cuando
       la consola tiene margen, sin cambiar la velocidad del juego. Viene en Sí; la fila solo sale en esos juegos.
+      Desde la 1.11 se prende sola en cualquier edición de esos dos, tenga perfil o no.
     - **FPU exacto:** solo sale en los juegos cuya ficha de PCSX2 lo pide. Cuesta velocidad. En Bully viene en No: si una misión no se deja completar,
       ponlo en Sí, pásala y vuelve a No.
   - **Extras** (se llamaba Parches; desde la 44 trae más; desde la 83,
@@ -128,10 +129,12 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     la imagen, el sonido y los controles solo los ves tú.
 - **Todo lo que cambies en L3+R3 se guarda solo para ese juego** (como las propiedades por juego de Dolphin), menos el
   contador de FPS. Se aplica al instante:
-  - **Resolución interna** y **relación de aspecto**.
+  - **Resolución interna** y **relación de aspecto**. Desde la 1.11, 3x está en todas las consolas (4x, solo en la PS4 Pro con el Modo Boost) y la resolución
+    cede: si la gráfica está llena y el juego se frena, baja un paso sola hasta que cierres el juego, nunca a menos de 2x. El menú lo avisa ("bajó sola
+    desde 3x"), lo que elegiste queda guardado y, si la subes a mano, se respeta.
   - **Velocidad del CPU de la PS2:** de 27 % a 130 %. De fábrica, **100 %** en todos los juegos. Menos % = menos trabajo para la PS4, pero el
     juego puede perder cuadros o ir en cámara lenta. Déjala como viene salvo que un juego no llegue a su velocidad. En Bully y GTA San Andreas, desde
-    la 1.10, Forja la sube sola donde la consola puede.
+    la 1.10, Forja la sube sola donde la consola puede; desde la 1.11, también en los juegos sin perfil a los que les falta, si así dan más cuadros.
   - **CPU automático** (desde la 35): No / Hasta 75 % / Hasta 60 % / Hasta 50 % (desde la 36 también hasta 36, 31 y 27 %,
     experimental). Si el juego va por debajo del 92 % unos 3 segundos, baja un paso el CPU de la PS2 (desde la 87, si va
     muy lento, **baja varios pasos de una vez**, hasta 4: un juego que la base de datos pone al 300 % y va al 13 % ya no da
@@ -322,12 +325,12 @@ Lo que se guarde para un juego en L3+R3 manda sobre esto.
 ## 4. Perfiles por juego (como Dolphin)
 Cada juego arma sus ajustes en tres capas. La de más abajo gana:
 1. **Global:** la pestaña Ajustes y `nucleos.txt`.
-2. **Perfil de fábrica:** viene dentro del PKG (`resources/perfiles/SERIAL.ini`), con lo que medimos en la consola. Hoy hay 84:
-   - **Medidos en la PS4 para la 1.10:** Shadow of the Colossus (`SCES-53326`), Bully (`SLUS-21269`), GTA San Andreas (`SLUS-20946`), Dragon Ball Z
+2. **Perfil de fábrica:** viene dentro del PKG (`resources/perfiles/SERIAL.ini`), con lo que medimos en la consola. Hoy hay 93:
+   - **Medidos en la PS4 para la 1.11:** Shadow of the Colossus (`SCES-53326`), Bully (`SLUS-21269`), GTA San Andreas (`SLUS-20946`), Dragon Ball Z
      Budokai Tenkaichi 4 (`SLUS-21978`), God of War II (`SCES-54206`), Resident Evil 4 (`SLES-53702`), Need for Speed Most Wanted (`SLES-53559`),
-     Guitar Hero III (`SLES-54974`), Tales of the Abyss (`SLUS-21386`), Downhill Domination (`SLES-52202`) y Crash Nitro Kart (`SLES-51511`). Cómo va cada
-     uno está en [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
-   - **Otras ediciones de esos juegos (57):** hechos a partir de los medidos. **No se han probado**, y cada archivo lo dice arriba.
+     Guitar Hero III (`SLES-54974`), Tales of the Abyss (`SLUS-21386`), Downhill Domination (`SLES-52202`) y Crash Nitro Kart (`SLES-51511`). Mortal Kombat
+     Armageddon (`SLES-54156`) también está medido, y no necesita perfil. Cómo va cada uno está en [CAMBIOS_1.11.md](CAMBIOS_1.11.md).
+   - **Otras ediciones de esos juegos (66):** hechos a partir de los medidos. **No se han probado**, y cada archivo lo dice arriba.
    - No copies valores viejos de esta guía o de un video (CPU al 27 %, 31 %...): lo que pongas a mano le gana al perfil. Para volver al de fábrica, L3+R3 >
      Sistema > Restablecer ajustes de este juego.
 3. **Tu perfil:** `gamesettings/SERIAL_CRC.ini`. Lo escribe el menú L3+R3, y también se puede escribir a mano.

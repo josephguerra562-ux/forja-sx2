@@ -3,8 +3,9 @@
 
 #pragma once
 
-// 362 in the app, "VU1 a mano (Shadow)": what ForjaVU1ManoShadow.cpp (the comparing, arming and counting) and the two files with the
-// programs (ForjaVU1ManoShadowA.cpp and ForjaVU1ManoShadowB.cpp, one group each) share. Only those three include it.
+// 362 in the app, "VU1 a mano (Shadow)": what ForjaVU1ManoShadow.cpp (the comparing, arming and counting) and the files with the
+// programs (ForjaVU1ManoShadowA.cpp and ForjaVU1ManoShadowB.cpp, one group each, and since the 479 ForjaVU1ManoNfs.cpp, Need for Speed
+// Most Wanted's) share. Only those include it.
 //
 // A program by hand is a Program in its group's table: where it starts, the hashes of the microcode it knows and a function that does the
 // whole run on the VURegs and memory it's given (VU1's, or a copy inside a comparison: never touch VU1 itself). The rest is done for it.
@@ -91,11 +92,18 @@ namespace ForjaShadow
 		bool fpu; // it has arithmetic: run under the VU1's MXCSR
 		RunFn run;
 		const char* notes[kNotes]; // for the log; null: not used
+		// 479 in the app. true: of the registers, only these are left as microVU leaves them (a bit each), and only they are compared. For a
+		// microcode whose programs (all of them inside the chunks) write every other one before they read it; Q, P, I, R, ACC and the flags too.
+		bool only_live;
+		u32 live_vf, live_vi;
+		bool no_clamps; // 481 in the app. true: it doesn't know the VU1 clamps (CHECK_VU_OVERFLOW(1)): with them on, microVU's
 	};
 
-	// The two groups' tables (they stay as they are for the whole session).
+	// The groups' tables (they stay as they are for the whole session).
 	const Program* ProgramsA(u32& count); // ForjaVU1ManoShadowA.cpp
 	const Program* ProgramsB(u32& count); // ForjaVU1ManoShadowB.cpp
+	const Program* ProgramsC(u32& count); // ForjaVU1ManoNfs.cpp (479 in the app)
+	const Program* ProgramsD(u32& count); // ForjaVU1ManoGta.cpp (481 in the app)
 	constexpr u32 kMostPrograms = 24, kMostCode = 0x10000; // in all: programs, and bytes of their chunks
 
 	// ---- The arithmetic, operation by operation as microVU does it (from ForjaVU1Mano.cpp and ForjaVU1Mano2120.cpp, compared on the PS4).

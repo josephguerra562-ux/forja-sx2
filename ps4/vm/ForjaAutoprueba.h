@@ -18,6 +18,7 @@
 //   foto@30                        the game's picture to laboratorio/fotos
 //   guardar@60=5                   a save state into an empty slot (one with a state is never written over)
 //                                  or sooner, when /data/ForjaSX2/autoprueba-guardar.txt appears (392)
+//   cargar@22=5                    526: a save state loaded again in the middle of the step (the clock goes on)
 //
 // Progress (/data/ForjaSX2/autoprueba-estado.txt) is per plan and, inside it, one line per build ("c325=2,0": next step,
 // running), so each test build installed runs the list once, also when an earlier build is installed again. A new plan name
@@ -63,6 +64,7 @@ namespace ForjaAutotest
 			Camera, // 390: the right stick
 			Photo,
 			Save,
+			Load, // 526
 		};
 		Kind kind = Button;
 		double at = 0.0; // seconds of the measure
@@ -214,7 +216,7 @@ namespace ForjaAutotest
 			const size_t slash = name.find('/');
 			if (slash == std::string::npos)
 			{
-				why = "an option is neither Section/Key=Value nor boton@, palo@, camara@, foto@, guardar@: " + option.substr(0, 60);
+				why = "an option is neither Section/Key=Value nor boton@, palo@, camara@, foto@, guardar@, cargar@: " + option.substr(0, 60);
 				return false;
 			}
 			// The last '/' splits it: sections have one too (EmuCore/GS).
@@ -265,9 +267,9 @@ namespace ForjaAutotest
 			action.kind = Action::Photo;
 			ok = ok && value.empty();
 		}
-		else if (kind == "guardar")
+		else if (kind == "guardar" || kind == "cargar")
 		{
-			action.kind = Action::Save;
+			action.kind = kind == "guardar" ? Action::Save : Action::Load;
 			long long slot = 0;
 			ok = ok && parts.size() == 1 && ParseNumber(value, slot) && slot >= 1 && slot <= 5;
 			action.slot = static_cast<int>(slot);

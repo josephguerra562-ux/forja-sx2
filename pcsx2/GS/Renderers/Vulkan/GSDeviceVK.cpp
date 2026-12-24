@@ -4902,6 +4902,7 @@ void OrbisVkPresentBlend(GSTexture* tex, const GSVector4& sRect, const GSVector4
 // is no room for a generated frame (a 60 fps game at 60 Hz), and the interpolator is only made once there is.
 bool g_orbis_fg_wanted = false; // main-boot.cpp sets it from PS5SX2/FrameGeneration before the GS opens
 std::atomic<bool> g_orbis_fg_active{false}; // frames are being generated (the FPS box says "FG")
+std::atomic<float> g_orbis_fg_gpu_ms{0.0f}; // 474 in the app: what each generated frame takes of the GPU, over the last 10 s (0: not known yet)
 bool g_orbis_fg_engaged = false; // vk-285-133: the pacing has room for generated frames (GSRenderer.cpp skips the repeats then)
 bool g_orbis_fg_fluid = false; // Forja SX2 (compilation 40): main.cpp, [Forja] FrameGen = 2 (OrbisFrameGenPacing.h's fluid mode)
 bool g_orbis_fg_movie = false; // Forja SX2 (compilation 66): main.cpp, a movie playing (no pauses for the speed)
@@ -5222,6 +5223,11 @@ namespace
 			case orbis_fg::State::Paused:
 				break; // its own line, OrbisFrameGenLogEvent's
 			case orbis_fg::State::Held: // Forja 1.06
+				if (!g_orbis_fg_movie) // 485 in the app: main.cpp, UpdateFgHeldForRate
+				{
+					printf("[fg] not generating: waiting to know if the game reaches a frame in each refresh\n");
+					break;
+				}
 				printf("[fg] not generating: a PAL game's movie on a %.2f Hz TV (%.2f refreshes a picture), so its own pictures are "
 					   "shown\n",
 					s.hz, p.Refreshes());
@@ -5602,6 +5608,8 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 		double gpu_ms = 0.0, gpu_max = 0.0, flow_ms = 0.0;
 		u32 timed = 0;
 		const bool have_gpu = s.fg && s.fg->take_gpu_time(gpu_ms, gpu_max, timed, flow_ms);
+		if (have_gpu)
+			g_orbis_fg_gpu_ms.store(static_cast<float>(gpu_ms), std::memory_order_relaxed);
 		printf("[fg] %.1f game fps (%.2f PS2 vsyncs a frame at %.2f Hz), %.1f generated frames a second, %.1f presents each, "
 			   "display %.2f Hz, speed %.0f%%, %s%s\n",
 			s.stat_frames / secs, s.stat_counted ? s.stat_vsyncs / s.stat_counted : 0.0, ps2_hz, s.stat_made / secs,

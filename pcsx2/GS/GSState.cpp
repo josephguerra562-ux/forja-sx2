@@ -27,6 +27,9 @@
 u64 GSState::s_n = 0;
 u64 GSState::s_last_transfer_draw_n = 0;
 u64 GSState::s_transfer_n = 0;
+#if defined(PCSX2_PS4)
+std::atomic<u32> g_forja_downloads{0}; // 481 in the app: the downloads the game has asked for (Gif_Unit.cpp), and the states loaded
+#endif
 
 static __fi bool IsAutoFlushEnabled()
 {
@@ -5003,6 +5006,48 @@ void GSState::ReadFIFO(u8* mem, int size)
 #endif
 }
 
+#if defined(PCSX2_PS4)
+std::atomic<u32> g_forja_reads_apart{0}; // the "GS dos hilos" line (ee_apart)
+
+// 458 in the app: the picture from the GS memory as it is now, whole at its first piece, in a buffer of the EE's own. 481: and again at each
+// TRXDIR of a download (g_forja_downloads, Gif_Unit.cpp): what a game left of the one before (a rectangle that isn't a whole number of
+// qwords, a DMA shorter than it, a state loaded halfway) was given as the start of the next one.
+void GSState::ForjaReadApart(u8* mem, int len, GIFRegBITBLTBUF BITBLTBUF, GIFRegTRXPOS TRXPOS, GIFRegTRXREG TRXREG)
+{
+	static u8* s_buff = nullptr; // only the EE's thread reads
+	static int s_room = 0, s_at = 0, s_total = 0;
+	static u64 s_key[4] = {};
+
+	const u64 key[4] = {BITBLTBUF.U64, TRXPOS.U64, TRXREG.U64, g_forja_downloads.load(std::memory_order_relaxed)};
+	if (s_at >= s_total || std::memcmp(key, s_key, sizeof(key)) != 0)
+	{
+		const int bits = static_cast<int>(TRXREG.RRW) * static_cast<int>(TRXREG.RRH) * GSLocalMemory::m_psm[BITBLTBUF.SPSM].trbpp;
+		const int total = std::min((bits + 7) >> 3, 1024 * 1024 * 4);
+		const int room = (total + 15) & ~15;
+		if (total <= 0)
+			return;
+		if (room > s_room)
+		{
+			u8* const buff = static_cast<u8*>(_aligned_malloc(room, 32));
+			if (!buff)
+				return;
+			_aligned_free(s_buff);
+			s_buff = buff;
+			s_room = room;
+		}
+		int x = TRXPOS.SSAX, y = TRXPOS.SSAY;
+		m_mem.ReadImageX(x, y, s_buff, total, BITBLTBUF, TRXPOS, TRXREG);
+		std::memcpy(s_key, key, sizeof(key));
+		s_total = total;
+		s_at = 0;
+		g_forja_reads_apart.fetch_add(1, std::memory_order_relaxed);
+	}
+	len = std::min(len, s_total - s_at);
+	std::memcpy(mem, s_buff + s_at, len);
+	s_at += len;
+}
+#endif
+
 void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF, GIFRegTRXPOS TRXPOS, GIFRegTRXREG TRXREG)
 {
 #if defined(PCSX2_PS4)
@@ -5012,6 +5057,16 @@ void GSState::ReadLocalMemoryUnsync(u8* mem, int qwc, GIFRegBITBLTBUF BITBLTBUF,
 	const int h = TRXREG.RRH;
 
 	const u16 bpp = GSLocalMemory::m_psm[BITBLTBUF.SPSM].trbpp;
+
+#if defined(PCSX2_PS4)
+	// 458 in the app: m_tr belongs to the GS thread, which is behind: usually it isn't at this read's TRXDIR yet, and m_tr is some upload's.
+	// Moving its counters from here (the EE's thread) made that upload start late, end early, be dropped (start past a total of 0: XDIR 3)
+	// or get the GS memory's bytes over its own. Guitar Hero III: some 20 a second ("GS en dos hilos" comparing, 2026-12-23).
+	// 481: always, not only with the GS thread behind (m_tr.write): once it's past the TRXDIR, m_tr is empty (total 0), nothing was read
+	// and the game got the bytes of the last upload that went through m_tr.buff.
+	ForjaReadApart(mem, qwc * 16, BITBLTBUF, TRXPOS, TRXREG);
+	return;
+#endif
 
 	GSTransferBuffer tb;
 
@@ -5360,6 +5415,9 @@ int GSState::Freeze(freezeData* fd, bool sizeonly)
 
 int GSState::Defrost(const freezeData* fd)
 {
+#if defined(PCSX2_PS4)
+	g_forja_downloads.fetch_add(1, std::memory_order_relaxed); // 481 in the app: a read halfway when it was saved starts again
+#endif
 	if (!fd || !fd->data || fd->size == 0)
 		return -1;
 

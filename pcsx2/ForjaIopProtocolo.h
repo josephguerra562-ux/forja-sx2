@@ -59,7 +59,10 @@ namespace ForjaIop
 			if (falta < static_cast<uint64_t>(M::kMinimo) && !(empujon && falta && !m_en_turno))
 				return false;
 			// The IOP too far behind: the EE waits for it here. It never waits by itself.
-			if (m_en_turno && m_meta - m_hecho.load(std::memory_order_acquire) > static_cast<uint64_t>(M::kTope))
+			// 492 in the app: against the last look at how far it is (it only goes on), and a new look only if that is too far: its line is
+			// the IOP's core's, a miss at each of the EE's ~85,000 event tests a second.
+			if (m_en_turno && m_meta - m_visto > static_cast<uint64_t>(M::kTope) &&
+				m_meta - (m_visto = m_hecho.load(std::memory_order_acquire)) > static_cast<uint64_t>(M::kTope))
 			{
 				m_topes++;
 				Juntar();
@@ -108,6 +111,13 @@ namespace ForjaIop
 			m_debe = debe;
 		}
 		uint64_t Atraso() const { return m_meta - m_hecho.load(std::memory_order_relaxed); }
+		// 492 in the app: the most it can be behind (from the last look at it), and looked at again.
+		uint64_t AtrasoTope() const { return m_meta - m_visto; }
+		uint64_t AtrasoAlDia()
+		{
+			m_visto = m_hecho.load(std::memory_order_acquire);
+			return m_meta - m_visto;
+		}
 		uint64_t Topes() const { return m_topes; }
 
 		// ---- A third thread's, on the IOP's core (397 in the app) ----
@@ -193,6 +203,7 @@ namespace ForjaIop
 		alignas(64) uint64_t m_meta = 0; // the EE's
 		uint64_t m_publicada = 0;
 		uint64_t m_topes = 0;
+		uint64_t m_visto = 0; // m_hecho at the EE's last look (492 in the app)
 		bool m_en_turno = false;
 		alignas(64) std::atomic<uint64_t> m_meta_publica{0}; // the EE writes
 		std::atomic<uint32_t> m_esperan{0}; // ditto: it waits in Juntar

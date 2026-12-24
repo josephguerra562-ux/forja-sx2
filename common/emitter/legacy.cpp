@@ -318,6 +318,12 @@ emitterT u32* JNS32(u32 to)
 	return J32Rel(0x89, to);
 }
 
+/* jnp rel32 */
+emitterT u32* JNP32(u32 to)
+{
+	return J32Rel(0x8B, to);
+}
+
 /* jg rel32 */
 emitterT u32* JG32(u32 to)
 {

@@ -827,10 +827,10 @@ void recLQC2()
 	}
 	else
 	{
-		ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_); // 425 in the app
-		xAND(arg1regd, ~0xF);
+		s16 disp; // 494 in the app: aligned in there
+		const int address = ForjaDirectAddressQuad(_Rs_, _Imm_, &disp);
 
-		xmmreg = vtlb_DynGenReadQuad(128, arg1regd.GetId(), alloc_cb);
+		xmmreg = vtlb_DynGenReadQuad(128, address, alloc_cb, disp);
 	}
 
 	// toss away if loading to vf00
@@ -861,10 +861,10 @@ void recSQC2()
 	}
 	else
 	{
-		ForjaMoveGPRtoRAdd(arg1regd, _Rs_, _Imm_); // 425 in the app
-		xAND(arg1regd, ~0xF);
+		s16 disp; // 494 in the app: aligned in there
+		const int address = ForjaDirectAddressQuad(_Rs_, _Imm_, &disp);
 
-		vtlb_DynGenWrite(128, true, arg1regd.GetId(), ftreg);
+		vtlb_DynGenWrite(128, true, address, ftreg, disp);
 	}
 
 	if (!_Rt_)

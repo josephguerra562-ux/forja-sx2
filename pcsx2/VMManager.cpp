@@ -710,9 +710,10 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 
 #if defined(PCSX2_PS4_VM_BOOT)
 	// Forja SX2 (compilation 59): a slow console (a PS4 or a Slim, or a Pro without Boost Mode: ps4/vm/main.cpp measures the
-	// CPU) keeps the internal resolution at 2x at most, whatever a profile says; 3x and 4x are for a PS4 Pro with Boost Mode.
-	if (!g_forja_console_fast_cpu && EmuConfig.GS.UpscaleMultiplier > 2.0f)
-		EmuConfig.GS.UpscaleMultiplier = 2.0f;
+	// CPU) keeps the internal resolution at 3x at most, whatever a profile says; 4x is for a PS4 Pro with Boost Mode.
+	// 511 in the app: 2x until then. Its memory is the Pro's (the package doesn't ask for the Pro mode); its GPU, less than half.
+	if (!g_forja_console_fast_cpu && EmuConfig.GS.UpscaleMultiplier > 3.0f)
+		EmuConfig.GS.UpscaleMultiplier = 3.0f;
 	// Forja SX2 (compilation 59): HD textures only when this game has a pack (textures/<serial>/replacements). Turned on, PCSX2
 	// starts its loader thread and its lookups even with nothing to load: God of War II's profile had it on with an empty
 	// textures folder when it closed four times on 2026-10-19.
@@ -1069,7 +1070,9 @@ bool VMManager::UpdateGameSettingsLayer()
 			filename = GetGameSettingsPath({}, s_disc_crc);
 		}
 
-		if (FileSystem::FileExists(filename.c_str()))
+		if (ForjaGameProfile::LabWithoutPlayer()) // 512 in the app
+			Console.WriteLn("Forja SX2: the lab asks for the game without the player's file");
+		else if (FileSystem::FileExists(filename.c_str()))
 		{
 			Console.WriteLn("Loading game settings from '%s'...", filename.c_str());
 			new_interface = std::make_unique<INISettingsInterface>(std::move(filename));

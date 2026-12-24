@@ -10,7 +10,7 @@ generation, PS2 DVD copying and an in-app updater. It is still in testing: every
 stutters, audio dropouts or crashes.
 
 - **Download:** the recommended version is the one marked **Latest** in
-  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.10.pkg`.
+  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.11.pkg`.
   It has been tested on a PS4 Pro (stable channel). The "Pre-release" builds, titled "Versión de prueba, no usar", are
   published automatically with every change and may break (testing channel). Please do not use them unless you are helping test.
 - **Install and use:** the full guide is in Spanish, [LEEME_FORJA_SX2.md](LEEME_FORJA_SX2.md) (installation, folders,
@@ -27,22 +27,23 @@ This is an independent project, not affiliated with Sony or the PCSX2 team. Cred
 Measured on a single PS4 Pro with Boost Mode on, at 2x internal resolution unless stated otherwise; a base PS4 or a Slim is slower and has not been measured. The recommended settings ship
 in each game's factory profile (`resources/perfiles/`); whatever you change in the L3+R3 menu overrides them.
 
-| Status | Game | Region | How it runs (1.10) |
+| Status | Game | Region | How it runs (1.11) |
 |---|---|---|---|
-| Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 30 FPS at 100 % in a 60 Hz game, at 3x. 50 FPS at 100 % if you choose 50 Hz when the game starts, at 1x and 2x (43 FPS at 90 % at 3x), with drops to 36-41 while playing. |
-| Playable | Bully | USA (SLUS-21269) | 60 FPS at 100 % at the school's gate, 26-42 FPS at 99-100 % in the heavy places. |
-| Playable | GTA San Andreas | USA (SLUS-20946) | 50 FPS at 100 % driving at night, at 1x. |
+| Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 60 FPS at 100 % in a 60 Hz game, 50 FPS at 100 % if you choose 50 Hz when the game starts. Set to 3x, it lowers itself to 2x. Short stretches at 30 FPS while moving, and it takes a while to settle after each start. |
+| Playable | Bully | USA (SLUS-21269) | 60 FPS at 100 % at the school's gate, 46-55 FPS at 100 % in the heavy places, with a few short dips. |
+| Playable | GTA San Andreas | USA (SLUS-20946) | 59-60 FPS at 100 % at night, in the car, at 1x. |
 | Playable | Dragon Ball Z Budokai Tenkaichi 4 (fan mod) | NTSC-U (SLUS-21978) | 30 FPS at 100 % in fights. |
 | Playable | God of War II | PAL (SCES-54206) | 50 FPS at 100 % in the heavy place measured. |
 | Playable | Resident Evil 4 | PAL (SLES-53702) | 60 FPS at 100 %. |
 | Playable | Guitar Hero III | PAL (SLES-54974) | 50 FPS at 100 % in a song. |
 | Playable | Tales of the Abyss | USA (SLUS-21386) | 60 FPS at 100 % in the place measured. |
 | Playable | Downhill Domination | PAL (SLES-52202) | 50 FPS at 100 %. |
-| Playable | Crash Nitro Kart | PAL (SLES-51511) | 50 FPS at 100 % in the menu. The game draws 25 FPS in races. |
-| Slow in places | Need for Speed Most Wanted | PAL (SLES-53559) | 24-27 FPS at 99 % in a race, down to 17 in the busiest streets. |
+| Playable | Crash Nitro Kart | PAL (SLES-51511) | 50 FPS at 100 % in the menu. The game draws 25 FPS in races. Only its first screens were checked again with 1.11. |
+| Playable | Need for Speed Most Wanted | PAL (SLES-53559) | 50 FPS at 100 % in a race and in the race menu. |
+| Playable | Mortal Kombat Armageddon | PAL (SLES-54156) | 50 FPS at 100 % in fights. |
 | Playable | Mega Man X Command Mission | USA (SLUS-20903) | 30 FPS at 100 % in the first scenes. |
 
-What changed in 1.10, how it was done and what could not be done: [CAMBIOS_1.10.md](CAMBIOS_1.10.md) (in Spanish).
+What changed in 1.11, how it was done and what could not be done: [CAMBIOS_1.11.md](CAMBIOS_1.11.md) (in Spanish). The previous version: [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 Tried another game? Tell us in **#juegos-probados** on the [Discord](https://discord.gg/YVCQF5XFFd) or open an issue with the game, its region and serial, how it ran (FPS and speed from the overlay) and that
 session's `logs/sesiones` folder.
@@ -115,7 +116,7 @@ For a physical PS2 DVD, open **Disc**, wait for detection, and press **Cross** t
 
 The emulator menu includes **Resume game**, **Internal resolution**, **Aspect ratio**, **Performance overlay**, **Return to main menu**, and **Exit application**. Returning to the library closes the current game session.
 
-Internal resolution ranges from **1× to 4×**. **3× and above are experimental and intended for PS4 Pro.** A higher rendering resolution does not improve emulation speed; start at 1× when diagnosing performance.
+Internal resolution ranges from **1× to 4×**. **3× and above are experimental; 4× is offered only on a PS4 Pro with Boost Mode.** A higher rendering resolution does not improve emulation speed; start at 1× when diagnosing performance.
 
 ## Building
 
@@ -173,7 +174,7 @@ To save build output:
 .\ps4\vm\build.ps1 -Toolchain 'C:\OpenOrbis\PS4Toolchain' -Distro Ubuntu-24.04 -Jobs 4 -Jit ON -Fastmem ON -MTVU ON *> build-output.log
 ```
 
-Ready-to-use startup images and intro resources are included. Regenerating them with `ps4/vm/prepare-startup-assets.ps1` is optional and requires the original artwork/video and FFmpeg. It is not part of a normal build.
+Ready-to-use startup images and intro resources are included. The logo and the startup intro are rebuilt with `herramientas-pc/logo_forja.py` and `herramientas-pc/intro_forja.py` (Python with Pillow and NumPy, and Microsoft Edge for the 3D part). It is optional and not part of a normal build.
 
 Successful compilation and PKG validation do not replace testing on the console.
 

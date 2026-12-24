@@ -8,6 +8,41 @@
 
 using namespace x86Emitter;
 
+// 496 in the app: see "Comparar y saltar" below.
+static const u8* s_fpu_c_at = nullptr; // where the last comparison ended: its flags are still there while nothing was written after it
+
+bool ForjaFpuDirty(u32 reg) // 501 in the app: in a host register and not in memory yet
+{
+	for (u32 i = 0; i < iREGCNT_XMM; i++)
+	{
+		if (xmmregs[i].inuse && xmmregs[i].type == (reg == XMMFPU_ACC ? XMMTYPE_FPACC : XMMTYPE_FPREG) && (reg == XMMFPU_ACC || static_cast<u32>(xmmregs[i].reg) == reg))
+			return (xmmregs[i].mode & MODE_WRITE) != 0;
+	}
+	return false;
+}
+
+void ForjaFpuBlockStart()
+{
+	s_fpu_c_at = nullptr;
+}
+
+static bool s_fpu_c_byte = false; // FCR31 is that way now
+
+void ForjaFpuC(bool to_byte)
+{
+	constexpr u32 c = 0x00800000; // FPUflagC
+	if (to_byte == s_fpu_c_byte || (to_byte && g_forja_fast_add_active < 4))
+		return;
+	const u32 value = fpuRegs.fprc[31];
+	fpuRegs.fprc[31] = to_byte ? ((value & 0x00ffffffu) | ((value & c) ? 0x01000000u : 0)) : ((value & 0x007fffffu) | 0x01000000u | ((value & 0x01000000u) ? c : 0));
+	s_fpu_c_byte = to_byte;
+}
+
+void ForjaFpuLoaded() // from a saved state: as the PS2 has it
+{
+	s_fpu_c_byte = false;
+}
+
 alignas(16) const u32 g_minvals[4] = {0xff7fffff, 0xff7fffff, 0xff7fffff, 0xff7fffff};
 alignas(16) const u32 g_maxvals[4] = {0x7f7fffff, 0x7f7fffff, 0x7f7fffff, 0x7f7fffff};
 
@@ -86,6 +121,47 @@ alignas(16) static const u32 s_pos[4] = {0x7fffffff, 0xffffffff, 0xffffffff, 0xf
 	}
 //------------------------------------------------------------------
 
+// 496 in the app ([Forja] EESumas = 4), "Comparar y saltar": C, the result of the FPU's comparisons, in the top byte of FCR31 while the
+// recompiled code runs. Each comparison took 11 instructions to its jump and the jump waited for FCR31 to be read back; now it's the
+// comparison, its result's byte and the jump. That byte is always 1 for the game (recCFC1); bit 23 gets C again before anything else reads
+// FCR31: a save state, and the code left (ForjaFpuC).
+static xIndirect8 fpuCByte()
+{
+	return ptr8[reinterpret_cast<u8*>(&fpuRegs.fprc[31]) + 3];
+}
+
+static int s_fpu_c_test = 0; // 1 equal, 2 less or equal, 3 less
+
+static bool fpuCDone(int test)
+{
+	if (g_forja_fast_add_active < 4)
+		return false;
+	if (test == 1)
+		xSETZ(fpuCByte());
+	else if (test == 2)
+		xSETBE(fpuCByte());
+	else
+		xSETB(fpuCByte());
+	s_fpu_c_test = test;
+	s_fpu_c_at = x86Ptr;
+	return true;
+}
+
+static u32* fpuJcc(u8 cc)
+{
+	xWrite8(0x0f);
+	xWrite8(cc);
+	xWrite32(0);
+	return reinterpret_cast<u32*>(x86Ptr - 4);
+}
+
+// The jump that skips the branch's side: where C is c. test: what _setupBranchTest said.
+static u32* fpuJumpIfC(int test, bool c)
+{
+	static constexpr u8 set[] = {0x85, 0x84, 0x86, 0x82}, clear[] = {0x84, 0x85, 0x87, 0x83}; // jnz je jbe jb; jz jne ja jae
+	return fpuJcc(c ? set[test] : clear[test]);
+}
+
 //------------------------------------------------------------------
 // *FPU Opcodes!*
 //------------------------------------------------------------------
@@ -112,6 +188,17 @@ void recCFC1(void)
 	const int regt = _allocX86reg(X86TYPE_GPR, _Rt_, MODE_WRITE);
 	if (_Fs_ >= 16)
 	{
+		if (g_forja_fast_add_active >= 4) // 496 in the app: C is in its top byte
+		{
+			xMOV(xRegister32(regt), ptr32[&fpuRegs.fprc[31]]);
+			xMOV(eax, xRegister32(regt));
+			xSHR(eax, 1);
+			xAND(eax, FPUflagC);
+			xAND(xRegister32(regt), 0x0003c078);
+			xOR(xRegister32(regt), eax);
+			xOR(xRegister32(regt), 0x01000001);
+			return;
+		}
 		xMOV(xRegister32(regt), ptr32[&fpuRegs.fprc[31]]);
 		xAND(xRegister32(regt), 0x0083c078); //remove always-zero bits
 		xOR(xRegister32(regt), 0x01000001); //set always-one bits
@@ -152,6 +239,13 @@ void recCTC1()
 			xMOV(eax, ptr[&cpuRegs.GPR.r[_Rt_].UL[0]]);
 			xMOV(ptr[&fpuRegs.fprc[_Fs_]], eax);
 		}
+	}
+	if (g_forja_fast_add_active >= 4) // 496 in the app
+	{
+		xMOV(eax, ptr32[&fpuRegs.fprc[31]]);
+		xSHR(eax, 23);
+		xAND(eax, 1);
+		xMOV(fpuCByte(), al);
 	}
 }
 //------------------------------------------------------------------
@@ -221,7 +315,7 @@ void recMTC1()
 			if (g_cpuConstRegs[_Rt_].UL[0] == 0)
 			{
 				xPXOR(xRegisterSSE(xmmreg), xRegisterSSE(xmmreg));
-				xmmregs[xmmreg].finite = 1;
+				xmmregs[xmmreg].finite = XMM_FINITE | XMM_ZERO | XMM_POSITIVE;
 			}
 			else
 			{
@@ -229,6 +323,11 @@ void recMTC1()
 				const int x86reg = _allocX86reg(X86TYPE_GPR, _Rt_, MODE_READ);
 				xMOVDZX(xRegisterSSE(xmmreg), xRegister32(x86reg));
 				xmmregs[xmmreg].finite = 0;
+				if (g_forja_fast_add_active >= 3) // 496 in the app
+				{
+					const u32 value = g_cpuConstRegs[_Rt_].UL[0];
+					xmmregs[xmmreg].finite = ((value & 0x7f800000) != 0x7f800000 ? XMM_FINITE : 0) | ((value >> 31) ? XMM_NEGATIVE : XMM_POSITIVE);
+				}
 			}
 		}
 		else
@@ -324,7 +423,33 @@ REC_FPUFUNC(RSQRT_S);
 // the host register: a load, a move to it or an operation's result sets it, and a branch's saved state takes it along (iR5900.cpp).
 static __fi bool fpuIsFinite(int reg)
 {
-	return g_forja_fast_add_active >= 2 && xmmregs[reg].finite;
+	return g_forja_fast_add_active >= 2 && (xmmregs[reg].finite & XMM_FINITE);
+}
+
+// 496 in the app ([Forja] EESumas = 3, only with the FPU rounding towards zero, denormals as zero: the PS2's way, the default). There a product
+// or a sum of two finite numbers is always finite, so its result needs no clamp either; and a sum with a zero, or of two numbers of the same
+// sign, is the same with the masks of the table and without them. Checked with 300 million pairs of each kind (tools/sumas/prueba.cpp).
+static u8 fpuSigns(u8 known)
+{
+	return known & (XMM_POSITIVE | XMM_NEGATIVE);
+}
+
+static u8 fpuNegated(u8 known)
+{
+	return (known & XMM_FINITE) | ((known & XMM_POSITIVE) ? XMM_NEGATIVE : 0) | ((known & XMM_NEGATIVE) ? XMM_POSITIVE : 0);
+}
+
+// What is known of Fs * Ft, in those two host registers.
+static u8 fpuProduct(int a, int b)
+{
+	const u8 ka = xmmregs[a].finite, kb = xmmregs[b].finite;
+	if (g_forja_fast_add_active < 3 || !g_forja_fpu_chop || !(ka & kb & XMM_FINITE)) // rounding another way, two finite ones may give an infinity
+		return 0;
+	if (_Fs_ == _Ft_)
+		return XMM_FINITE | XMM_POSITIVE;
+	if (!fpuSigns(ka) || !fpuSigns(kb))
+		return XMM_FINITE;
+	return XMM_FINITE | (fpuSigns(ka) == fpuSigns(kb) ? XMM_POSITIVE : XMM_NEGATIVE);
 }
 
 static void fpuLoad(int to, const void* from)
@@ -339,10 +464,16 @@ static void fpuMove(int to, int from)
 	xmmregs[to].finite = xmmregs[from].finite;
 }
 
+static void fpuMul(int to, int a, int b)
+{
+	const u8 known = fpuProduct(a, b);
+	xMUL.SS(xRegisterSSE(to), xRegisterSSE(a), xRegisterSSE(b));
+	xmmregs[to].finite = known;
+}
+
 static void fpuMul(int to, int from)
 {
-	xMUL.SS(xRegisterSSE(to), xRegisterSSE(from));
-	xmmregs[to].finite = 0;
+	fpuMul(to, to, from);
 }
 
 // al = the comparison's result, to FCR31's C (bit 23).
@@ -390,14 +521,25 @@ __fi void fpuFloat3(int regd) // +NaN -> +fMax, -NaN -> -fMax, +Inf -> +fMax, -I
 		return;
 	xPMIN.SD(xRegisterSSE(regd), ptr128[&g_maxvals[0]]);
 	xPMIN.UD(xRegisterSSE(regd), ptr128[&g_minvals[0]]);
-	xmmregs[regd].finite = 1;
+	xmmregs[regd].finite |= XMM_FINITE; // the sign stays
+}
+
+// 496 in the app: the register with source's value, clamped, for an operation that writes temp: source itself where there's nothing to clamp.
+static int fpuOperand(int temp, int source)
+{
+	if (!CHECK_FPU_OVERFLOW || fpuIsFinite(source))
+		return source;
+	xPMIN.SD(xRegisterSSE(temp), xRegisterSSE(source), ptr128[&g_maxvals[0]]);
+	xPMIN.UD(xRegisterSSE(temp), ptr128[&g_minvals[0]]);
+	xmmregs[temp].finite = xmmregs[source].finite | XMM_FINITE;
+	return temp;
 }
 
 __fi void fpuFloat(int regd) // +/-NaN -> +fMax, +Inf -> +fMax, -Inf -> -fMax
 {
 	if (CHECK_FPU_OVERFLOW && !fpuIsFinite(regd))
 	{
-		xmmregs[regd].finite = 1;
+		xmmregs[regd].finite = XMM_FINITE | (xmmregs[regd].finite & XMM_POSITIVE); // a negative NaN comes out positive
 		xMIN.SS(xRegisterSSE(regd), ptr[&g_maxvals[0]]); // MIN() must be before MAX()! So that NaN's become +Maximum
 		xMAX.SS(xRegisterSSE(regd), ptr[&g_minvals[0]]);
 	}
@@ -432,6 +574,16 @@ void recABS_S_xmm(int info)
 	xAND.PS(xRegisterSSE(EEREC_D), ptr[&s_pos[0]]);
 	//xAND(ptr32[&fpuRegs.fprc[31]], ~(FPUflagO|FPUflagU)); // Clear O and U flags
 
+	if (g_forja_fast_add_active >= 3) // 496 in the app
+	{
+		xmmregs[EEREC_D].finite = (xmmregs[EEREC_D].finite & (XMM_FINITE | XMM_ZERO)) | XMM_POSITIVE;
+		if (CHECK_FPU_OVERFLOW && !fpuIsFinite(EEREC_D))
+		{
+			xMIN.SS(xRegisterSSE(EEREC_D), ptr[&g_maxvals[0]]);
+			xmmregs[EEREC_D].finite |= XMM_FINITE;
+		}
+		return;
+	}
 	if (CHECK_FPU_OVERFLOW) // Only need to do positive clamp, since EEREC_D is positive
 	{
 		xMIN.SS(xRegisterSSE(EEREC_D), ptr[&g_maxvals[0]]);
@@ -454,21 +606,37 @@ FPURECOMPILE_CONSTCODE(ABS_S, XMMINFO_WRITED | XMMINFO_READS);
 // Modification - the PS2 uses a single guard bit? (Coded by Nneeve)
 //------------------------------------------------------------------
 // 426 in the app, "Sumas sin saltos" (ForjaSumas.h). Taken at the recompiler's reset (iR5900.cpp).
-static void ForjaAddSub(int regd, int regt, int issub)
+// regd = rega + regt, or -. 496: the first operand apart, and the plain addition where the masks change nothing.
+static void ForjaAddSub(int regd, int rega, int regt, int issub)
 {
-	xmmregs[regd].finite = 0;
-	const xRegisterSSE d(regd), t(regt), a(_allocTempXMMreg(XMMT_FPS)), b(_allocTempXMMreg(XMMT_FPS));
-	xPAND(a, d, ptr128[s_forja_exponent]);
+	u8 known = 0;
+	if (g_forja_fast_add_active >= 3 && g_forja_fpu_chop && (xmmregs[rega].finite & xmmregs[regt].finite & XMM_FINITE))
+	{
+		const u8 same = fpuSigns(xmmregs[rega].finite) & fpuSigns(issub ? fpuNegated(xmmregs[regt].finite) : xmmregs[regt].finite);
+		known = XMM_FINITE | same;
+		if (same || ((xmmregs[rega].finite | xmmregs[regt].finite) & XMM_ZERO))
+		{
+			if (issub)
+				xSUB.SS(xRegisterSSE(regd), xRegisterSSE(rega), xRegisterSSE(regt));
+			else
+				xADD.SS(xRegisterSSE(regd), xRegisterSSE(rega), xRegisterSSE(regt));
+			xmmregs[regd].finite = known;
+			return;
+		}
+	}
+	const xRegisterSSE d(regd), s(rega), t(regt), a(_allocTempXMMreg(XMMT_FPS)), b(_allocTempXMMreg(XMMT_FPS));
+	xPAND(a, s, ptr128[s_forja_exponent]);
 	xPAND(b, t, ptr128[s_forja_exponent]);
 	xPSUB.D(a, b); // the difference in bits 23-31
 	xPSRL.D(a, 21); // times 4, modulo 512
 	xMOVD(eax, a);
-	xAND.PS(d, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.d), rax)]);
-	xAND.PS(b, t, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.t), rax)]);
+	xAND.PS(b, t, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.t), rax)]); // first: regd may be regt
+	xAND.PS(d, s, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.d), rax)]);
 	if (issub)
 		xSUB.SS(d, b);
 	else
 		xADD.SS(d, b);
+	xmmregs[regd].finite = known;
 	_freeXMMreg(a.GetId());
 	_freeXMMreg(b.GetId());
 }
@@ -477,7 +645,7 @@ void FPU_ADD_SUB(int regd, int regt, int issub)
 {
 	if (g_forja_fast_add_active)
 	{
-		ForjaAddSub(regd, regt, issub);
+		ForjaAddSub(regd, regd, regt, issub);
 		return;
 	}
 
@@ -616,11 +784,13 @@ void FPU_MUL(int regd, int regt, bool reverseOperands)
 		x86SetJ8(noHack);
 	}
 
-	xMUL.SS(xRegisterSSE(regd), xRegisterSSE(regt));
-	xmmregs[regd].finite = 0;
+	fpuMul(regd, regt); // 496 in the app: with what is known of it
 
 	if (CHECK_FPUMULHACK)
+	{
 		x86SetJ8(endMul);
+		xmmregs[regd].finite &= XMM_FINITE;
+	}
 }
 
 void FPU_MUL(int regd, int regt) { FPU_MUL(regd, regt, false); }
@@ -698,6 +868,16 @@ int recCommutativeOp(int info, int regd, int op)
 				}
 				recComOpXMM_to_XMM_REV[op](regd, EEREC_S);
 			}
+			else if (g_forja_fast_add_active >= 3 && op < 2 && !(op == 1 && CHECK_FPUMULHACK)) // 496 in the app: without the copy
+			{
+				if (CHECK_FPU_EXTRA_OVERFLOW)
+					fpuFloat2(EEREC_T);
+				const int source = CHECK_FPU_EXTRA_OVERFLOW ? fpuOperand(regd, EEREC_S) : EEREC_S;
+				if (op == 0)
+					ForjaAddSub(regd, source, EEREC_T, 0);
+				else
+					fpuMul(regd, source, EEREC_T);
+			}
 			else
 			{
 				fpuMove(regd, EEREC_S);
@@ -722,8 +902,8 @@ int recCommutativeOp(int info, int regd, int op)
 			break;
 	}
 
-	if (op >= 2 && !CHECK_FPU_OVERFLOW) // 427 in the app: neither was clamped
-		xmmregs[regd].finite = 0;
+	if (op >= 2) // 427 in the app: neither was clamped; 496: it may be either of the two
+		xmmregs[regd].finite = CHECK_FPU_OVERFLOW ? (xmmregs[regd].finite & XMM_FINITE) : 0;
 
 	_freeXMMreg(t0reg);
 	return regd;
@@ -758,9 +938,20 @@ FPURECOMPILE_CONSTCODE(ADDA_S, XMMINFO_WRITEACC | XMMINFO_READS | XMMINFO_READT)
 // BC1x XMM
 //------------------------------------------------------------------
 
-static void _setupBranchTest()
+// Returns what fpuJumpIfC needs (496 in the app).
+static int _setupBranchTest()
 {
-	_eeFlushAllDirty();
+	if (g_forja_fast_add_active >= 4)
+	{
+		// The comparison's own flags, where it's right before: writing the registers to memory keeps them, unless there are two zeros or more
+		// among the constants (_flushConstRegs makes a zero with xor).
+		const int test = (s_fpu_c_at != nullptr && s_fpu_c_at == x86Ptr && ForjaFlushKeepsFlags()) ? s_fpu_c_test : 0;
+		ForjaBranchFlush();
+		if (test == 0)
+			xCMP(fpuCByte(), 0);
+		return test;
+	}
+	ForjaBranchFlush();
 
 	// COP1 branch conditionals are based on the following equation:
 	// (fpuRegs.fprc[31] & 0x00800000)
@@ -768,40 +959,45 @@ static void _setupBranchTest()
 
 	xMOV(eax, ptr[&fpuRegs.fprc[31]]);
 	xTEST(eax, FPUflagC);
+	return 0;
 }
 
 void recBC1F()
 {
 	EE::Profiler.EmitOp(eeOpcode::BC1F);
+	const u32 bpc = g_forja_branch_pc = pc - 4; // 504 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 	const bool swap = TrySwapDelaySlot(0, 0, 0, true);
-	_setupBranchTest();
-	recDoBranchImm(branchTo, JNZ32(0), false, swap);
+	const int test = _setupBranchTest();
+	recDoBranchImm(branchTo, fpuJumpIfC(test, true), false, swap, bpc);
 }
 
 void recBC1T()
 {
 	EE::Profiler.EmitOp(eeOpcode::BC1T);
+	const u32 bpc = g_forja_branch_pc = pc - 4; // 504 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 	const bool swap = TrySwapDelaySlot(0, 0, 0, true);
-	_setupBranchTest();
-	recDoBranchImm(branchTo, JZ32(0), false, swap);
+	const int test = _setupBranchTest();
+	recDoBranchImm(branchTo, fpuJumpIfC(test, false), false, swap, bpc);
 }
 
 void recBC1FL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BC1FL);
+	const u32 bpc = g_forja_branch_pc = pc - 4; // 504 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
-	_setupBranchTest();
-	recDoBranchImm(branchTo, JNZ32(0), true, false);
+	const int test = _setupBranchTest();
+	recDoBranchImm(branchTo, fpuJumpIfC(test, true), true, false, bpc);
 }
 
 void recBC1TL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BC1TL);
+	const u32 bpc = g_forja_branch_pc = pc - 4; // 504 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
-	_setupBranchTest();
-	recDoBranchImm(branchTo, JZ32(0), true, false);
+	const int test = _setupBranchTest();
+	recDoBranchImm(branchTo, fpuJumpIfC(test, false), true, false, bpc);
 }
 //------------------------------------------------------------------
 
@@ -866,6 +1062,7 @@ void recC_EQ_xmm(int info)
 
 		default:
 			Console.WriteLn(Color_Magenta, "recC_EQ_xmm: Default");
+			pxAssertRel(g_forja_fast_add_active < 4, "FPU comparison without host registers");
 			xMOV(eax, ptr[&fpuRegs.fpr[_Fs_]]);
 			xCMP(eax, ptr[&fpuRegs.fpr[_Ft_]]);
 
@@ -878,6 +1075,8 @@ void recC_EQ_xmm(int info)
 			return;
 	}
 
+	if (fpuCDone(1)) // 496 in the app
+		return;
 	if (g_forja_fast_add_active >= 2) // 427 in the app: C without jumps
 	{
 		xSETZ(al);
@@ -899,6 +1098,11 @@ FPURECOMPILE_CONSTCODE(C_EQ, XMMINFO_READS | XMMINFO_READT);
 void recC_F()
 {
 	EE::Profiler.EmitOp(eeOpcode::CF_F);
+	if (g_forja_fast_add_active >= 4) // 496 in the app
+	{
+		xMOV(fpuCByte(), 0);
+		return;
+	}
 	xAND(ptr32[&fpuRegs.fprc[31]], ~FPUflagC);
 }
 //REC_FPUFUNC(C_F);
@@ -960,6 +1164,7 @@ void recC_LE_xmm(int info)
 
 		default: // Untested and incorrect, but this case is never reached AFAIK (cottonvibes)
 			Console.WriteLn(Color_Magenta, "recC_LE_xmm: Default");
+			pxAssertRel(g_forja_fast_add_active < 4, "FPU comparison without host registers");
 			xMOV(eax, ptr[&fpuRegs.fpr[_Fs_]]);
 			xCMP(eax, ptr[&fpuRegs.fpr[_Ft_]]);
 
@@ -972,6 +1177,8 @@ void recC_LE_xmm(int info)
 			return;
 	}
 
+	if (fpuCDone(2)) // 496 in the app
+		return;
 	if (g_forja_fast_add_active >= 2) // 427 in the app: C without jumps
 	{
 		xSETBE(al);
@@ -1047,6 +1254,7 @@ void recC_LT_xmm(int info)
 
 		default:
 			Console.WriteLn(Color_Magenta, "recC_LT_xmm: Default");
+			pxAssertRel(g_forja_fast_add_active < 4, "FPU comparison without host registers");
 			xMOV(eax, ptr[&fpuRegs.fpr[_Fs_]]);
 			xCMP(eax, ptr[&fpuRegs.fpr[_Ft_]]);
 
@@ -1059,6 +1267,8 @@ void recC_LT_xmm(int info)
 			return;
 	}
 
+	if (fpuCDone(3)) // 496 in the app
+		return;
 	if (g_forja_fast_add_active >= 2) // 427 in the app: C without jumps
 	{
 		xSETB(al);
@@ -1289,6 +1499,42 @@ FPURECOMPILE_CONSTCODE(DIV_S, XMMINFO_WRITED | XMMINFO_READS | XMMINFO_READT);
 //------------------------------------------------------------------
 // MADD XMM
 //------------------------------------------------------------------
+// 496 in the app: regd = Fs * Ft, both in host registers, none of them regd: without the copy of Fs where it isn't needed.
+static void fpuMulST(int regd, int info)
+{
+	if (g_forja_fast_add_active >= 3)
+	{
+		if (CHECK_FPU_EXTRA_OVERFLOW)
+			fpuFloat2(EEREC_T);
+		const int source = CHECK_FPU_EXTRA_OVERFLOW ? fpuOperand(regd, EEREC_S) : EEREC_S;
+		fpuMul(regd, source, EEREC_T);
+		return;
+	}
+	fpuMove(regd, EEREC_S);
+	if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_T); }
+	fpuMul(regd, EEREC_T);
+}
+
+// The same for regd = ACC - regd.
+static void fpuAccMinus(int info, int regd, int t0reg)
+{
+	int acc = t0reg;
+	if (!(info & PROCESS_EE_ACC))
+		fpuLoad(t0reg, &fpuRegs.ACC);
+	else if (g_forja_fast_add_active >= 3 && (!CHECK_FPU_EXTRA_OVERFLOW || fpuIsFinite(EEREC_ACC)))
+		acc = EEREC_ACC;
+	else
+		fpuMove(t0reg, EEREC_ACC);
+	if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(acc); }
+	if (g_forja_fast_add_active >= 3)
+	{
+		ForjaAddSub(regd, acc, regd, 1);
+		return;
+	}
+	FPU_SUB(t0reg, regd);
+	fpuMove(regd, t0reg);
+}
+
 // 427 in the app: where ACC isn't in a host register, what goes clamped is the product. It was EEREC_ACC, which there is no register at all:
 // 0, xmm0, whatever it holds.
 void recMADDtemp(int info, int regd)
@@ -1420,17 +1666,13 @@ void recMADDtemp(int info, int regd)
 			}
 			else if ((info & PROCESS_EE_ACC) && regd == EEREC_ACC)
 			{
-				fpuMove(t0reg, EEREC_S);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(t0reg); fpuFloat2(EEREC_T); }
-				fpuMul(t0reg, EEREC_T);
+				fpuMulST(t0reg, info); // 496 in the app
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
 				FPU_ADD(regd, t0reg);
 			}
 			else
 			{
-				fpuMove(regd, EEREC_S);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_T); }
-				fpuMul(regd, EEREC_T);
+				fpuMulST(regd, info); // 496 in the app
 				if (info & PROCESS_EE_ACC)
 				{
 					if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(EEREC_ACC); }
@@ -1555,13 +1797,7 @@ void recMSUBtemp(int info, int regd)
 				fpuLoad(t0reg, &fpuRegs.fpr[_Ft_]);
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(t0reg); }
 				fpuMul(regd, t0reg);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			else if ((info & PROCESS_EE_ACC) && regd == EEREC_ACC)
 			{
@@ -1576,13 +1812,7 @@ void recMSUBtemp(int info, int regd)
 				fpuLoad(regd, &fpuRegs.fpr[_Ft_]);
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_S); }
 				fpuMul(regd, EEREC_S);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			break;
 		case PROCESS_EE_T:
@@ -1591,13 +1821,7 @@ void recMSUBtemp(int info, int regd)
 				fpuLoad(t0reg, &fpuRegs.fpr[_Fs_]);
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(t0reg); }
 				fpuMul(regd, t0reg);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			else if ((info & PROCESS_EE_ACC) && regd == EEREC_ACC)
 			{
@@ -1612,13 +1836,7 @@ void recMSUBtemp(int info, int regd)
 				fpuLoad(regd, &fpuRegs.fpr[_Fs_]);
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_T); }
 				fpuMul(regd, EEREC_T);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			break;
 		case (PROCESS_EE_S | PROCESS_EE_T):
@@ -1626,46 +1844,24 @@ void recMSUBtemp(int info, int regd)
 			{
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_T); }
 				fpuMul(regd, EEREC_T);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			else if (regd == EEREC_T)
 			{
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_S); }
 				fpuMul(regd, EEREC_S);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			else if ((info & PROCESS_EE_ACC) && regd == EEREC_ACC)
 			{
-				fpuMove(t0reg, EEREC_S);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(t0reg); fpuFloat2(EEREC_T); }
-				fpuMul(t0reg, EEREC_T);
+				fpuMulST(t0reg, info); // 496 in the app
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
 				FPU_SUB(regd, t0reg);
 			}
 			else
 			{
-				fpuMove(regd, EEREC_S);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(EEREC_T); }
-				fpuMul(regd, EEREC_T);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuMulST(regd, info); // 496 in the app
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			break;
 		default:
@@ -1686,13 +1882,7 @@ void recMSUBtemp(int info, int regd)
 				fpuLoad(t0reg, &fpuRegs.fpr[_Ft_]);
 				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat2(regd); fpuFloat2(t0reg); }
 				fpuMul(regd, t0reg);
-				if (info & PROCESS_EE_ACC)
-					fpuMove(t0reg, EEREC_ACC);
-				else
-					fpuLoad(t0reg, &fpuRegs.ACC);
-				if (CHECK_FPU_EXTRA_OVERFLOW) { fpuFloat(regd); fpuFloat(t0reg); }
-				FPU_SUB(t0reg, regd);
-				fpuMove(regd, t0reg);
+				fpuAccMinus(info, regd, t0reg); // 496 in the app
 			}
 			break;
 	}
@@ -1757,6 +1947,7 @@ void recNEG_S_xmm(int info)
 
 	//xAND(ptr32[&fpuRegs.fprc[31]], ~(FPUflagO|FPUflagU)); // Clear O and U flags
 	xXOR.PS(xRegisterSSE(EEREC_D), ptr[&s_neg[0]]);
+	xmmregs[EEREC_D].finite = fpuNegated(xmmregs[EEREC_D].finite); // 496 in the app
 
 	// Always preserve sign. Using float clamping here would result in
 	// +inf to become +fMax instead of -fMax, which is definitely wrong.
@@ -1781,6 +1972,29 @@ void recSUBop(int info, int regd)
 	int t0reg = _allocTempXMMreg(XMMT_FPS);
 
 	//xAND(ptr32[&fpuRegs.fprc[31]], ~(FPUflagO|FPUflagU)); // Clear O and U flags
+
+	if (g_forja_fast_add_active >= 3 && (info & (PROCESS_EE_S | PROCESS_EE_T))) // 496 in the app: without the copies
+	{
+		int source, other;
+		if (!(info & PROCESS_EE_S))
+			fpuLoad(source = t0reg, &fpuRegs.fpr[_Fs_]);
+		else
+			source = EEREC_S;
+		if (!(info & PROCESS_EE_T))
+			fpuLoad(other = t0reg, &fpuRegs.fpr[_Ft_]);
+		else
+			other = EEREC_T;
+		if (CHECK_FPU_EXTRA_OVERFLOW)
+		{
+			fpuFloat2(other);
+			// Not over what is still needed: other, or a game's register that keeps its value.
+			source = fpuOperand(source == t0reg ? t0reg : regd != other ? regd : t0reg, source);
+		}
+		ForjaAddSub(regd, source, other, 1);
+		ClampValues(regd);
+		_freeXMMreg(t0reg);
+		return;
+	}
 
 	switch (info & (PROCESS_EE_S | PROCESS_EE_T))
 	{
@@ -1889,10 +2103,11 @@ void recSQRT_S_xmm(int info)
 	else
 		xAND.PS(xRegisterSSE(EEREC_D), ptr[&s_pos[0]]); // Make EEREC_D Positive
 
-	if (CHECK_FPU_OVERFLOW) // Only need to do positive clamp, since EEREC_D is positive
+	const bool forja_finite = g_forja_fast_add_active >= 3 && (CHECK_FPU_OVERFLOW || fpuIsFinite(EEREC_D)); // 496 in the app
+	if (CHECK_FPU_OVERFLOW && !(forja_finite && fpuIsFinite(EEREC_D))) // Only need to do positive clamp, since EEREC_D is positive
 		xMIN.SS(xRegisterSSE(EEREC_D), ptr[&g_maxvals[0]]);
 	xSQRT.SS(xRegisterSSE(EEREC_D), xRegisterSSE(EEREC_D));
-	xmmregs[EEREC_D].finite = 0;
+	xmmregs[EEREC_D].finite = forja_finite ? (XMM_FINITE | XMM_POSITIVE) : 0; // the root of a finite number is one
 	if (CHECK_FPU_EXTRA_OVERFLOW) // Shouldn't need to clamp again since SQRT of a number will always be smaller than the original number, doing it just incase :/
 		ClampValues(EEREC_D);
 

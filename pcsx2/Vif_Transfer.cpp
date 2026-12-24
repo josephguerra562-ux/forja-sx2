@@ -312,9 +312,29 @@ _vifT void vifTransferLoop(u32* &data) {
 				const u32 cmd = code >> 24;
 				if (cmd == 0) // NOP (vk-285-96's fast path below)
 				{
+					// 492 in the app: a run of them at once but the last, that goes on as always (VIF1_CODE, and the look at what comes after).
+					// Bully's lists have runs of over a hundred: ~1 % of the EE thread.
+					if (left >= 8 && !rec && !vifX.queued_program && g_forja_ahorro_on)
+					{
+						const __m128i high = _mm_set1_epi32(static_cast<int>(0xff000000u));
+						u32 n = 1;
+						while (n + 8 <= left)
+						{
+							const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + n));
+							const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i*>(d + n + 4));
+							if (!_mm_testz_si128(_mm_or_si128(a, b), high))
+								break;
+							n += 8;
+						}
+						while (n < left && !(d[n] & 0xff000000u))
+							n++;
+						d += n - 1;
+						left -= n - 1;
+						taken += n - 1;
+					}
 					if (rec)
 						ForjaVifRec(code, 0); // 220
-					vifXRegs.code = code;
+					vifXRegs.code = d[0]; // 492: it may be a later one
 					if (vifX.queued_program)
 						vifExecQueue(idx);
 					if (left > 1 && ((d[1] >> 24) & 0x7f) == 0x6 && (d[1] & 0x1)) // is mskpath3 next

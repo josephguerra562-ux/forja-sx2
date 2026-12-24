@@ -17,19 +17,21 @@ namespace Dynarec {
 // Parameters:
 //   jmpSkip - This parameter is the result of the appropriate J32 instruction
 //   (usually JZ32 or JNZ32).
-void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely, bool swappedDelaySlot)
+void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely, bool swappedDelaySlot, u32 bpc)
 {
 	// First up is the Branch Taken Path : Save the recompiler's state, compile the
 	// DelaySlot, and issue a BranchTest insertion.  The state is reloaded below for
 	// the "did not branch" path (maintains consts, register allocations, and other optimizations).
 
+	ForjaTraceSnapshot(bpc); // 504 in the app, as in iR5900Branch.cpp (nothing when the branch ends the block)
 	if (!swappedDelaySlot)
 	{
 		SaveBranchState();
 		recompileNextInstruction(true, false);
 	}
 
-	SetBranchImm(branchTo);
+	if (bpc == 0 || !ForjaRegionTaken(branchTo, swappedDelaySlot ? jmpSkip : nullptr))
+		SetBranchImm(branchTo);
 
 	// Jump target when the branch is *not* taken, skips the branchtest code
 	// insertion above.
@@ -40,14 +42,18 @@ void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely, bool swappedDelay
 	if (!swappedDelaySlot)
 	{
 		LoadBranchState();
+		ForjaTraceRestore(bpc, false);
 		if (!isLikely)
 		{
 			pc -= 4; // instruction rewinder for delay slot, if non-likely.
 			recompileNextInstruction(true, false);
 		}
 	}
+	else
+		ForjaTraceRestore(bpc, true);
 
-	SetBranchImm(pc); // start a new recompiled block.
+	if (bpc == 0 || !ForjaTraceGoOn(bpc, pc))
+		SetBranchImm(pc); // start a new recompiled block.
 }
 
 namespace OpcodeImpl {

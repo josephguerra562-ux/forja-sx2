@@ -410,6 +410,86 @@ void FPU_ADD_SUB(int tempd, int tempt) //tempd and tempt are overwritten, they a
 	_freeXMMreg(xmmtemp);
 }
 
+//------------------------------------------------------------------
+// 515 in the app, "Decimales exactos cortos" ([Forja] EEExactoCorto). This way costs a third of the frames of a game that needs it (Bully, the
+// 445: 27-29 against 37-39), and 158 editions of the GameDB ask for it. All of it is for the numbers IEEE's single precision has not (exponent
+// 255) and for the flags of an overflow or an underflow, which almost no operation meets. So the operation is made first in single precision,
+// from the same operands with the same masks, and stays when its result has an exponent from 2 to 253: there the double's is the same number,
+// since a product (48 bits) and a masked sum (26) are exact in it, and a quotient or a root in double and then in single is the one in single
+// (53 bits >= 2 * 24 + 2). A number with exponent 255 is an infinity or not a number in single precision, never such a result; and the
+// flags are the ones of a plain result. A zero stays too when it is a true one: of an operand that is zero, or of two opposite numbers.
+// The rest goes through the code as it was. On the PC, against it: random programs with every operation and numbers at the edges, 0 differences.
+//------------------------------------------------------------------
+struct ForjaShort
+{
+	u32* ends[3];
+	int n = 0;
+	void End() { ends[n++] = JMP32(0); }
+	void Here() { while (n > 0) x86SetJ32(ends[--n]); }
+};
+
+static bool ForjaShortOn()
+{
+	return g_forja_full_short_active && !CHECK_FPUMULHACK;
+}
+
+// Jumps (32 bits) when the exponent of the number in `reg` is not from 2 to 253. eax: twice it.
+static u32* ForjaNotPlain(int reg)
+{
+	xMOVD(eax, xRegisterSSE(reg));
+	xADD(eax, eax);
+	xSUB(eax, 0x02000000);
+	xCMP(eax, 0xfc000000);
+	return JAE32(0);
+}
+
+static xRegisterSSE ForjaOperand(int info, int flag, int reg, int temp, const void* from)
+{
+	if (info & flag)
+		return xRegisterSSE(reg);
+	xMOVSSZX(xRegisterSSE(temp), ptr[from]);
+	return xRegisterSSE(temp);
+}
+
+// d = s and t = t with the masks of FPU_ADD_SUB, a and b being free.
+static void ForjaMasks(const xRegisterSSE& d, const xRegisterSSE& t, const xRegisterSSE& s, const xRegisterSSE& t0, const xRegisterSSE& a, const xRegisterSSE& b)
+{
+	xPAND(a, s, ptr128[s_forja_exponent]);
+	xPAND(b, t0, ptr128[s_forja_exponent]);
+	xPSUB.D(a, b); // the difference in bits 23-31
+	xPSRL.D(a, 21); // times 4, modulo 512
+	xMOVD(eax, a);
+	xAND.PS(d, s, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.d), rax)]);
+	xAND.PS(t, t0, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.t), rax)]);
+}
+
+static void ForjaPlainFlags(bool acc)
+{
+	xAND(ptr32[&fpuRegs.fprc[31]], ~(FPUflagO | FPUflagU));
+	if (acc)
+		xAND(ptr32[&fpuRegs.ACCflag], ~1);
+}
+
+// With eax = twice a result - 0x02000000 that is out of the plain ones: jumps when it isn't zero.
+static u32* ForjaNotZero()
+{
+	xCMP(eax, 0xfe000000);
+	return JNE32(0);
+}
+
+// A product that is zero: a true one with an operand that is zero (or so small that it counts as one). Jumps if it isn't.
+static u32* ForjaNotZeroProduct(const xRegisterSSE& s, const xRegisterSSE& t)
+{
+	xMOVD(eax, s);
+	xMOVD(ecx, t);
+	xTEST(eax, 0x7f800000);
+	u8* zero = JZ8(0);
+	xTEST(ecx, 0x7f800000);
+	u32* other = JNZ32(0);
+	x86SetJ8(zero);
+	return other;
+}
+
 void FPU_MUL(int info, int regd, int sreg, int treg, bool acc)
 {
 	u32* endMul = nullptr;
@@ -446,6 +526,45 @@ void FPU_MUL(int info, int regd, int sreg, int treg, bool acc)
 		x86SetJ32(endMul);
 }
 
+static void ForjaMul(int info, int regd, bool acc)
+{
+	int sreg, treg;
+	ForjaShort done;
+	int a = -1;
+	if (ForjaShortOn()) // 515 in the app
+	{
+		sreg = _allocTempXMMreg(XMMT_FPS);
+		treg = _allocTempXMMreg(XMMT_FPS);
+		a = _allocTempXMMreg(XMMT_FPS);
+		const xRegisterSSE s = ForjaOperand(info, PROCESS_EE_S, EEREC_S, sreg, &fpuRegs.fpr[_Fs_]);
+		const xRegisterSSE t = ForjaOperand(info, PROCESS_EE_T, EEREC_T, treg, &fpuRegs.fpr[_Ft_]);
+		xMUL.SS(xRegisterSSE(a), s, t);
+		u32* rare = ForjaNotPlain(a);
+		ForjaPlainFlags(acc);
+		xMOVSS(xRegisterSSE(regd), xRegisterSSE(a));
+		done.End();
+		x86SetJ32(rare);
+		u32* other = ForjaNotZero();
+		u32* small = ForjaNotZeroProduct(s, t);
+		ForjaPlainFlags(acc);
+		xMOVSS(xRegisterSSE(regd), xRegisterSSE(a));
+		done.End();
+		x86SetJ32(other);
+		x86SetJ32(small);
+		GET_S(sreg);
+		GET_T(treg);
+	}
+	else
+	{
+		ALLOC_S(sreg); ALLOC_T(treg);
+	}
+	FPU_MUL(info, regd, sreg, treg, acc);
+	done.Here();
+	if (a >= 0)
+		_freeXMMreg(a);
+	_freeXMMreg(sreg); _freeXMMreg(treg);
+}
+
 //------------------------------------------------------------------
 // CommutativeOp XMM (used for ADD and SUB opcodes. that's it.)
 //------------------------------------------------------------------
@@ -455,10 +574,53 @@ static void (*recFPUOpXMM_to_XMM[])(x86SSERegType, x86SSERegType) = {
 void recFPUOp(int info, int regd, int op, bool acc)
 {
 	int sreg, treg;
-	ALLOC_S(sreg); ALLOC_T(treg);
+	ForjaShort done;
+	int a = -1, b = -1;
+	if (ForjaShortOn()) // 515 in the app
+	{
+		sreg = _allocTempXMMreg(XMMT_FPS);
+		treg = _allocTempXMMreg(XMMT_FPS);
+		a = _allocTempXMMreg(XMMT_FPS);
+		b = _allocTempXMMreg(XMMT_FPS);
+		const xRegisterSSE s = ForjaOperand(info, PROCESS_EE_S, EEREC_S, sreg, &fpuRegs.fpr[_Fs_]);
+		const xRegisterSSE t = ForjaOperand(info, PROCESS_EE_T, EEREC_T, treg, &fpuRegs.fpr[_Ft_]);
+		const xRegisterSSE d(sreg), u(treg);
+		ForjaMasks(d, u, s, t, xRegisterSSE(a), xRegisterSSE(b));
+		if (op)
+			xSUB.SS(xRegisterSSE(a), d, u);
+		else
+			xADD.SS(xRegisterSSE(a), d, u);
+		u32* rare = ForjaNotPlain(a);
+		ForjaPlainFlags(acc);
+		xMOVSS(xRegisterSSE(regd), xRegisterSSE(a));
+		done.End();
+		x86SetJ32(rare);
+		u32* other = ForjaNotZero();
+		// zero: of two opposite numbers, or of two zeros
+		xMOVD(eax, d);
+		xMOVD(ecx, u);
+		if (!op)
+			xXOR(ecx, 0x80000000);
+		xCMP(eax, ecx);
+		u8* opposite = JE8(0);
+		xOR(eax, ecx);
+		xTEST(eax, 0x7f800000);
+		u32* small = JNZ32(0);
+		x86SetJ8(opposite);
+		ForjaPlainFlags(acc);
+		xMOVSS(xRegisterSSE(regd), xRegisterSSE(a));
+		done.End();
+		x86SetJ32(other);
+		x86SetJ32(small);
+		// the masked operands are in sreg and treg, as FPU_ADD_SUB leaves them
+	}
+	else
+	{
+		ALLOC_S(sreg); ALLOC_T(treg);
 
-	if (FPU_CORRECT_ADD_SUB)
-		FPU_ADD_SUB(sreg, treg);
+		if (FPU_CORRECT_ADD_SUB)
+			FPU_ADD_SUB(sreg, treg);
+	}
 
 	ToDouble(sreg); ToDouble(treg);
 
@@ -466,7 +628,13 @@ void recFPUOp(int info, int regd, int op, bool acc)
 
 	ToPS2FPU(sreg, true, treg, acc, true);
 	xMOVSS(xRegisterSSE(regd), xRegisterSSE(sreg));
+	done.Here();
 
+	if (a >= 0)
+	{
+		_freeXMMreg(a);
+		_freeXMMreg(b);
+	}
 	_freeXMMreg(sreg); _freeXMMreg(treg);
 }
 //------------------------------------------------------------------
@@ -495,6 +663,22 @@ FPURECOMPILE_CONSTCODE(ADDA_S, XMMINFO_WRITEACC | XMMINFO_READS | XMMINFO_READT)
 void recCMP(int info)
 {
 	int sreg, treg;
+	if (g_forja_full_short_active) // 515 in the app: two numbers IEEE has, or an infinity (2 to the 128 here), are in the same order in single
+	{
+		sreg = _allocTempXMMreg(XMMT_FPS);
+		treg = _allocTempXMMreg(XMMT_FPS);
+		const xRegisterSSE s = ForjaOperand(info, PROCESS_EE_S, EEREC_S, sreg, &fpuRegs.fpr[_Fs_]);
+		const xRegisterSSE t = ForjaOperand(info, PROCESS_EE_T, EEREC_T, treg, &fpuRegs.fpr[_Ft_]);
+		xUCOMI.SS(s, t);
+		u32* done = JNP32(0);
+		GET_S(sreg);
+		GET_T(treg);
+		ToDouble(sreg); ToDouble(treg);
+		xUCOMI.SD(xRegisterSSE(sreg), xRegisterSSE(treg));
+		x86SetJ32(done);
+		_freeXMMreg(sreg); _freeXMMreg(treg);
+		return;
+	}
 	ALLOC_S(sreg); ALLOC_T(treg);
 	ToDouble(sreg); ToDouble(treg);
 
@@ -632,8 +816,30 @@ void recDIV_S_xmm(int info)
 		xLDMXCSR(ptr32[&EmuConfig.Cpu.FPUDivFPCR.bitmask]);
 
 	int sreg, treg;
+	ForjaShort done;
 
-	ALLOC_S(sreg); ALLOC_T(treg);
+	if (g_forja_full_short_active) // 515 in the app: a plain quotient has no zero nor exponent 255 under it
+	{
+		sreg = _allocTempXMMreg(XMMT_FPS);
+		treg = _allocTempXMMreg(XMMT_FPS);
+		const int a = _allocTempXMMreg(XMMT_FPS);
+		const xRegisterSSE s = ForjaOperand(info, PROCESS_EE_S, EEREC_S, sreg, &fpuRegs.fpr[_Fs_]);
+		const xRegisterSSE t = ForjaOperand(info, PROCESS_EE_T, EEREC_T, treg, &fpuRegs.fpr[_Ft_]);
+		xDIV.SS(xRegisterSSE(a), s, t);
+		u32* rare = ForjaNotPlain(a);
+		if (FPU_FLAGS_ID)
+			xAND(ptr32[&fpuRegs.fprc[31]], ~(FPUflagI | FPUflagD));
+		xMOVSS(xRegisterSSE(EEREC_D), xRegisterSSE(a));
+		done.End();
+		x86SetJ32(rare);
+		_freeXMMreg(a); // recDIVhelper1 takes one
+		GET_S(sreg);
+		GET_T(treg);
+	}
+	else
+	{
+		ALLOC_S(sreg); ALLOC_T(treg);
+	}
 
 	if (FPU_FLAGS_ID)
 		recDIVhelper1(sreg, treg);
@@ -641,6 +847,7 @@ void recDIV_S_xmm(int info)
 		recDIVhelper2(sreg, treg);
 
 	xMOVSS(xRegisterSSE(EEREC_D), xRegisterSSE(sreg));
+	done.Here();
 
 	if (EmuConfig.Cpu.FPUFPCR.bitmask != EmuConfig.Cpu.FPUDivFPCR.bitmask)
 		xLDMXCSR(ptr32[&EmuConfig.Cpu.FPUFPCR.bitmask]);
@@ -665,13 +872,75 @@ FPURECOMPILE_CONSTCODE(DIV_S, XMMINFO_WRITED | XMMINFO_READS | XMMINFO_READT);
 void recMaddsub(int info, int regd, int op, bool acc)
 {
 	int sreg, treg;
-	ALLOC_S(sreg); ALLOC_T(treg);
+	ForjaShort done;
+	int a = -1, b = -1;
+	if (ForjaShortOn()) // 515 in the app
+	{
+		sreg = _allocTempXMMreg(XMMT_FPS);
+		treg = _allocTempXMMreg(XMMT_FPS);
+		a = _allocTempXMMreg(XMMT_FPS);
+		b = _allocTempXMMreg(XMMT_FPS);
+		const xRegisterSSE s = ForjaOperand(info, PROCESS_EE_S, EEREC_S, sreg, &fpuRegs.fpr[_Fs_]);
+		const xRegisterSSE t = ForjaOperand(info, PROCESS_EE_T, EEREC_T, treg, &fpuRegs.fpr[_Ft_]);
+		const xRegisterSSE p(b), d(treg), r(a);
+		xMUL.SS(p, s, t);
+		u32* rare = ForjaNotPlain(b);
+		u32* accumulate = JMP32(0);
+		x86SetJ32(rare);
+		u32* other = ForjaNotZero();
+		u32* small = ForjaNotZeroProduct(s, t);
+		x86SetJ32(accumulate);
+		xTEST(ptr32[&fpuRegs.ACCflag], 1);
+		u32* overflowed = JNZ32(0);
+		GET_ACC(treg);
+		// the product's masks into sreg: the operands are read again below if it comes to that
+		xPAND(r, d, ptr128[s_forja_exponent]);
+		xPAND(xRegisterSSE(sreg), p, ptr128[s_forja_exponent]);
+		xPSUB.D(r, xRegisterSSE(sreg));
+		xPSRL.D(r, 21);
+		xMOVD(eax, r);
+		xAND.PS(d, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.d), rax)]);
+		xAND.PS(p, ptr128[xComplexAddress(rcx, const_cast<u32*>(s_forja_add_masks.t), rax)]);
+		if (op == 1)
+			xSUB.SS(r, d, p);
+		else
+			xADD.SS(r, d, p);
+		u32* rare2 = ForjaNotPlain(a);
+		ForjaPlainFlags(false); // ACCflag was 0
+		xMOVSS(xRegisterSSE(regd), r);
+		done.End();
+		x86SetJ32(rare2);
+		u32* other2 = ForjaNotZero();
+		xMOVD(eax, d);
+		xMOVD(ecx, p);
+		if (op != 1)
+			xXOR(ecx, 0x80000000);
+		xCMP(eax, ecx);
+		u8* opposite = JE8(0);
+		xOR(eax, ecx);
+		xTEST(eax, 0x7f800000);
+		u32* small2 = JNZ32(0);
+		x86SetJ8(opposite);
+		ForjaPlainFlags(false);
+		xMOVSS(xRegisterSSE(regd), r);
+		done.End();
+		for (u32* const j : {other, small, overflowed, other2, small2})
+			x86SetJ32(j);
+		GET_S(sreg);
+		GET_T(treg);
+	}
+	else
+	{
+		ALLOC_S(sreg); ALLOC_T(treg);
+	}
 
 	FPU_MUL(info, sreg, sreg, treg, false);
 
 	GET_ACC(treg);
 
-	if (FPU_CORRECT_ADD_SUB)
+	if (a >= 0)
+		ForjaMasks(xRegisterSSE(treg), xRegisterSSE(sreg), xRegisterSSE(treg), xRegisterSSE(sreg), xRegisterSSE(a), xRegisterSSE(b));
+	else if (FPU_CORRECT_ADD_SUB)
 		FPU_ADD_SUB(treg, sreg); //might be problematic for something!!!!
 
 	//          TEST FOR ACC/MUL OVERFLOWS, PROPOGATE THEM IF THEY OCCUR
@@ -711,7 +980,13 @@ void recMaddsub(int info, int regd, int op, bool acc)
 	x86SetJ32(skipall);
 
 	xMOVSS(xRegisterSSE(regd), xRegisterSSE(treg));
+	done.Here();
 
+	if (a >= 0)
+	{
+		_freeXMMreg(a);
+		_freeXMMreg(b);
+	}
 	_freeXMMreg(sreg); _freeXMMreg(treg);
 }
 
@@ -824,11 +1099,7 @@ FPURECOMPILE_CONSTCODE(MSUBA_S, XMMINFO_WRITEACC | XMMINFO_READACC | XMMINFO_REA
 void recMUL_S_xmm(int info)
 {
 	EE::Profiler.EmitOp(eeOpcode::MUL_F);
-	int sreg, treg;
-	ALLOC_S(sreg); ALLOC_T(treg);
-
-	FPU_MUL(info, EEREC_D, sreg, treg, false);
-	_freeXMMreg(sreg); _freeXMMreg(treg);
+	ForjaMul(info, EEREC_D, false);
 }
 
 FPURECOMPILE_CONSTCODE(MUL_S, XMMINFO_WRITED | XMMINFO_READS | XMMINFO_READT);
@@ -836,11 +1107,7 @@ FPURECOMPILE_CONSTCODE(MUL_S, XMMINFO_WRITED | XMMINFO_READS | XMMINFO_READT);
 void recMULA_S_xmm(int info)
 {
 	EE::Profiler.EmitOp(eeOpcode::MULA_F);
-	int sreg, treg;
-	ALLOC_S(sreg); ALLOC_T(treg);
-
-	FPU_MUL(info, EEREC_ACC, sreg, treg, true);
-	_freeXMMreg(sreg); _freeXMMreg(treg);
+	ForjaMul(info, EEREC_ACC, true);
 }
 
 FPURECOMPILE_CONSTCODE(MULA_S, XMMINFO_WRITEACC | XMMINFO_READS | XMMINFO_READT);

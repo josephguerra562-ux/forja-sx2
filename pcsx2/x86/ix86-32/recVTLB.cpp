@@ -26,6 +26,8 @@ static u32 GetAllocatedGPRBitmask()
 		if (x86regs[i].inuse)
 			mask |= (1u << i);
 	}
+	if (ForjaAddressLive()) // 494 in the app: what follows may use the address in rdi again
+		mask |= 1u << arg1reg.GetId();
 	return mask;
 }
 
@@ -777,7 +779,7 @@ int vtlb_DynGenReadNonQuad_Const(u32 bits, bool sign, bool xmm, u32 addr_const, 
 	return x86_dest_reg;
 }
 
-int vtlb_DynGenReadQuad(u32 bits, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc)
+int vtlb_DynGenReadQuad(u32 bits, int addr_reg, vtlb_ReadRegAllocCallback dest_reg_alloc, s16 disp)
 {
 	pxAssume(bits == 128);
 
@@ -815,7 +817,7 @@ int vtlb_DynGenReadQuad(u32 bits, int addr_reg, vtlb_ReadRegAllocCallback dest_r
 	const int reg = dest_reg_alloc ? dest_reg_alloc() : (_freeXMMreg(0), 0); // Handler returns in xmm0
 	const u8* codeStart = x86Ptr;
 
-	xMOVAPS(xRegisterSSE(reg), ptr128[RFASTMEMBASE + arg1reg]);
+	xMOVAPS(xRegisterSSE(reg), ptr128[RFASTMEMBASE + xAddressReg(addr_reg) + disp]); // 495 in the app: not always rdi
 
 	const u32 padding = LOADSTORE_PADDING - std::min<u32>(static_cast<u32>(x86Ptr - codeStart), 5);
 	for (u32 i = 0; i < padding; i++)
@@ -823,8 +825,8 @@ int vtlb_DynGenReadQuad(u32 bits, int addr_reg, vtlb_ReadRegAllocCallback dest_r
 
 	vtlb_AddLoadStoreInfo((uptr)codeStart, static_cast<u32>(x86Ptr - codeStart),
 		pc, GetAllocatedGPRBitmask(), GetAllocatedXMMBitmask(),
-		static_cast<u8>(arg1reg.GetId()), static_cast<u8>(reg),
-		static_cast<u8>(bits), false, true, true);
+		static_cast<u8>(addr_reg), static_cast<u8>(reg),
+		static_cast<u8>(bits), false, true, true, disp);
 
 	return reg;
 }
@@ -1139,6 +1141,37 @@ void vtlb_DynV2P()
 extern bool g_forja_cycle_reg_active; // iR5900.cpp (215 in the app)
 extern bool g_forja_short_exits_active; // ditto (423 in the app)
 
+extern bool ForjaDirectQuadsOn(); // ditto (495 in the app)
+
+// 495 in the app: the access of 128 bits at code_address, whose address isn't aligned, goes to a piece of its own that drops the low four bits.
+void vtlb_DynBackpatchMisaligned(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, bool is_load, s16 disp)
+{
+	u8* const thunk = recBeginThunk(guest_pc);
+	xSUB(rsp, 16);
+	xMOV(ptr64[rsp], arg1reg);
+	xLEA(arg1regd, ptr32[xAddressReg(address_register) + disp]);
+	xAND(arg1regd, ~0x0F);
+	const u8* const start = x86Ptr;
+	if (is_load)
+		xMOVAPS(xRegisterSSE(data_register), ptr128[RFASTMEMBASE + arg1reg]);
+	else
+		xMOVAPS(ptr128[RFASTMEMBASE + arg1reg], xRegisterSSE(data_register));
+	while (x86Ptr - start < LOADSTORE_PADDING)
+		xNOP();
+	vtlb_AddLoadStoreInfo(reinterpret_cast<uptr>(start), static_cast<u32>(x86Ptr - start), guest_pc, gpr_bitmask, fpr_bitmask,
+		static_cast<u8>(arg1reg.GetId()), data_register, 128, false, is_load, true, 0);
+	xMOV(arg1reg, ptr64[rsp]);
+	xADD(rsp, 16);
+	xJMP((void*)(code_address + code_size));
+	recEndThunk();
+
+	x86Ptr = reinterpret_cast<u8*>(code_address);
+	xJMP(thunk);
+	pxAssertRel(static_cast<u32>((uptr)x86Ptr - code_address) <= code_size, "Overflowed when backpatching");
+	while (static_cast<u32>((uptr)x86Ptr - code_address) < code_size)
+		xNOP();
+}
+
 void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, u32 guest_addr,
 	u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register,
 	u8 size_in_bits, bool is_signed, bool is_load, bool is_xmm, s16 disp)
@@ -1206,9 +1239,12 @@ void vtlb_DynBackpatchLoadStore(uptr code_address, u32 code_size, u32 guest_pc, 
 		}
 	}
 
-	if (disp != 0) // 425 in the app: the access added it; from here on the address is in arg1
+	const bool forja_align = size_in_bits == 128 && ForjaDirectQuadsOn(); // 495 in the app: later it may not be aligned
+	if (disp != 0 || forja_align) // 425 in the app: the access added it; from here on the address is in arg1
 	{
 		xLEA(arg1regd, ptr32[xAddressReg(address_register) + disp]);
+		if (forja_align)
+			xAND(arg1regd, ~0x0F);
 		address_register = static_cast<u8>(arg1id);
 	}
 

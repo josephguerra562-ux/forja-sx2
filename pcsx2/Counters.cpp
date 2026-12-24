@@ -166,9 +166,13 @@ static __fi u32 ForjaHlineListeners()
 	return who;
 }
 
+extern u8 g_forja_ahorro_on; // R5900.cpp (492 in the app)
+static u32 s_forja_far_who = 0; // 492 in the app: who listened when the counters' next event was set past the edges (0: it wasn't)
+
 static __fi void cpuRcntSet()
 {
 	int i;
+	s_forja_far_who = 0;
 
 	// Default to next VBlank
 	nextStartCounter = cpuRegs.cycle;
@@ -196,6 +200,7 @@ static __fi void cpuRcntSet()
 	}
 	if (forja_far >= 0)
 	{
+		s_forja_far_who = g_forja_hlines_who; // 492 in the app
 		if (forja_far < nextDeltaCounter)
 			nextDeltaCounter = static_cast<s32>(forja_far);
 	}
@@ -916,6 +921,12 @@ void ForjaHlinesCatchUp()
 		g_forja_hlines_late++;
 		ran = true;
 	}
+	// 492 in the app: with only hblank-clocked counters listening, the next event is where the first of them reaches its target or
+	// overflows (cpuRcntSet, 309): the same moment after each edge, so it is not worked out again while it isn't due and the same ones
+	// listen (Bully: ~31,000 times a second).
+	if (ran && s_forja_far_who != 0 && g_forja_hlines_on && g_forja_ahorro_on && !cpuTestCycle(nextStartCounter, nextDeltaCounter) &&
+		ForjaHlineListeners() == s_forja_far_who)
+		return;
 	if (ran && (!g_forja_hlines_on || ForjaHlineListeners() != 0))
 		cpuRcntSet();
 }
@@ -1106,6 +1117,7 @@ static __fi void rcntWtarget(int index, u32 value)
 		counters[index].target |= EECNT_FUTURE_TARGET;
 
 	_rcntSet(index);
+	s_forja_far_who = 0; // 497 in the app: at the next edge, the counters' event is set again with the new target
 }
 
 static __fi void rcntWhold(int index, u32 value)

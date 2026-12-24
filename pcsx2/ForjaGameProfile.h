@@ -157,7 +157,11 @@ namespace ForjaGameProfile
 		// 322 in the app (test version): [Forja] GSDibujoRepetido, "Dibujo repetido" (pcsx2/ForjaGsRepeat.h): 1 only measures and compares
 		// (never draws the short way), 2 the short way, 3 A/B (the short way on side B, two windows each). Off unless the profile says.
 		int gs_rep = -1;
+		// 464 in the app: [Forja] ResolucionCede: one step less of internal resolution where the GPU is full and the game under its speed.
+		int res_gives = -1;
+		Origin res_gives_origin = Origin::Global;
 		Origin gs_rep_origin = Origin::Global;
+		bool safe_mode_expired = false; // 512 in the app: the guardian's Modo seguro was another build's
 		bool gs_rep_blocked = false; // "Modo seguro" Total or the guardian's list: off, the markers too (main.cpp)
 		// 333 in the app (test version): [Forja] GSParesJuntos, "Pares juntos" (pcsx2/ForjaGsPares.h, GS/GSState.cpp): a fighter's pieces,
 		// sent twice each (opaque, then subtracted), drawn as every first pass and then every second. 1 measures and checks, drawing piece
@@ -264,6 +268,12 @@ namespace ForjaGameProfile
 		int ee_cycle_reg = -1;
 		Origin ee_cycle_reg_origin = Origin::Global;
 		// 423 in the app: [Forja] EESalidasCortas, "Salidas cortas" (iR5900.cpp): 1 the EE's block exits without memory (with the one above).
+		int ee_direct_quads = 0; // 495 in the app: [Forja] EECuadruplesDirectos (iR5900.cpp), with EEDirecciones
+		Origin ee_direct_quads_origin = Origin::Global;
+		int ee_same_addr = 0; // 494 in the app: [Forja] EEDireccionRepetida (iR5900.cpp), with EEDirecciones
+		Origin ee_same_addr_origin = Origin::Global;
+		int ee_return_stack = 0; // 493 in the app: [Forja] EEPilaRetornos, "Pila de retornos" (iR5900.cpp), with the next one
+		Origin ee_return_stack_origin = Origin::Global;
 		int ee_short_exits = -1;
 		Origin ee_short_exits_origin = Origin::Global;
 		// 425 in the app: [Forja] EEBanderasVU0, 1 the COP2 flags only where the game reads them; EEDirecciones, 1 the offsets of its loads and
@@ -273,15 +283,28 @@ namespace ForjaGameProfile
 		int ee_direct = -1;
 		Origin ee_direct_origin = Origin::Global;
 		// 437 in the app: [Forja] EEFuncionesMano, 1 small functions that a game calls over and over, written by hand (ForjaFunciones.h).
+		// 507: 2 also the ones of ForjaManoTabla.h, that weigh in one game each (found by the hash of their code, whatever the game says it is);
+		// [Forja] EEManoCuales, which families of those, a bit each (ForjaManoTabla.h).
 		int ee_hand_functions = -1;
 		Origin ee_hand_functions_origin = Origin::Global;
+		int ee_hand_which = -1;
+		Origin ee_hand_which_origin = Origin::Global;
+		// 529 in the app: [Forja] EEManoCosto, the share (%) of their PS2 cycles that the game is charged with the PS2's CPU at 300 % (all of them at
+		// 200 % and under; x86/ix86-32/iR5900.cpp, ForjaManoHaz). Nothing or 0: all of them always.
+		int ee_hand_cost = -1;
+		Origin ee_hand_cost_origin = Origin::Global;
 		// 426 in the app: [Forja] EESumas, 1 the EE's additions with the masks from a table (x86/ForjaSumas.h); 427: 2 also without the clamps
 		// that change nothing (x86/iFPU.cpp).
 		int ee_fast_add = -1;
 		Origin ee_fast_add_origin = Origin::Global;
+		// 515 in the app: [Forja] EEExactoCorto, "Decimales exactos cortos" (x86/iFPUd.cpp): in the games whose decimals are exact (GameDB,
+		// eeClampMode 3), each operation first in single precision, and as before when its result isn't a plain one. With EESumas.
+		int ee_short_full = -1;
+		Origin ee_short_full_origin = Origin::Global;
 		// 216 in the app: [Forja] EEBloquesLargos, "Bloques largos" (pcsx2/x86/ix86-32/iR5900.cpp): 1 an EE block goes on past a forward
 		// conditional branch and over a short "b", with the game's registers still in host registers. Off unless the profile says; taken
-		// at the next recompiler reset. 217: 2 up to 16 branches in 1024 bytes, the likely ones too.
+		// at the next recompiler reset. 217: 2 up to 16 branches in 1024 bytes, the likely ones too. 502: 3 "Regiones", a branch forward to
+		// a place in the same block stays in it (only with EESalidasCortas).
 		int ee_trace = -1;
 		Origin ee_trace_origin = Origin::Global;
 		// 218 in the app: [Forja] VU1XgkickUnaPasada, "XGKICK en una pasada" (pcsx2/x86/microVU_Lower.inl, Gif_Unit.h): 1 each XGKICK's
@@ -319,7 +342,8 @@ namespace ForjaGameProfile
 		Origin ee_esperas_origin = Origin::Global;
 		Origin gs_ab_origin = Origin::Global;
 		// 335 in the app: [Forja] GsDosHilos, "GS en dos hilos" (pcsx2/GS/ForjaGsDosHilos.h): 1 only compares the packets the front would
-		// leave with what the renderer reads, 2 two threads, 3 its A/B by windows (AABB), 4 the packets drawn in the same thread. Off
+		// leave with what the renderer reads, 2 two threads, 3 its A/B by windows (AABB), 4 the packets drawn in the same thread, 5 (460) two
+		// threads only from when the GS thread is full. Off
 		// unless the profile says. GsDosHilosNucleo: the front's core, 0 to 5 (4 if it isn't given).
 		int gs_two = -1;
 		Origin gs_two_origin = Origin::Global;
@@ -347,6 +371,18 @@ namespace ForjaGameProfile
 		// 306 in the app: [Forja] GIFMenosTurnos, "GIF en menos turnos" (pcsx2/R5900.cpp ForjaGifMayJoin, Gif.cpp): the GIF DMA's steps
 		// that sent data, due in under 1024 cycles, in the same pass of the event scan when no counter, IOP event or other channel comes
 		// first. 0 off, 1 on, 2 A/B by windows; -1 not set: 0. 308: 1 for every game (for_all below).
+		// 492 in the app: [Forja] GIFPiezas, the GIF's pieces of one tag together (pcsx2/Gif.cpp); [Forja] AhorroAB, only to measure what the
+		// 492 saves in the EE thread: 0 without it, 2 a side each window.
+		int gif_pieces = 0;
+		Origin gif_pieces_origin = Origin::Global;
+		// 498 in the app: [Forja] TraductorAB, only to measure: these keys of the EE's recompiler as the profile has them in four windows of each eight
+		// and without them in the rest, with its code made again at each change: 1 EESumas (2 without it), 2 EEDireccionRepetida,
+		// 4 EECuadruplesDirectos, 8 EEPilaRetornos, 16 EEFuncionesMano (1 without it), 64 EEBloquesLargos. 512 EEExactoCorto (515 in the app). 510 in the app, without making the
+		// code again: 128 EventosHilo (6144 without it), 256 the meter of the event reasons (B: off, as in the published builds).
+		int rec_ab = 0;
+		Origin rec_ab_origin = Origin::Global;
+		int saving_ab = 1;
+		Origin saving_ab_origin = Origin::Global;
 		int gif_join = -1;
 		Origin gif_join_origin = Origin::Global;
 		// 346 in the app: [Forja] LineasConReloj, "Líneas con reloj" (307 + 309; pcsx2/Counters.cpp): the hblank edges nobody listens to run
@@ -374,9 +410,24 @@ namespace ForjaGameProfile
 		Origin ee_percent_50_origin = Origin::Global;
 		// 403 in the app: [Forja] EEPorcientoSiPuede, the same at any refresh rate (Bully: 130).
 		int ee_percent_can = -1;
+		// 467 in the app: [Forja] EEPorcientoDeGolpe: EEPorcientoSiPuede all at once or not at all, for a game that draws at each refresh or at
+		// every other one and nothing in between (Shadow of the Colossus): up only when all of its work would fit in half the time.
+		int ee_can_whole = -1;
+		Origin ee_can_whole_origin = Origin::Global;
 		// 404 in the app: [Forja] CuadroLibre, "60 FPS donde quepa" (ps4/vm/main.cpp, ForjaFreeFrameVsync): 0 no, 1 where the console has room,
 		// 2 always (the lab). CuadroLibreContador is the EE address of the game's count of vsyncs in a frame, and CuadroLibreDir that of
 		// the instruction that compares it with 2; without them the game doesn't offer it.
+		// 512 in the app: [Forja] AprenderRitmo: what a game needed the last time, from its start (ps4/vm/main.cpp, LearnedRates). 1 for every game.
+		int learn_rates = -1;
+		Origin learn_rates_origin = Origin::Global;
+		// 512 in the app: [Forja] EESiHaceFalta: the PS2's CPU over 100 % for a game whose profile says nothing of it, or that has none, when it
+		// is what the game lacks (ps4/vm/main.cpp, UpdateEERateNeeded). 1 for every game; player_ee_rate: the player chose the CPU's speed.
+		int ee_needed = -1;
+		Origin ee_needed_origin = Origin::Global;
+		bool player_ee_rate = false;
+		// 527 in the app: [Forja] RecogerGuiones: Lua's own collector called when the game's heap is about to run out (pcsx2/ForjaGuiones.h). Bully.
+		int scripts_gc = -1;
+		Origin scripts_gc_origin = Origin::Global;
 		int free_frame = -1, free_frame_count = -1, free_frame_code = -1;
 		Origin free_frame_origin = Origin::Global, free_frame_where = Origin::Global;
 		Origin ee_percent_can_origin = Origin::Global;
@@ -612,6 +663,17 @@ namespace ForjaGameProfile
 		return lab || step;
 	}
 
+	// 512 in the app: [Forja] SinJugador = 1 in the lab's file: the game as someone who just installed the app gets it, without this console's own
+	// file for it, which isn't written either. In the tests the player's file won over the profile being tried in 8 of 14 games.
+	inline bool LabWithoutPlayer()
+	{
+		if (!g_forja_build_casa)
+			return false;
+		MemorySettingsInterface lab;
+		int without = 0;
+		return MergeLab(lab) && lab.GetIntValue("Forja", "SinJugador", &without) && without != 0;
+	}
+
 	// The game's [Forja] values, each with the layer it came from.
 	inline Values Load(std::string_view serial, u32 crc)
 	{
@@ -626,6 +688,8 @@ namespace ForjaGameProfile
 
 		MemorySettingsInterface lab;
 		v.has_lab = MergeLab(lab);
+		if (v.has_player && LabWithoutPlayer())
+			v.has_player = false;
 		const auto read_int = [&](const char* key, int* value, Origin* origin) {
 			if (v.has_lab && lab.GetIntValue("Forja", key, value)) // 2026-12-22: every key, not only the hidden ones
 				*origin = Origin::Lab;
@@ -660,6 +724,7 @@ namespace ForjaGameProfile
 		read_int("GSVerticesUnaVez", &v.gs_vt_once, &v.gs_vt_once_origin); // 171 in the app
 		read_int("GSDibujoAB", &v.gs_ab, &v.gs_ab_origin); // 183 in the app
 		read_int("GSDibujoRepetido", &v.gs_rep, &v.gs_rep_origin); // 322 in the app (test version)
+		read_int("ResolucionCede", &v.res_gives, &v.res_gives_origin); // 464 in the app
 		read_int("GSParesJuntos", &v.gs_pares, &v.gs_pares_origin); // 333 in the app (test version)
 		read_int("GSFranjas", &v.gs_franjas, &v.gs_franjas_origin); // 349 in the app (test version)
 		read_int("LecturasGrandes", &v.lecturas, &v.lecturas_origin); // 415 in the app
@@ -687,11 +752,17 @@ namespace ForjaGameProfile
 		read_int("VifSinEEBitsDT", &v.vif_sinee_dt, &v.vif_sinee_dt_origin); // 448 in the app
 		read_int("VifRecorridoRapido", &v.vif_rapido, &v.vif_rapido_origin); // 264 in the app
 		read_int("EERelojEnRegistro", &v.ee_cycle_reg, &v.ee_cycle_reg_origin); // 215 in the app
+		read_int("EECuadruplesDirectos", &v.ee_direct_quads, &v.ee_direct_quads_origin); // 495 in the app
+		read_int("EEDireccionRepetida", &v.ee_same_addr, &v.ee_same_addr_origin); // 494 in the app
+		read_int("EEPilaRetornos", &v.ee_return_stack, &v.ee_return_stack_origin); // 493 in the app
 		read_int("EESalidasCortas", &v.ee_short_exits, &v.ee_short_exits_origin); // 423 in the app
 		read_int("EEBanderasVU0", &v.ee_vu0_lazy, &v.ee_vu0_lazy_origin); // 425 in the app; 428: 1 watches the game first, 2 at once
 		read_int("EEDirecciones", &v.ee_direct, &v.ee_direct_origin);
 		read_int("EEFuncionesMano", &v.ee_hand_functions, &v.ee_hand_functions_origin); // 437 in the app
+		read_int("EEManoCuales", &v.ee_hand_which, &v.ee_hand_which_origin); // 507 in the app
+		read_int("EEManoCosto", &v.ee_hand_cost, &v.ee_hand_cost_origin); // 529 in the app
 		read_int("EESumas", &v.ee_fast_add, &v.ee_fast_add_origin); // 426 in the app
+		read_int("EEExactoCorto", &v.ee_short_full, &v.ee_short_full_origin); // 515 in the app
 		read_int("EEBloquesLargos", &v.ee_trace, &v.ee_trace_origin); // 216 in the app
 		read_int("VU1XgkickUnaPasada", &v.vu1_xgkick_one, &v.vu1_xgkick_one_origin); // 218 in the app
 		read_int("VU1AMano", &v.vu1_mano, &v.vu1_mano_origin); // 235 in the app
@@ -710,6 +781,9 @@ namespace ForjaGameProfile
 		read_int("EventosHilo", &v.ev_hilo, &v.ev_hilo_origin); // 410 in the app (test version)
 		read_int("SprSinAviso", &v.spr_libre, &v.spr_libre_origin); // ditto
 		read_int("GIFMenosTurnos", &v.gif_join, &v.gif_join_origin); // 306 in the app
+		read_int("GIFPiezas", &v.gif_pieces, &v.gif_pieces_origin); // 492 in the app
+		read_int("AhorroAB", &v.saving_ab, &v.saving_ab_origin); // ditto
+		read_int("TraductorAB", &v.rec_ab, &v.rec_ab_origin); // 498 in the app
 		read_int("LineasConReloj", &v.hlines, &v.hlines_origin); // 346 in the app
 		read_int("UnionesSinIOP", &v.join_iopwait, &v.join_iopwait_origin); // 346 in the app
 		read_int("IopParalelo", &v.iop_par, &v.iop_par_origin); // 336 in the app
@@ -717,8 +791,10 @@ namespace ForjaGameProfile
 		read_int("EEPorciento", &v.ee_percent, &v.ee_percent_origin); // 389 in the app (test version)
 		read_int("EEPorcientoA50Hz", &v.ee_percent_50, &v.ee_percent_50_origin); // 394 in the app (test version)
 		read_int("EEPorcientoSiPuede", &v.ee_percent_can, &v.ee_percent_can_origin); // 403 in the app
+		read_int("EEPorcientoDeGolpe", &v.ee_can_whole, &v.ee_can_whole_origin); // 467 in the app
 		{
 			int own_rate = 0; // 406 in the app: the PS2 CPU the player chose in L3+R3 for the game wins over the factory's "where it can"
+			v.player_ee_rate = v.has_player && player.GetIntValue("EmuCore/Speedhacks", "EECycleRate", &own_rate); // 512 in the app
 			if (v.ee_percent_can_origin == Origin::Factory && v.has_player && player.GetIntValue("EmuCore/Speedhacks", "EECycleRate", &own_rate))
 			{
 				v.ee_percent_can = 0;
@@ -727,6 +803,9 @@ namespace ForjaGameProfile
 			}
 		}
 		read_int("CuadroLibre", &v.free_frame, &v.free_frame_origin); // 404 in the app
+		read_int("RecogerGuiones", &v.scripts_gc, &v.scripts_gc_origin); // 527 in the app
+		read_int("AprenderRitmo", &v.learn_rates, &v.learn_rates_origin); // 512 in the app
+		read_int("EESiHaceFalta", &v.ee_needed, &v.ee_needed_origin); // ditto
 		read_int("CuadroLibreContador", &v.free_frame_count, &v.free_frame_where);
 		read_int("CuadroLibreDir", &v.free_frame_code, &v.free_frame_where);
 		read_int("AnimMediasDir", &v.anim_half_addr, &v.anim_half_origin); // 174 in the app
@@ -763,6 +842,17 @@ namespace ForjaGameProfile
 		if (v.has_player)
 		{
 			player.GetStringValue("Forja", "GuardianApagadas", &v.guard_off); // compilation 140
+			// 512 in the app: a Modo seguro that the guardian put, not the player, is for the build that saw the game end badly too: every
+			// improvement for all the games stayed off in that one for good, whatever was fixed later. Choosing it in the menu clears both marks; one
+			// from before the 512 has only the guardian's list next to it, which the menu's row clears as well.
+			int safe_build = 0;
+			const bool stamped = player.GetIntValue("Forja", "ModoSeguroGuardian", &safe_build);
+			if (this_build != 0 && v.safe_mode == 1 && v.safe_mode_origin == Origin::Player && (stamped ? safe_build != this_build : !v.guard_off.empty()))
+			{
+				v.safe_mode = 0;
+				v.safe_mode_origin = Origin::Global;
+				v.safe_mode_expired = true;
+			}
 			// 445 in the app: only while the build is the one the guardian saw end badly. A suspect it turned off stayed off for good: Shadow of
 			// the Colossus and God of War II went a month without "DiscoSinEsperas" for hangs that were something else and were fixed long ago.
 			// A new build tries everything again; if it was that one after all, the guardian turns it off again.
@@ -860,11 +950,23 @@ namespace ForjaGameProfile
 			// flags watch each game first (iR5900.cpp).
 			{"EESalidasCortas", &v.ee_short_exits, &v.ee_short_exits_origin, 1}, // 423-424
 			{"EEDirecciones", &v.ee_direct, &v.ee_direct_origin, 1}, // 425
-			{"EESumas", &v.ee_fast_add, &v.ee_fast_add_origin, 2}, // 426-427
+			{"EESumas", &v.ee_fast_add, &v.ee_fast_add_origin, 4}, // 426-427; 509: 4 (496)
 			{"EEBanderasVU0", &v.ee_vu0_lazy, &v.ee_vu0_lazy_origin, 1}, // 425, 428
+			// 520 in the app: the exact decimals of the 158 editions whose GameDB asks for them (eeClampMode 3), done short (515). Bully in that mode
+			// (PS4 Pro, 2026-12-23): 27-28 -> 31.7 FPS and 17.9 -> 21.9. On the PC: 0 differences with the long way in 16,500 random programs.
+			{"EEExactoCorto", &v.ee_short_full, &v.ee_short_full_origin, 1},
 			// 439 in the app: small functions by hand, known by their code (437, ForjaFunciones.h). Bully's heavy slots 2 and 3 (PS4 Pro,
 			// 2026-12-23): the EE 86.4 -> 82.0 % at its 30 FPS; 36.6 -> 38.1 and 35.3 -> 36.3 FPS with "60 FPS donde quepa". Other games: no change.
-			{"EEFuncionesMano", &v.ee_hand_functions, &v.ee_hand_functions_origin, 1},
+			// 509: 2, also the ones of ForjaManoTabla.h. Bully: +2.4 and +3.0 % of the EE's work with the first one.
+			{"EEFuncionesMano", &v.ee_hand_functions, &v.ee_hand_functions_origin, 2},
+			// 509 in the app: the 492-496, for the same reasons. What the EE gets done in a microsecond, each side 20 s in the same session (PS4 Pro,
+			// 2026-12-23), the 493-496 and the hand functions together: Bully +9.4 and +14.8 %, Shadow +5.7, God of War II +5.0, Dragon Ball +3.6,
+			// Need for Speed +3.5, Mortal Kombat +2.3, GTA the same (-1.1 +- 0.7). On the PC: 0 differences in 4,500 random programs, and the whole
+			// game with them and without them gives the same registers and memory at every frame (Bully, 86,400 frames).
+			{"EEPilaRetornos", &v.ee_return_stack, &v.ee_return_stack_origin, 1}, // 493
+			{"EEDireccionRepetida", &v.ee_same_addr, &v.ee_same_addr_origin, 1}, // 494
+			{"EECuadruplesDirectos", &v.ee_direct_quads, &v.ee_direct_quads_origin, 1}, // 495
+			{"GIFPiezas", &v.gif_pieces, &v.gif_pieces_origin, 1}, // 492
 			{"EEPlzcwRapido", &v.ee_lzcnt, &v.ee_lzcnt_origin, 1}, // 173
 			{"VU1Ahorro", &v.vu1_ahorro, &v.vu1_ahorro_origin, 1}, // 152
 			{"VU1TresOperandos", &v.vu1_three_op, &v.vu1_three_op_origin, 1}, // 158
@@ -920,6 +1022,8 @@ namespace ForjaGameProfile
 		const auto for_every_game = [&v](int& value, Origin origin, int on) {
 			if (value < 0 && origin == Origin::Global && v.safe_mode < 1)
 				value = on;
+			else if (value > 0 && origin == Origin::Factory && v.safe_mode >= 1) // any value: Shadow's GsDosHilos is 2, not the 5 of every game
+				value = -1; // 512 in the app: 16 profiles (Shadow, Bully, Dragon Ball) repeat some of them, and there Modo seguro left them on
 		};
 		// 405 in the app (Joseph, 2026-12-22: what helped Bully and Shadow should help the games like them too): the IOP on its own thread
 		// (336, 360) and the VIF1's chains without the EE (344, 366) for every game whose profile says nothing. Both check themselves in each
@@ -962,7 +1066,9 @@ namespace ForjaGameProfile
 			v.cores_origin = Origin::Player;
 		else if (v.has_factory && factory.GetStringValue("Forja", "Nucleos", &v.cores))
 			v.cores_origin = Origin::Factory;
-		if (v.has_player && player.GetStringValue("Forja", "Huellas", &v.rules_on))
+		if (v.has_lab && lab.GetStringValue("Forja", "Huellas", &v.rules_on)) // 512 in the app
+			v.rules_on_origin = Origin::Lab;
+		else if (v.has_player && player.GetStringValue("Forja", "Huellas", &v.rules_on))
 			v.rules_on_origin = Origin::Player;
 		else if (v.has_factory && factory.GetStringValue("Forja", "Huellas", &v.rules_on))
 			v.rules_on_origin = Origin::Factory;
@@ -1019,7 +1125,7 @@ namespace ForjaGameProfile
 		v.vif_adelanto = std::clamp(v.vif_adelanto, -1, 1); // 170 in the app
 		v.gs_vt_once = std::clamp(v.gs_vt_once, -1, 1); // 171 in the app
 		v.gs_ab = std::clamp(v.gs_ab, -1, 3); // 183 in the app (188: 3 also joins draws with the second alpha pass)
-		v.gs_two = std::clamp(v.gs_two, -1, 4); // 335 in the app
+		v.gs_two = std::clamp(v.gs_two, -1, 5); // 335 in the app
 		v.gs_two_core = std::clamp(v.gs_two_core, -1, 5);
 		v.mtvu_batch = std::clamp(v.mtvu_batch, -1, 1); // 194 in the app
 		v.vif_hilo = std::clamp(v.vif_hilo, -1, 1); // 195 in the app
@@ -1036,7 +1142,7 @@ namespace ForjaGameProfile
 		v.vif_cadena = std::clamp(v.vif_cadena, -1, 6); // 249 in the app (2: 250; 3: 254, "UNPACK desde la copia"; 4: 256, "Programas desde la copia"; 5: 257, "MPG desde la copia"; 6: 259, "DIRECT desde la copia")
 		v.vif_sinee = std::clamp(v.vif_sinee, -1, 3); // 344 in the app
 		v.ee_cycle_reg = std::clamp(v.ee_cycle_reg, -1, 1); // 215 in the app
-		v.ee_trace = std::clamp(v.ee_trace, -1, 2); // 216 in the app (2: the 217's mode)
+		v.ee_trace = std::clamp(v.ee_trace, -1, 4); // 216 in the app (2: the 217's mode; 3: the 502's, 4: the 504's)
 		v.vu1_xgkick_one = std::clamp(v.vu1_xgkick_one, -1, 1); // 218 in the app
 		v.vu1_mano = std::clamp(v.vu1_mano, -1, 2); // 235 in the app
 		v.vu1_mano_recorte = std::clamp(v.vu1_mano_recorte, -1, 2); // 266 in the app
@@ -1055,10 +1161,25 @@ namespace ForjaGameProfile
 		for_every_game(v.gs_rep, v.gs_rep_origin, 2);
 		for_every_game(v.gs_franjas, v.gs_franjas_origin, 1);
 		for_every_game(v.gs_clear_once, v.gs_clear_once_origin, 2);
-		for_every_game(v.lecturas, v.lecturas_origin, 1); // 415 in the app
+		if (v.lecturas < 0 && v.lecturas_origin == Origin::Global)
+			v.lecturas = 1; // 415 in the app. 512: in Modo seguro too: it isn't for speed, without it Dragon Ball gets coloured noise
+		// 462 in the app: two GS threads once the GS's is full (Mortal Kombat Armageddon 38 -> 50 FPS, Need for Speed Most Wanted 25 -> 38),
+		// and with them the vertex trace in the front. Compared in ten games: 10 million packets, none different.
+		for_every_game(v.gs_two, v.gs_two_origin, 5);
+		for_every_game(v.gs_trace_front, v.gs_trace_front_origin, 2);
+		for_every_game(v.learn_rates, v.learn_rates_origin, 1); // 512 in the app
+		for_every_game(v.ee_needed, v.ee_needed_origin, 1); // ditto
+		// Not here: SaltoCuidaCuadros (146). God of War II without its profile, key by key (509, 2026-12-23): 34.7 frames with it, 33.8 and 36.4
+		// without; SaltoTecho = 20 loses 7-17 % of the speed; the VU1's dead flags (3, with VU1MacAlFinal) give 12 %, but they aren't exact in a
+		// game nobody has looked at (160-163: it hung).
+		for_every_game(v.res_gives, v.res_gives_origin, 1); // 464 in the app: Shadow of the Colossus at 3x, the GPU at 97-99 %
 		for_every_game(v.gs_ab_mix, v.gs_ab_mix_origin, 2);
 		for_every_game(v.gs_rec_more, v.gs_rec_more_origin, 1);
 		for_every_game(v.vu1_ligero, v.vu1_ligero_origin, 1);
+		// 480 in the app: the VU1 programs written by hand are known by their microcode's hash, so every edition (and any other game with the
+		// same ones) gets them; the rest of the games only look at 16 to 64 bytes. Need for Speed Most Wanted: the VU1's thread from 80-100 %
+		// to 27-39 %, 31 -> 50 FPS in the career's menu; 135,000 runs compared on the PS4, none different.
+		for_every_game(v.vu1_mano_shadow, v.vu1_mano_shadow_origin, 2);
 		// 322 in the app (test version): "Modo seguro" Total or the guardian's list turn it off (the lab's file wins over both); on, it
 		// is one the guardian can pick.
 		v.gs_rep = std::clamp(v.gs_rep, -1, 3);
@@ -1115,6 +1236,7 @@ namespace ForjaGameProfile
 			else
 				v.hidden_on += std::string(v.hidden_on.empty() ? "" : ",") + name;
 		};
+		forja_guarded(v.gs_ab, v.gs_ab_origin, "GSDibujoAB", 3); // 512 in the app: it was in no list
 		forja_guarded(v.gs_clear_once, v.gs_clear_once_origin, "GSBorradoUnaVez");
 		forja_guarded(v.gs_trace_front, v.gs_trace_front_origin, "GSTrazaDelante");
 		forja_guarded(v.gs_ab_mix, v.gs_ab_mix_origin, "GSABDosFormatos"); // 393 in the app (test version)
@@ -1125,7 +1247,20 @@ namespace ForjaGameProfile
 		forja_guarded(v.spr_libre, v.spr_libre_origin, "SprSinAviso"); // ditto
 		// 402 in the app: the ones only a profile turned on until the 405 (the first, for every game since) too.
 		forja_guarded(v.vif_sinee, v.vif_sinee_origin, "VifCadenaSinEE", 3);
-		forja_guarded(v.gs_two, v.gs_two_origin, "GsDosHilos", 4);
+		forja_guarded(v.gs_two, v.gs_two_origin, "GsDosHilos", 5);
+		forja_guarded(v.res_gives, v.res_gives_origin, "ResolucionCede", 1);
+		forja_guarded(v.learn_rates, v.learn_rates_origin, "AprenderRitmo", 1); // 512 in the app
+		forja_guarded(v.scripts_gc, v.scripts_gc_origin, "RecogerGuiones", 2); // 527 in the app
+		forja_guarded(v.ee_hand_cost, v.ee_hand_cost_origin, "EEManoCosto", 100); // 529 in the app
+		// It does nothing where the profile or the player already says the PS2 CPU's rate (main.cpp, EENeededMay): not a suspect there.
+		if (v.ee_needed_origin == Origin::Global && (v.player_ee_rate || v.ee_percent_can_origin != Origin::Global ||
+				v.ee_percent_50_origin != Origin::Global || v.ee_percent_origin != Origin::Global || v.ee_can_whole_origin != Origin::Global))
+			v.ee_needed = 0;
+		forja_guarded(v.ee_needed, v.ee_needed_origin, "EESiHaceFalta", 1); // ditto
+		// "60 FPS donde quepa" on by itself (main.cpp, ForjaFreeFrameOwn) can be a suspect too.
+		if (v.free_frame_origin == Origin::Global && v.safe_mode < 1 && !GuardListHas(v.guard_off, "CuadroLibre"))
+			v.hidden_on += std::string(v.hidden_on.empty() ? "" : ",") + "CuadroLibre";
+		forja_guarded(v.skip_keeps_frames, v.skip_keeps_frames_origin, "SaltoCuidaCuadros", 1); // ditto
 		forja_guarded(v.vu1_mano_shadow, v.vu1_mano_shadow_origin, "VU1ManoShadow", 3);
 		forja_guarded(v.vu1_mano_bully, v.vu1_mano_bully_origin, "VU1ManoBully", 3);
 		if (v.crowd_every != 0 && v.crowd_every != 99) // compilation 137: 99 is "Al vuelo"
@@ -1139,7 +1274,7 @@ namespace ForjaGameProfile
 	inline bool EditPlayer(std::string_view serial, u32 crc, Edit&& edit)
 	{
 		const std::string path = PlayerPath(serial, crc);
-		if (path.empty())
+		if (path.empty() || LabWithoutPlayer())
 			return false;
 		INISettingsInterface ini(path);
 		ini.Load();
@@ -1151,7 +1286,7 @@ namespace ForjaGameProfile
 	inline bool ResetPlayer(std::string_view serial, u32 crc)
 	{
 		const std::string path = PlayerPath(serial, crc);
-		if (path.empty() || !FileSystem::FileExists(path.c_str()))
+		if (path.empty() || LabWithoutPlayer() || !FileSystem::FileExists(path.c_str())) // 512 in the app: SinJugador doesn't touch the file
 			return false;
 		return std::rename(path.c_str(), (path + ".bak").c_str()) == 0;
 	}

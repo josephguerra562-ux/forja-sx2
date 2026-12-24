@@ -97,6 +97,8 @@ static std::vector<ForjaLoadStore> s_fastmem_backpatch_info;
 static bool s_fastmem_backpatch_in_order = true;
 static u32 s_fastmem_faulting_crc = 0; // the game s_fastmem_faulting_pcs belongs to
 static std::unordered_set<u32> s_fastmem_faulting_pcs;
+// 495 in the app, "Cuádruples directos" (x86/ix86-32/iR5900.cpp): the places of the game whose 128-bit access wasn't aligned.
+static std::unordered_set<u32> s_forja_misaligned_pcs;
 
 vtlb_private::VTLBPhysical vtlb_private::VTLBPhysical::fromPointer(sptr ptr)
 {
@@ -1178,6 +1180,7 @@ void vtlb_ClearLoadStoreInfo()
 	s_fastmem_faulting_crc = crc;
 #endif
 	s_fastmem_faulting_pcs.clear();
+	s_forja_misaligned_pcs.clear(); // 495 in the app
 }
 
 void vtlb_AddLoadStoreInfo(uptr code_address, u32 code_size, u32 guest_pc, u32 gpr_bitmask, u32 fpr_bitmask, u8 address_register, u8 data_register, u8 size_in_bits, bool is_signed, bool is_load, bool is_fpr, s16 disp)
@@ -1219,6 +1222,67 @@ bool vtlb_BackpatchLoadStore(uptr code_address, uptr fault_address)
 	// and store the pc in the faulting list, so that we don't emit another fastmem loadstore
 	s_fastmem_faulting_pcs.insert(info.guest_pc);
 	info.code_size = 0;
+	return true;
+}
+
+static uptr s_forja_test_code = 0;
+static u32 s_forja_test_size = 0;
+static int s_forja_test_signal = 0; // how this system tells of it
+static u32 s_forja_test_trap = 0;
+
+void vtlb_ForjaMisalignedTest(uptr code_address, u32 code_size)
+{
+	s_forja_test_code = code_address;
+	s_forja_test_size = code_size;
+	s_forja_test_signal = 0;
+}
+
+bool vtlb_ForjaMisalignedWorks()
+{
+	s_forja_test_code = 0;
+#if defined(PCSX2_PS4)
+	std::printf("[PS4] Access that isn't aligned (495): signal %d trap %u%s\n", s_forja_test_signal, s_forja_test_trap,
+		s_forja_test_signal != 0 ? "" : ": this system doesn't tell; the 128-bit accesses stay as they were");
+#endif
+	return s_forja_test_signal != 0;
+}
+
+bool vtlb_IsMisalignedPC(u32 guest_pc)
+{
+	return s_forja_misaligned_pcs.find(guest_pc) != s_forja_misaligned_pcs.end();
+}
+
+u32 vtlb_ForjaMisalignedCount()
+{
+	return static_cast<u32>(s_forja_misaligned_pcs.size());
+}
+
+bool vtlb_ForjaMisalignedQuad(int signal, u32 trap, uptr code_address)
+{
+	if (s_forja_test_code != 0 && code_address == s_forja_test_code)
+	{
+		s_forja_test_signal = signal;
+		s_forja_test_trap = trap;
+		std::memset(reinterpret_cast<void*>(code_address), 0x90, s_forja_test_size);
+		return true;
+	}
+	if (s_forja_test_signal == 0 || signal != s_forja_test_signal || trap != s_forja_test_trap)
+		return false;
+	if (!s_fastmem_backpatch_in_order)
+	{
+		std::stable_sort(s_fastmem_backpatch_info.begin(), s_fastmem_backpatch_info.end(), [](const ForjaLoadStore& a, const ForjaLoadStore& b) { return a.code < b.code; });
+		s_fastmem_backpatch_in_order = true;
+	}
+	const auto iter = std::upper_bound(s_fastmem_backpatch_info.begin(), s_fastmem_backpatch_info.end(), code_address,
+		[](uptr code, const ForjaLoadStore& entry) { return code < entry.code; });
+	if (iter == s_fastmem_backpatch_info.begin() || std::prev(iter)->code != code_address || std::prev(iter)->info.code_size == 0 ||
+		std::prev(iter)->info.size_in_bits != 128)
+		return false;
+	const LoadstoreBackpatchInfo info = std::prev(iter)->info; // a copy: the new access goes in the same list
+	std::prev(iter)->info.code_size = 0;
+	vtlb_DynBackpatchMisaligned(code_address, info.code_size, info.guest_pc, info.gpr_bitmask, info.fpr_bitmask, info.address_register, info.data_register, info.is_load, info.disp);
+	Cpu->Clear(info.guest_pc, 1); // and made again with the and in its place
+	s_forja_misaligned_pcs.insert(info.guest_pc);
 	return true;
 }
 

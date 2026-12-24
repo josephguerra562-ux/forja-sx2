@@ -146,6 +146,8 @@ set(vm_sources
   pcsx2/ForjaVU1ManoShadow.cpp
   pcsx2/ForjaVU1ManoShadowA.cpp
   pcsx2/ForjaVU1ManoShadowB.cpp
+  pcsx2/ForjaVU1ManoNfs.cpp
+  pcsx2/ForjaVU1ManoGta.cpp
   pcsx2/ForjaIopThread.cpp
   pcsx2/Patch.cpp
   pcsx2/Pcsx2Config.cpp
@@ -367,6 +369,31 @@ if(FORJA_LTO AND _forja_ld_major AND _forja_cc_major AND NOT _forja_ld_major LES
 else()
   message(STATUS "Forja SX2: ThinLTO OFF (option ${FORJA_LTO}, lld '${_forja_ld_major}', clang '${_forja_cc_major}')")
 endif()
+# Forja SX2 (458 in the app): a build that knows what the games use. FORJA_PGO=generate makes one that counts every branch and leaves the
+# counts in /data/ForjaSX2/pgo when a game closes (ForjaPgo.cpp; slow, only for the lab). Joined with llvm-profdata they are
+# pgo/forja.profdata, which the normal build ("use") reads if it's there: what runs together goes together and what never runs goes
+# out of the way (the PS4's instruction cache is 32 KB, 2 ways). Functions changed since then are compiled as always. "off": without it.
+set(FORJA_PGO "use" CACHE STRING "generate, use or off")
+set(_forja_pgo_file "${CMAKE_CURRENT_LIST_DIR}/pgo/forja.profdata")
+set(FORJA_PGO_ON 0)
+if(FORJA_PGO STREQUAL "generate")
+  set(FORJA_PGO_ON 2)
+  target_sources(vm_boot PRIVATE ForjaPgo.cpp)
+  set_source_files_properties(ForjaPgo.cpp PROPERTIES COMPILE_OPTIONS "-fno-profile-generate")
+  target_compile_options(vm_boot PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-fprofile-generate -mllvm -disable-vp=true>")
+elseif(FORJA_PGO STREQUAL "use" AND EXISTS "${_forja_pgo_file}")
+  set(FORJA_PGO_ON 1)
+  # 481: the counts of static functions carry the source's full path, the one of GitHub's runner (and the lab's compilar.sh).
+  if(NOT PCSX2_ROOT STREQUAL "/home/runner/work/_temp/ps4sx2-src")
+    message(WARNING "Forja SX2 PGO: the profile was made in /home/runner/work/_temp/ps4sx2-src and the source is in ${PCSX2_ROOT}: a quarter of the functions (the static ones) go without it, and the build is slower than the published one")
+  endif()
+  file(MD5 "${_forja_pgo_file}" _forja_pgo_md5) # another profile: everything again
+  target_compile_options(vm_boot PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-fprofile-use=${_forja_pgo_file} -DFORJA_PGO_MD5=${_forja_pgo_md5} -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled -Wno-profile-instr-missing -Wno-backend-plugin>")
+  if(FORJA_LTO_ON) # 466: the parts of a busy function that never ran go to their own section, out of its way (ps4-love-style.cmake)
+    target_link_options(vm_boot PRIVATE "SHELL:-mllvm -enable-split-machine-functions")
+  endif()
+endif()
+message(STATUS "Forja SX2 PGO: ${FORJA_PGO} (${FORJA_PGO_ON}: 0 without it, 1 with pgo/forja.profdata, 2 counting)")
 # Forja SX2: the GitHub Actions run number, shown in the library and the log so a tester can tell which build is installed.
 set(FORJA_BUILD_NUMBER "$ENV{GITHUB_RUN_NUMBER}")
 if(NOT FORJA_BUILD_NUMBER MATCHES "^[0-9]+$")
@@ -405,7 +432,7 @@ else()
 endif()
 set_source_files_properties(ForjaReport.cpp PROPERTIES COMPILE_DEFINITIONS "FORJA_REPORT_HEX=\"${FORJA_REPORT_HEX}\"")
 set_source_files_properties(main.cpp GameMenu.cpp PatchDownload.cpp PROPERTIES COMPILE_DEFINITIONS
-  "FORJA_BUILD_NUMBER=${FORJA_BUILD_NUMBER};FORJA_VERSION_MAJOR=${FORJA_VERSION_MAJOR};FORJA_VERSION_MINOR=${FORJA_VERSION_MINOR};FORJA_LTO_ON=${FORJA_LTO_ON};FORJA_BUILD_CASA=${FORJA_BUILD_CASA}")
+  "FORJA_BUILD_NUMBER=${FORJA_BUILD_NUMBER};FORJA_VERSION_MAJOR=${FORJA_VERSION_MAJOR};FORJA_VERSION_MINOR=${FORJA_VERSION_MINOR};FORJA_LTO_ON=${FORJA_LTO_ON};FORJA_PGO_ON=${FORJA_PGO_ON};FORJA_BUILD_CASA=${FORJA_BUILD_CASA}")
 ps4_link_mesa(vm_boot)
 target_link_libraries(vm_boot PRIVATE glslang glslang-default-resource-limits ryml ps4_audio_resampler ps4_chd
   png jpeg webp z ${PCSX2_ROOT}/ps4/deps/prefix/lib/libzstd.a ${PCSX2_ROOT}/ps4/deps/prefix/lib/liblz4.a

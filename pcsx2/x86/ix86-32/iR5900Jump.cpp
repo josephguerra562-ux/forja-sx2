@@ -35,7 +35,7 @@ void recJ()
 	recompileNextInstruction(true, false);
 	if (EmuConfig.Gamefixes.GoemonTlbHack)
 		SetBranchImm(vtlb_V2P(newpc));
-	else
+	else if (!ForjaRegionTaken(newpc, nullptr)) // 502 in the app
 		SetBranchImm(newpc);
 }
 
@@ -58,11 +58,16 @@ void recJAL()
 		xMOV(ptr32[&cpuRegs.GPR.r[31].UL[1]], 0);
 	}
 
+	const u32 ra = pc + 4;
 	recompileNextInstruction(true, false);
 	if (EmuConfig.Gamefixes.GoemonTlbHack)
 		SetBranchImm(vtlb_V2P(newpc));
 	else
+	{
+		g_forja_call_ra = ra; // 493 in the app
 		SetBranchImm(newpc);
+		g_forja_call_ra = 0;
+	}
 }
 
 /*********************************************************
@@ -116,7 +121,9 @@ void recJR()
 
 
 	// Target passed in eax
+	g_forja_is_return = _Rs_ == 31 && !EmuConfig.Gamefixes.GoemonTlbHack; // 493 in the app
 	SetBranchReg();
+	g_forja_is_return = false;
 }
 
 ////////////////////////////////////////////////////
@@ -185,7 +192,9 @@ void recJALR()
 	}
 
 	// Target passed in eax
+	g_forja_call_ra = _Rd_ == 31 && !EmuConfig.Gamefixes.GoemonTlbHack ? newpc : 0; // 493 in the app
 	SetBranchReg();
+	g_forja_call_ra = 0;
 }
 
 #endif

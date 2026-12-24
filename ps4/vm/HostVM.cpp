@@ -206,6 +206,15 @@ extern std::atomic<int> g_forja_pads;
 // refreshes already queued (vsyncq), its ring full (stall), a wait for it to empty (waitgs); and the GS thread's own wait for
 // work. Only the EE thread writes the first three and only the GS thread the last: a meter's reads, no lock.
 extern unsigned long long g_orbis_ee_vsyncq_ticks, g_orbis_ee_stall_ticks, g_orbis_ee_waitgs_ticks, g_orbis_gs_idle_ticks;
+bool g_forja_ahorro_ab = false; // 492 in the app: [Forja] AhorroAB = 2
+int g_forja_rec_ab = 0; // 498 in the app: [Forja] TraductorAB
+std::atomic<int> g_forja_rec_ab_side{1}; // 1: with those keys
+extern u8 g_forja_ahorro_on; // pcsx2/R5900.cpp
+extern u64 g_forja_gif_rondas, g_forja_gif_fundidas; // pcsx2/Gif.cpp
+extern u32 vtlb_ForjaMisalignedCount(); // pcsx2/vtlb.cpp (495 in the app)
+extern u64 g_forja_ret_found, g_forja_ret_missed; // pcsx2/x86/ix86-32/iR5900.cpp (493 in the app)
+extern u64 g_forja_ee_saltados; // pcsx2/x86/ix86-32/iR5900.cpp (491 in the app)
+extern std::atomic<u32> g_forja_ee_percent; // ditto (389)
 extern unsigned long long g_forja_ee_limiter_ticks[3]; // pcsx2/VMManager.cpp (243 in the app)
 extern std::atomic<int> g_forja_copia_ab; // pcsx2/MTVU.cpp (258 in the app, "Copia A/B")
 extern int g_forja_iop_inline_mode; // pcsx2/x86/iR3000A.cpp (296 in the app, "Escrituras del IOP en línea")
@@ -831,6 +840,9 @@ void Host::OnPerformanceMetricsUpdated()
 			w.Mean(M::kSpeed), w.Mean(M::kFps), w.Mean(M::kEe), w.Mean(M::kVu1), w.Mean(M::kGs), w.Mean(M::kGpu), w.Mean(M::kEeExact),
 			w.Mean(M::kVu1Exact), w.Mean(M::kFrameMs), w.Mean(M::kEeMs), w.Mean(M::kVu1Ms), w.Mean(M::kGsMs), w.Mean(M::kGpuMs));
 	}
+	const double gs_pct_now = s_window_means.weight[ForjaTimeMeans::kGs] > 0.0 ? s_window_means.Mean(ForjaTimeMeans::kGs) : 0.0; // 460: GsDosHilos=5
+	const double fps_now = s_window_means.weight[ForjaTimeMeans::kFps] > 0.0 ? s_window_means.Mean(ForjaTimeMeans::kFps) : 0.0; // 475: ditto
+	const double ee_pct_now = s_window_means.weight[ForjaTimeMeans::kEeExact] > 0.0 ? s_window_means.Mean(ForjaTimeMeans::kEeExact) : 0.0; // 491
 	s_window_means.Clear();
 	// Compilation 82: how long the EE waited for the GS each PS2 refresh. Guitar Hero III's songs (2026-10-24) had the EE and the GS
 	// at ~50 ms a refresh in every window, rising and falling together (44.9/47.8, 52.0/50.5, 31.1/32.4): the EE may be
@@ -864,6 +876,48 @@ void Host::OnPerformanceMetricsUpdated()
 				last_lim[i] = v;
 			}
 			const double ee_ms = PerformanceMetrics::GetCPUThreadAverageTime();
+			// 491 in the app: how much PS2 the EE thread runs per microsecond of its own CPU time: the cycles it went on without the ones
+			// gone over in the waits, against that time without the limiter's. The frames a second of a heavy place go up and down by
+			// themselves (Bully 35-41); this doesn't. To compare with the same PS2 CPU % only: it changes how many cycles a block is.
+			{
+				static u64 last_cycle = 0, last_over = 0;
+				static u32 rec_ab_windows = 0; // 506 in the app: TraductorAB's sides last four windows; the first one, in small letters, makes the code again
+				const u64 cycle = cpuRegs.cycle, over = g_forja_ee_saltados;
+				const double work_us = profile_interval * 1000000.0 * ee_pct_now / 100.0 - (lim[0] + lim[1]) * refreshes * 1000.0;
+				if (profile_interval > 0.0 && last_cycle != 0 && cycle > last_cycle && work_us > 0.0)
+				{
+					const double all = static_cast<double>(cycle - last_cycle), waited = static_cast<double>(over - last_over);
+					ProbeLog("EE work (491): side=%c cycles_per_us=%.2f; per second: run=%.1fM waited=%.1fM busy_ms=%.1f; percent=%u\n",
+						g_forja_rec_ab ? (g_forja_rec_ab_side.load(std::memory_order_relaxed) ? 'B' : 'A') + (rec_ab_windows == 0 ? 32 : 0) : !g_forja_ahorro_ab ? '-' : g_forja_ahorro_on ? 'B' : 'A', (all - waited) / work_us, (all - waited) / profile_interval / 1000000.0, waited / profile_interval / 1000000.0,
+						work_us / 1000.0 / profile_interval, g_forja_ee_percent.load(std::memory_order_relaxed));
+				}
+				last_cycle = cycle;
+				last_over = over;
+				static u64 last_rounds = 0, last_saved = 0; // 492 in the app
+				if (profile_interval > 0.0)
+				{
+					ProbeLog("GIF rounds (492): per_second=%.0f saved=%.0f joined=%llu\n", (g_forja_gif_rondas - last_rounds) / profile_interval,
+						(g_forja_gif_fundidas - last_saved) / profile_interval, static_cast<unsigned long long>(g_forja_gif_joined));
+					static u64 last_found = 0, last_missed = 0; // 493 in the app
+					if (g_forja_ret_found + g_forja_ret_missed != last_found + last_missed)
+						ProbeLog("EE returns (493): per second, further up=%.0f through the table=%.0f\n", (g_forja_ret_found - last_found) / profile_interval,
+							(g_forja_ret_missed - last_missed) / profile_interval);
+					static u32 last_places = 0; // 495 in the app
+					if (const u32 places = vtlb_ForjaMisalignedCount(); places != last_places)
+						ProbeLog("EE direct quads (495): places made safe for addresses that aren't aligned: %u\n", last_places = places);
+					last_found = g_forja_ret_found;
+					last_missed = g_forja_ret_missed;
+				}
+				last_rounds = g_forja_gif_rondas;
+				last_saved = g_forja_gif_fundidas;
+				if (g_forja_ahorro_ab)
+					g_forja_ahorro_on ^= 1; // this window's side was the one above
+				if (g_forja_rec_ab && ++rec_ab_windows >= 4)
+				{
+					rec_ab_windows = 0;
+					g_forja_rec_ab_side.fetch_xor(1, std::memory_order_relaxed); // main.cpp's poll makes the change
+				}
+			}
 			if (profile_interval > 0.0)
 				ProbeLog("EE without the limiter (243): per_refresh_ms EE_work=%.2f of EE_ms=%.2f; code_ahead=%.2f spin=%.2f sleep=%.2f\n",
 					std::max(0.0, ee_ms - lim[0] - lim[1]), ee_ms, lim[0], lim[1], lim[2]);
@@ -973,6 +1027,26 @@ void Host::OnPerformanceMetricsUpdated()
 				static_cast<double>(two_look - s_two_look) / (profile_interval * 10000000.0));
 			s_two_window++;
 			ForjaGsDos::g_want.store(((s_two_window >> 1) & 1) ? 2 : 0, std::memory_order_relaxed);
+		}
+		// 460 in the app, GsDosHilos=5: two threads from when the GS thread is what holds the game back. For good: with two it isn't full any
+		// more and turning back would only swing. 475: a window counts with its work (without the looking) at 80 %, or at 70 % if a frame in
+		// each refresh would fill it; two of them, not in a row, are enough, and one at 93 %. Two in a row at 85 % left Need for Speed Most
+		// Wanted with one thread some starts: from 25 to 50 frames a second and back, its windows had 65-90 % (32 frames a second, not 50).
+		if (ForjaGsDos::g_key.load(std::memory_order_relaxed) == 5 && profile_interval > 0.0 &&
+			ForjaGsDos::g_want.load(std::memory_order_relaxed) == 0)
+		{
+			static double s_full = 0.0;
+			const double work = gs_pct_now - static_cast<double>(two_look - s_two_look) / (profile_interval * 10000000.0);
+			const double each_refresh = work * std::clamp(GetVerticalFrequency() / std::max(fps_now, 1.0), 1.0, 3.0);
+			s_full = work >= 80.0 || (work >= 70.0 && each_refresh >= 95.0) ? s_full + 1.0 : std::max(s_full - 0.25, 0.0);
+			// 515 in the app: and at once when frames are missing too. In 6 of 13 starts of Need for Speed the first window had 90-93 % of real work
+			// at 33-35 frames of 50, and the next one came 5 seconds later. No game that stays with one thread passes 81 % (2026-12-23's sessions).
+			if (s_full >= 1.7 || work >= 93.0 || (work >= 85.0 && fps_now > 0.0 && fps_now < 0.9 * GetVerticalFrequency()))
+			{
+				ProbeLog("GS dos hilos (335): two threads from now on, the GS thread is full (%.1f %%)\n", work);
+				ForjaGsDos::g_want.store(2, std::memory_order_relaxed);
+				s_full = 0.0;
+			}
 		}
 		s_two_look = two_look;
 		// 315 in the app, "Grabador despierto" A/B (318: here, with this Performance window): this window's side (A the old 50 us spin,

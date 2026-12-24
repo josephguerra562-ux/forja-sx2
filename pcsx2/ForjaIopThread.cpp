@@ -30,6 +30,8 @@ extern void ProbeLog(const char* format, ...);
 extern std::atomic<u64> g_forja_disc_wait_us; // ps4/core/GSRendererPS4.cpp
 extern std::atomic<int> g_forja_cadena_mode; // MTVU.cpp: over 0, the VIF1's chain copy has a thread too
 
+extern u8 g_forja_ahorro_on; // R5900.cpp (492 in the app)
+
 namespace ForjaIop
 {
 	alignas(64) u8 g_activo = 0;
@@ -600,10 +602,13 @@ namespace ForjaIop
 		EEoCycle = cpuRegs.cycle;
 		if (s_p.EnTurno())
 		{
-			const u64 atraso = s_p.Atraso() + avance;
-			s_c.atraso_max = std::max(s_c.atraso_max, atraso);
-			if (atraso > Mundo::kTope)
-				JuntarHilo(kTope); // the protocol does it too: here it is counted
+			if (!g_forja_ahorro_on || s_p.AtrasoTope() + avance > Mundo::kTope) // 492 in the app: the real one only if it may be over the most
+			{
+				const u64 atraso = s_p.AtrasoAlDia() + avance;
+				s_c.atraso_max = std::max(s_c.atraso_max, atraso);
+				if (atraso > Mundo::kTope)
+					JuntarHilo(kTope); // the protocol does it too: here it is counted
+			}
 		}
 		if (s_p.Publicar(avance, s_empujon))
 		{

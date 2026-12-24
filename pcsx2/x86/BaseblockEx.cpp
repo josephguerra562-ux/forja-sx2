@@ -46,6 +46,6 @@ void BaseBlocks::Link(u32 pc, s32* jumpptr)
 	if (targetblock && targetblock->startpc == pc)
 		*jumpptr = (s32)(targetblock->fnptr - (sptr)(jumpptr + 1));
 	else
-		*jumpptr = go_on ? 0 : (s32)(recompiler - (sptr)(jumpptr + 1));
+		*jumpptr = go_on ? NotYet((uptr)jumpptr) : (s32)(recompiler - (sptr)(jumpptr + 1));
 	links.insert(pc, (uptr)jumpptr);
 }

@@ -359,6 +359,7 @@ int ThreadedFileReader::ReadSync(void* pBuffer, u32 sector, u32 count)
 	u32 blocksize = InternalBlockSize();
 	u64 offset = (u64)sector * (u64)blocksize + m_dataoffset;
 	u32 size = count * blocksize;
+	FinishRead(); // 508 in the app: one asked for with BeginRead ends first: this one took its place and its buffer stayed as it was
 	{
 		std::lock_guard<std::mutex> l(m_mtx);
 		if (TryCachedRead(pBuffer, offset, size, l))
@@ -413,6 +414,9 @@ void ThreadedFileReader::BeginRead(void* pBuffer, u32 sector, u32 count)
 	s32 blocksize = InternalBlockSize();
 	u64 offset = (u64)sector * (u64)blocksize + m_dataoffset;
 	u32 size = count * blocksize;
+	// 508 in the app: a game that aborts a read and asks for another sector at once (always into the same buffer) got the old sector's data as
+	// the new one's: the thread, on ending the old one, only looks at whether the buffer is still the one it was filling.
+	CancelRead();
 	{
 		std::lock_guard<std::mutex> l(m_mtx);
 		if (TryCachedRead(pBuffer, offset, size, l))

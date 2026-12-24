@@ -52,6 +52,7 @@ public:
 	void ForjaNoteMove();
 	bool ForjaNoteData(const u8* mem, int len); // true: the front, nothing else to do
 	bool ForjaNoteFlushWrite(); // the same
+	void ForjaReadApart(u8* mem, int len, GIFRegBITBLTBUF BITBLTBUF, GIFRegTRXPOS TRXPOS, GIFRegTRXREG TRXREG); // 458: GSState.cpp
 	void ForjaNoteTransferPacket(u32 op, const u8* mem, u32 len);
 	void ForjaFrontDrew();
 
@@ -61,6 +62,7 @@ public:
 	void ForjaRunTransfer(const void* packet);
 	GSPixelOffset4* ForjaFzb4(const GSDrawingContext& ctx);
 
+	void ForjaOneBuffer(); // 457 in the app
 	static void ForjaHandOver(GSState& to, const GSState& from);
 	static bool ForjaSameTransfer(const GSState& renderer, const GSState& front);
 	static bool ForjaSameState(const GSState& renderer, const GSState& front);

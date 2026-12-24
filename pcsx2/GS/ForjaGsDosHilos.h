@@ -25,7 +25,8 @@ namespace ForjaGsDos
 		Compare = 1,
 		Threads = 2,
 		Windows = 3,
-		SameThread = 4
+		SameThread = 4,
+		WhenFull = 5 // 460 in the app, only the key's: one thread, and two for good once the GS thread is what holds the game back (HostVM.cpp)
 	};
 
 	extern std::atomic<int> g_key; // the profile's value (ps4/vm/main.cpp)

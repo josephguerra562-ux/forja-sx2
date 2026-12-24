@@ -74,6 +74,27 @@ foreach (rule ".data" ".tdata" ".tbss")
     endif ()
     string(REPLACE "*(${rule})" "*(${rule} ${rule}.*)" PS4_LINK_SCRIPT_TEXT "${PS4_LINK_SCRIPT_TEXT}")
 endforeach ()
+# Forja SX2 (465 in the app): what pgo/forja.profdata says the games run all the time goes together, and what they never ran out of its way
+# (first in the file: an input section goes to the first rule that takes it). lld orders the functions inside each rule by who calls whom.
+string(FIND "${PS4_LINK_SCRIPT_TEXT}" "*(.text .text.*)" PS4_RULE_POS)
+if (PS4_RULE_POS EQUAL -1)
+    message(FATAL_ERROR "Unexpected ${PS4_LINK_SCRIPT_IN}: no '*(.text .text.*)' rule to patch")
+endif ()
+string(REPLACE "*(.text .text.*)" "*(.text.unlikely .text.unlikely.* .text.split.*)
+		. = ALIGN(4096);
+		*(.text.hot .text.hot.*)
+		. = ALIGN(4096);
+		*(.text .text.*)" PS4_LINK_SCRIPT_TEXT "${PS4_LINK_SCRIPT_TEXT}")
+# Forja SX2 (458 in the app), FORJA_PGO=generate: the counters and their tables, inside .data for the same reason (ps4/vm/ForjaPgo.cpp).
+if (FORJA_PGO STREQUAL "generate")
+    string(REPLACE "*(.data .data.*)" "*(.data .data.*)
+		. = ALIGN(64);
+		__forja_prf_data_begin = .; *(__llvm_prf_data) __forja_prf_data_end = .;
+		. = ALIGN(64);
+		__forja_prf_cnts_begin = .; *(__llvm_prf_cnts) __forja_prf_cnts_end = .;
+		__forja_prf_names_begin = .; *(__llvm_prf_names) __forja_prf_names_end = .;
+		. = ALIGN(64);" PS4_LINK_SCRIPT_TEXT "${PS4_LINK_SCRIPT_TEXT}")
+endif ()
 file(WRITE ${PS4_LINK_SCRIPT} "${PS4_LINK_SCRIPT_TEXT}")
 string(REPLACE "${PS4_LINK_SCRIPT_IN}" "${PS4_LINK_SCRIPT}" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
 if (NOT CMAKE_EXE_LINKER_FLAGS MATCHES "ps4-link.x")

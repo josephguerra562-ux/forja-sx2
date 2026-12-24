@@ -26,3 +26,6 @@ ps4/vm/assets/codigo/*.bin binary
 # Forja SX2 (288): prebuilt Mesa pieces (ps4/toolchain/mesa) go byte for byte; their patches keep LF.
 *.a binary
 *.patch text eol=lf
+
+# Forja SX2 (458 in the app): the profile of what the games use (ps4/vm/CMakeLists.txt, FORJA_PGO).
+*.profdata binary

@@ -95,6 +95,11 @@ const int kMaxArgs = 16;
 uptr g_argPtrs[kMaxArgs];
 #define DEBUG_LAUNCHARG 0 // show lots of helpful console messages as the launch arguments are passed to the game
 
+#if defined(PCSX2_PS4_VM_BOOT_JIT)
+void ForjaFpuC(bool to_byte); // x86/iFPU.cpp (496 in the app)
+void ForjaFpuLoaded(); // ditto
+#endif
+
 void cpuReset()
 {
 	ForjaIop::Reinicio(true); // 336 in the app
@@ -109,6 +114,10 @@ void cpuReset()
 	cpuRegs.CP0.n.PRid		= 0x00002e20; // PRevID = Revision ID, same as R5900
 	fpuRegs.fprc[0]			= 0x00002e30; // fpu Revision..
 	fpuRegs.fprc[31]		= 0x01000001; // fpu Status/Control
+#if defined(PCSX2_PS4_VM_BOOT_JIT)
+	ForjaFpuLoaded(); // 508 in the app: that is as the PS2 has it (496)
+	ForjaFpuC(true);
+#endif
 
 	cpuRegs.nextEventCycle = cpuRegs.cycle + 4;
 	g_forja_spr_pend = 0; // 412 in the app
@@ -1031,6 +1040,11 @@ static bool ForjaGifMayJoin(s32 ecycle)
 	return true;
 }
 
+// 492 in the app: what takes less of the EE thread and gives the same (the GIF's registers, its pieces together, the VIF1's runs of NOPs,
+// the hblank edges, the poll, the IOP's lag). 0 leaves them out: only for measuring ([Forja] AhorroAB = 2, a side each window, HostVM.cpp).
+u8 g_forja_ahorro_on = 1;
+int g_forja_gif_piezas = 0; // Gif.cpp
+
 // The IOP not owed an event by `due`. 336 in the app: never with its own thread ("IOP en paralelo").
 static __fi bool ForjaIopNotOwed(u64 due)
 {
@@ -1038,6 +1052,31 @@ static __fi bool ForjaIopNotOwed(u64 due)
 		return true;
 	const double iop_left = static_cast<double>(static_cast<s64>(psxRegs.iopNextEventCycle - psxRegs.cycle)) * s_orbis_ratio;
 	return static_cast<double>(static_cast<s64>(EEsCycle) + static_cast<s64>(due - EEoCycle)) < iop_left;
+}
+
+// 492 in the app: whether a GIF step due in `ecycle` would join the scan now: ForjaGifMayJoin's tests, without its counts.
+bool ForjaGifStepWouldJoin(s32 ecycle)
+{
+	if (!g_forja_gif_join_on || eeRunInterruptScan == INT_NOT_RUNNING || (cpuRegs.dmastall & (1u << DMAC_GIF)) || s_forja_gif_run > 4000 ||
+		CHECK_INSTANTDMAHACK) // 497 in the app: there, any other channel waiting runs between two pieces
+		return false;
+	const u64 due = cpuRegs.cycle + static_cast<u64>(ecycle);
+	if (static_cast<s64>(due - nextStartCounter) >= nextDeltaCounter || !ForjaIopNotOwed(due))
+		return false;
+	u32 others = cpuRegs.interrupt & ~(1u << DMAC_GIF);
+	while (others)
+	{
+		const int k = __builtin_ctz(others);
+		others &= others - 1;
+		if (static_cast<s64>(cpuRegs.sCycle[k] + cpuRegs.eCycle[k] - due) <= 0)
+			return false;
+	}
+	return true;
+}
+
+void ForjaGifStepsJoined(u32 pieces) // 497 in the app: they count for the limit of a run, one each
+{
+	s_forja_gif_run += pieces;
 }
 
 __fi void CPU_INT( EE_EventType n, s32 ecycle, const char* why_file, int why_line )

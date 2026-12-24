@@ -44,6 +44,10 @@
 #include "IconsFontAwesome.h"
 #include "fmt/format.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#if defined(PCSX2_PS4_VM_BOOT_JIT)
+void ForjaFpuC(bool to_byte); // x86/iFPU.cpp (496 in the app)
+void ForjaFpuLoaded(); // ditto
+#endif
 
 #include <csetjmp>
 // eerec-282: no libpng/libzip on Orbis: states are flat files without a screenshot (see below).
@@ -222,7 +226,16 @@ bool SaveStateBase::FreezeInternals(Error* error)
 	if (IsLoading())
 		g_forja_spr_pend = 0; // 412 in the app: a copy that was left without an event ends at the next one
 	Freeze(psxRegs);		// iop regs
+#if defined(PCSX2_PS4_VM_BOOT_JIT)
+	if (!IsLoading())
+		ForjaFpuC(false); // 496 in the app: FCR31 as the PS2 has it (x86/iFPU.cpp)
+#endif
 	Freeze(fpuRegs);
+#if defined(PCSX2_PS4_VM_BOOT_JIT)
+	if (IsLoading())
+		ForjaFpuLoaded();
+	ForjaFpuC(true);
+#endif
 	Freeze(tlb);			// tlbs
 	Freeze(cachedTlbs);		// cached tlbs
 	Freeze(AllowParams1);	//OSDConfig written (Fast Boot)

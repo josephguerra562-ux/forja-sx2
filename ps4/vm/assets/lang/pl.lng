@@ -523,6 +523,9 @@ tr: Rozdzielczość wewnętrzna:  < %ux >  (natywna)
 es: Resolución interna:  < %ux >
 tr: Rozdzielczość wewnętrzna:  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: Rozdzielczość wewnętrzna:  < %ux >  (sama spadła z %ux)
+
 es: Relación de aspecto:  < %s >
 tr: Proporcje obrazu:  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  SLOT
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: Eksperymenty do mierzenia i ulepszania gier (w testach). Jeśli nie wiesz, co coś robi, zostaw to.
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: Rozdzielczość: 1x-%ux (3x i więcej to eksperyment, tylko PS4 Pro).   Zmiany w Obrazie i Wydajności zapisują się tylko dla tej gry.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: Rozdzielczość: 1x-%ux (3x i więcej to eksperyment).   Zmiany w Obrazie i Wydajności zapisują się tylko dla tej gry.
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: inna sekcja     Góra/Dół: wybierz     Lewo/Prawo: zmień wartość lub slot

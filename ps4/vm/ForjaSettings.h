@@ -77,7 +77,7 @@ namespace ForjaSettings
 
 	inline Values Clamp(Values v)
 	{
-		v.ee_rate = std::clamp(v.ee_rate, -6, 0);
+		v.ee_rate = std::clamp(v.ee_rate, -6, 1); // 522 in the app: the row offers 130 % since the 219, and it was lost here
 		v.cpu_auto = std::clamp(v.cpu_auto, -6, 0);
 		v.upscale = std::clamp(v.upscale, 1, 4);
 		v.aspect = std::clamp(v.aspect, 0, 4);

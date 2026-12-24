@@ -197,6 +197,9 @@ static bool s_state_slot_used = false;
 static unsigned s_state_action = 0;
 static unsigned s_game_upscale = 1;
 static unsigned s_max_game_upscale = 1;
+static unsigned s_res_gave_from = 0; // 464 in the app: the player's own resolution when it gave way (UpdateResolutionGives), 0 when it didn't
+static bool s_res_by_hand = false; // 464 in the app: the player moved the menu's row in this session
+static unsigned s_res_for_rate = 0; // 481 in the app: the resolution before the step given for a frame in each refresh, to give it back
 static unsigned s_game_aspect = 1;
 static unsigned s_game_sharpness = 0; // Forja SX2 (compilation 44): the Nitidez row (SharpnessFromConfig)
 static unsigned s_game_textures = 0; // Forja SX2 (compilation 44): the Texturas HD row (0 off, 1 on, 2 preloaded)
@@ -225,7 +228,7 @@ static const char* ConsoleName()
 		return "PS4 Pro sin el Modo Boost";
 	return "PS4 normal o Slim";
 }
-// Compilation 59: for VMManager.cpp (LoadCoreSettings), which keeps a slow console at 2x at most. True until measured.
+// Compilation 59: for VMManager.cpp (LoadCoreSettings), which keeps a slow console at 3x at most. True until measured.
 bool g_forja_console_fast_cpu = true;
 
 static void MeasureConsoleCpu()
@@ -357,6 +360,7 @@ static ForjaGameProfile::Values s_profile;
 static bool s_global_video_mode = true; // ajustes.ini
 static bool s_global_frame_gen = false; // ajustes.ini
 static int s_global_cpu_auto = ForjaSettings::Values{}.cpu_auto; // ajustes.ini (compilation 45)
+static int s_global_ee_rate = 0; // 523 in the app: the player's choice for every game too: nothing raises it by itself then
 static bool s_frame_gen_blocked = false; // the last try hung the GPU (fg-en-prueba): off for this launch
 static int s_video_ee_rate = VIDEO_EE_RATE;
 // Forja SX2 (compilation 35): the automatic PS2 CPU speed (UpdateCpuAuto). floor: 0 off, -1..-6 the lowest EE rate it may use;
@@ -412,6 +416,7 @@ extern std::atomic<bool> g_forja_vu1_ahorro; // pcsx2/MTVU.cpp (152 in the app, 
 extern std::atomic<int> g_orbis_vu1_dump_request; // pcsx2/MTVU.cpp: the VU thread runs OrbisVU1Dump (microVU.cpp) between two programs
 static bool s_vu1_map_wanted = false; // 152 in the app: /data/ForjaSX2/vm-vu1-mapa at the game's start
 static unsigned s_vu1_map_beats = 0;
+static bool s_vu1_runs_wanted = false; // 478 in the app: /data/ForjaSX2/vm-vu1-corridas at the game's start (MTVU.cpp, ForjaVU1RecordRun)
 // 214 in the app: /data/ForjaSX2/vm-ee-jit-volcado at the game's start (its two hex numbers: the range; empty, 0x00100000-0x02000000).
 void ForjaEEJitDump(u32 lo, u32 hi); // pcsx2/x86/ix86-32/iR5900.cpp
 extern bool g_forja_ee_counts; // ditto (429 in the app: /data/ForjaSX2/vm-ee-cuentas)
@@ -450,6 +455,7 @@ extern std::atomic<int> g_orbis_mtvu_batch; // pcsx2/MTVU.cpp (194 in the app, "
 #include "ForjaVifThread.h" // pcsx2 (195 in the app, "VIF en su hilo")
 #include "ForjaIopThread.h" // pcsx2 (336 in the app, "IOP en paralelo")
 #include "ForjaSinEE.h" // pcsx2 (344 in the app, "Cadena sin el EE")
+#include "ForjaGuiones.h" // pcsx2 (527 in the app, "RecogerGuiones")
 extern std::atomic<bool> g_forja_vif_adelanto; // pcsx2/Vif1_Dma.cpp (170 in the app, "VIF1 por adelantado")
 extern u64 g_orbis_vif1_tag_ids[8]; // pcsx2/Vif1_Dma.cpp (the VIF1 DMA tags read, per ID)
 extern u64 g_forja_chain_n, g_forja_chain_tags, g_forja_chain_cycles, g_forja_chain_cut, g_forja_chain_normal; // pcsx2/Vif1_Dma.cpp (247)
@@ -500,7 +506,7 @@ extern std::atomic<int> g_forja_gs_franjas; // pcsx2/GS/GSState.cpp (349 in the 
 extern std::atomic<int> g_forja_gs_pares, g_forja_gs_pares_side; // pcsx2/GS/GSState.cpp (333 in the app, test version, "Pares juntos")
 namespace ForjaVkRec { extern std::atomic<bool> g_more; } // pcsx2/GS/Renderers/Vulkan/ForjaVkRecorder.h (383 in the app, "Grabador completo")
 namespace ForjaClearOnce { extern std::atomic<int> g_mode; } // pcsx2/GS/ForjaClearOnce.h (378 in the app, "Borrado una vez")
-namespace ForjaGsDos { extern std::atomic<int> g_key, g_want, g_core, g_trace; } // pcsx2/GS/ForjaGsDosHilos.h (335 in the app, "GS en dos hilos")
+namespace ForjaGsDos { extern std::atomic<int> g_key, g_want, g_core, g_trace; extern int g_mode; } // pcsx2/GS/ForjaGsDosHilos.h (335 in the app, "GS en dos hilos")
 // 315 in the app, "Grabador despierto" (pcsx2/GS/Renderers/Vulkan/ForjaVkRecorder.h). 321: off (0) for everyone. The 318 A/B tied
 // (Shadow +0.06 FPS in 108 pairs, Bully +0.02 in 202, median ~0): no thread that limits the game waits for the recorder, and spinning
 // costs a core. vm-grabador-despierto-si keeps it on, mode 2 (the A/B) stays in the code to measure it again.
@@ -528,17 +534,28 @@ extern std::atomic<u64> g_orbis_ee_evtests; // pcsx2/R5900.cpp
 extern std::atomic<u64> g_forja_upk_whole; // pcsx2/Vif_Transfer.cpp (203 in the app: UNPACKs taken whole)
 extern std::atomic<int> g_forja_vif_inner; // pcsx2/Vif_Transfer.cpp (212 in the app, "Bucle rápido del VIF1")
 extern std::atomic<bool> g_forja_ee_cycle_reg; // pcsx2/x86/ix86-32/iR5900.cpp (215 in the app, "Reloj en registro")
+extern std::atomic<bool> g_forja_direct_quads; // ditto (495 in the app, "Cuádruples directos")
+extern std::atomic<bool> g_forja_same_addr; // ditto (494 in the app, "Dirección repetida")
+extern std::atomic<bool> g_forja_ee_return_stack; // ditto (493 in the app, "Pila de retornos")
 extern std::atomic<bool> g_forja_ee_short_exits; // ditto (423 in the app, "Salidas cortas")
 extern std::atomic<int> g_forja_vu0_lazy; // ditto (425 in the app, "Banderas del VU0 a pedido"; 428: 1 watches the game first, 2 at once)
 extern void ForjaVu0Beat(unsigned seconds);
 extern std::atomic<bool> g_forja_direct_addr; // ditto (425 in the app, "Direcciones directas")
 extern std::atomic<int> g_forja_hand_functions; // ditto (437 in the app, "Funciones a mano")
 extern std::atomic<u32> g_forja_hand_calls, g_forja_hand_left;
+extern std::atomic<u32> g_forja_hand_which; // ditto (507 in the app)
+extern std::atomic<u32> g_forja_hand_cost; // ditto (529 in the app)
+static void ForjaHandCostStart(int least); // 531 in the app
+extern u64 g_forja_mano_cycles[2];
+extern bool ForjaManoCuenta(char* text, size_t size); // ditto: the calls of each one since the last time
+extern std::atomic<int> g_forja_full_short; // ditto (515 in the app, "Decimales exactos cortos")
 extern std::atomic<int> g_forja_fast_add; // ditto (426 in the app, "Sumas sin saltos"; 427: 2)
 extern std::atomic<u32> g_forja_ee_percent; // pcsx2/x86/ix86-32/iR5900.cpp (389 in the app, test version)
 extern std::atomic<int> g_forja_ee_trace; // pcsx2/x86/ix86-32/iR5900.cpp (216/217 in the app, "Bloques largos"): 0 off, 1 the 216's, 2 the 217's
 extern std::atomic<bool> g_forja_vtlb_pushpop; // pcsx2/x86/ix86-32/recVTLB.cpp (222 in the app, "Sin push/pop en el EE"): true keeps them
 extern std::atomic<u64> g_forja_trace_blocks, g_forja_trace_kept; // ditto: blocks made long, branches kept inside them
+extern std::atomic<u64> g_forja_region_jumps; // ditto (502 in the app): the ones whose other side stays inside too
+extern std::atomic<u32> g_forja_region_rest;
 extern std::atomic<bool> g_forja_xgkick_one; // pcsx2/Gif_Unit.cpp (218 in the app, "XGKICK en una pasada")
 extern std::atomic<int> g_forja_vu1_ligero; // pcsx2/Gif_Unit.cpp (379 in the app, "VU1 ligero")
 extern std::atomic<bool> g_forja_ee_esperas; // pcsx2/x86/ix86-32/iR5900.cpp (407 in the app, "Esperas sin vueltas")
@@ -560,6 +577,12 @@ extern int g_forja_iop_inline_mode; // pcsx2/x86/iR3000A.cpp (296 in the app, "E
 extern u8 g_forja_iop_inline_on;
 extern int g_forja_ev_long_mode; // pcsx2/R5900.cpp (303 in the app, "Eventos a la larga")
 extern u8 g_forja_ev_long_on;
+extern bool g_forja_ahorro_ab; // HostVM.cpp (492 in the app)
+extern int g_forja_rec_ab; // ditto (498 in the app)
+extern std::atomic<int> g_forja_rec_ab_side; // ditto
+static int s_rec_ab_done = 1; // the side the EE's recompiler has
+extern u8 g_forja_ahorro_on; // pcsx2/R5900.cpp (492 in the app)
+extern int g_forja_gif_piezas; // ditto; 1: "GIF por piezas" (pcsx2/Gif.cpp)
 extern int g_forja_gif_join_mode; // pcsx2/R5900.cpp (306 in the app, "GIF en menos turnos")
 extern u8 g_forja_gif_join_on;
 extern int g_forja_hlines_mode; // pcsx2/Counters.cpp (307 in the app, "Líneas sin parar")
@@ -628,6 +651,33 @@ static void ForjaAnimHalfVsync()
 // game has the same thing in its own menu ("frame limiter"). CuadroLibreDir is where that interrupt compares the two.
 static bool s_ee_50_any = false; // 403 in the app, EEPorcientoSiPuede: at any refresh rate
 static int s_ee_can_now = 100; // 406 in the app: the PS2 CPU's percent, from UpdateEERateCan
+static int s_ee_50_state = -1; // 394 in the app, EEPorcientoA50Hz: -1 not asked for, 0 waiting for 50 Hz, 1 on, 2 resting (395)
+
+// 512 in the app: [Forja] EESiHaceFalta (UpdateEERateNeeded). `top` is what a game without that line in its profile got for this session: from
+// then on it goes as if its profile had EEPorcientoSiPuede = top (and EEPorcientoDeGolpe = 1 with `whole`).
+struct EENeeded
+{
+	int top = 0;
+	bool whole = false, refused = false;
+	int phase = 0; // 1: trying it
+	bool cut = false; // 522 in the app: the settings were read again in the middle of a try: it ends at the next look
+	bool by_frames = false, drop = false; // 522: given by "60 FPS donde quepa", and that row is off now: back to 100 %
+	int score = 0, tries = 0, percent = 0;
+	double wait_until = 0.0, began = 0.0, before = 0.0, sum_fps = 0.0, sum_speed = 0.0;
+	unsigned n = 0, looks = 0;
+	double fps[5] = {};
+};
+static EENeeded s_ee_needed;
+static int ForjaSkipOverFloor(); // below, with the cycle skip on the fly
+static u64 ForjaGameFrames();
+
+static bool EENeededMay()
+{
+	const auto global = ForjaGameProfile::Origin::Global;
+	return s_global_ee_rate == 0 && s_profile.ee_needed > 0 && s_profile.safe_mode < 1 && !s_ps1_game && s_profile.crc != 0 && !s_profile.player_ee_rate &&
+		s_profile.ee_percent_can_origin == global && s_profile.ee_percent_50_origin == global && s_profile.ee_percent_origin == global &&
+		s_profile.ee_can_whole_origin == global;
+}
 struct ForjaFreeFrame
 {
 	int mode = 0;
@@ -687,6 +737,88 @@ static bool ForjaFreeFrameFind(ForjaFreeFrame& f)
 	return false;
 }
 
+// 1 GTA San Andreas, 2 Bully, 0 another game: by the addresses of the discs measured, or by the file's name (the PS4 build has no title from the
+// GameDB before the boot, and every edition the GameDB knows of those two has a profile).
+static int ForjaFreeFrameKnown(u32 count, u32 code)
+{
+	if (count == 0x0066c971u && code == 0x0034d750u)
+		return 1;
+	if (count == 0x005e4f74u && code == 0x001f3ac8u)
+		return 2;
+	std::string title(Path::GetFileTitle(s_selected_game));
+	std::transform(title.begin(), title.end(), title.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	const auto has = [&title](const char* text) { return title.find(text) != std::string::npos; };
+	return has("san andreas") ? 1 : has("canis canem") || (has("bully") && !has("ant bully")) ? 2 : 0;
+}
+
+// 512 in the app: found by itself, on by itself, only where it was measured: GTA San Andreas and Bully, in any edition or mod without a profile,
+// by its name or by the very addresses of the discs measured. In another game with the same limit it is the row of the menu: some count their
+// time in frames and would run at double speed, which can't be seen from here.
+static bool ForjaFreeFrameOwn(u32 count, u32 code)
+{
+	if (s_profile.free_frame_origin != ForjaGameProfile::Origin::Global || s_profile.safe_mode >= 1 ||
+		ForjaGameProfile::GuardListHas(s_profile.guard_off, "CuadroLibre"))
+		return false;
+	return ForjaFreeFrameKnown(count, code) != 0;
+}
+
+// How far the PS2's CPU may go in a game without a profile that has it: as in the profiles of those two; in another, what UpdateEERateNeeded gives.
+static int ForjaFreeFrameTop(u32 count, u32 code)
+{
+	const int known = ForjaFreeFrameKnown(count, code);
+	return known == 2 ? 300 : known == 1 ? 140 : 200;
+}
+
+// 527 in the app: [Forja] RecogerGuiones (pcsx2/ForjaGuiones.h). On the EE's thread, at each vsync.
+static int s_scripts_gc = 0; // 1 on; 2 only measures what the heap has left (the lab)
+static ForjaGuiones::State s_scripts;
+static u32 s_scripts_loads = 0;
+extern std::atomic<u32> g_forja_state_loads; // PlatformVM.cpp
+static void ForjaScriptsVsync()
+{
+	static unsigned wait = 0, looks = 0;
+	static u32 crc = 0;
+	if (s_scripts_gc == 0 || !eeMem)
+		return;
+	const u32 now_crc = VMManager::GetDiscCRC(), loads = g_forja_state_loads.load(std::memory_order_relaxed);
+	if (now_crc != crc || loads != s_scripts_loads) // another memory: what was asked of the one before is not in it
+	{
+		wait = loads != s_scripts_loads ? 60 : 0; // a state: right now
+		looks = 0;
+		crc = now_crc;
+		s_scripts_loads = loads;
+		s_scripts = {};
+	}
+	if (s_scripts.lua == 0)
+	{
+		// Four looks a second apart (a state), then every 5 s, then every 30.
+		if (++wait < (looks < 4 ? 60u : looks < 40 ? 300u : 1800u))
+			return;
+		wait = 0;
+		looks++;
+		if (ForjaGuiones::Find(s_scripts))
+		{
+			ProbeLog("Scripts' garbage (527): state %08x, global %08x, heap %08x with %u KB left of %u, scripts %u KB, collector at %u KB\n",
+				s_scripts.lua, s_scripts.global, s_scripts.heap, (memRead32(s_scripts.heap + 68) - memRead32(s_scripts.heap + 64)) >> 10,
+				memRead32(s_scripts.heap + 68) >> 10, memRead32(s_scripts.global + 36) >> 10, memRead32(s_scripts.global + 32) >> 10);
+			looks = 0;
+		}
+		return;
+	}
+	const u32 before = s_scripts.collections;
+	if (!ForjaGuiones::Vsync(s_scripts, s_scripts_gc == 2))
+	{
+		ProbeLog("Scripts' garbage (527): the scripts' state is gone (%u collections, %llu KB, least left %u KB)\n", s_scripts.collections,
+			static_cast<unsigned long long>(s_scripts.collected >> 10), s_scripts.least_left >> 10);
+		s_scripts = {};
+		return;
+	}
+	if (s_scripts.collections != before && (s_scripts.collections <= 8 || s_scripts.collections % 16 == 0))
+		ProbeLog("Scripts' garbage (527): collection %u, %u KB, %u vsyncs after asking; %u KB left now; the game's threshold was %u KB\n",
+			s_scripts.collections, (s_scripts.asked_blocks - std::min(s_scripts.asked_blocks, s_scripts.live)) >> 10, s_scripts.asked_vsyncs,
+			(memRead32(s_scripts.heap + 68) - memRead32(s_scripts.heap + 64)) >> 10, s_scripts.saved >> 10);
+}
+
 static void ForjaFreeFrameVsync(double use)
 {
 	ForjaFreeFrame& f = s_free_frame;
@@ -702,6 +834,21 @@ static void ForjaFreeFrameVsync(double use)
 		s_free_frame_found[1] = f.count_addr;
 		s_free_frame_found[2] = f.code_addr;
 		PS4GameMenu::g_free_frame_offered.store(s_profile.safe_mode < 1, std::memory_order_relaxed);
+		if (ForjaFreeFrameOwn(f.count_addr, f.code_addr)) // 512 in the app
+			f.mode = 1;
+		// And turned on by hand too, as in ApplyGameProfile. The game's own rate, not the one a movie or the CPU automático has there now
+		// (UpdateEERate50 waits for them): the first looks fall on the logos.
+		const int own = s_cpu_auto_steps > 0 ? s_cpu_auto_base : s_video_active ? s_video_saved_rate : static_cast<int>(EmuConfig.Speedhacks.EECycleRate);
+		if (f.mode == 1 && EENeededMay() && s_ee_needed.top == 0 && s_ee_needed.phase == 0 && own == 0)
+		{
+			s_ee_needed.top = s_profile.ee_percent_can = ForjaFreeFrameTop(f.count_addr, f.code_addr);
+			s_ee_needed.by_frames = true;
+			s_ee_50_any = true;
+			s_ee_50_state = 0;
+			s_ee_can_now = 100;
+		}
+		else if (f.mode == 1 && EENeededMay() && s_ee_needed.top > 0 && !s_ee_needed.whole && ForjaFreeFrameKnown(f.count_addr, f.code_addr))
+			s_ee_needed.top = s_profile.ee_percent_can = ForjaFreeFrameTop(f.count_addr, f.code_addr); // 522: its own instead of the general one
 		ProbeLog("60 FPS where they fit (436): this game's limit found, count %08x, code %08x: %s\n", f.count_addr, f.code_addr,
 			f.mode == 0 ? "off" : "on");
 	}
@@ -917,6 +1064,7 @@ static bool s_gs_skip_useless = false;    // this game leaves the skip nothing t
 // Compilation 76: when frame generation last generated a frame (g_orbis_fg_engaged), to tell "on and generating" from "on and
 // idle": a 50 fps game on a 59.94 Hz TV has no room for generated frames ("Sí"), and in a pause the game runs without them.
 extern bool g_orbis_fg_engaged; // pcsx2/GS/Renderers/Vulkan/GSDeviceVK.cpp, written by the GS thread at each frame
+extern std::atomic<float> g_orbis_fg_gpu_ms; // ditto, 474 in the app
 static double s_fg_engaged_seen = -100.0;
 
 // Compilation 65: what a movie gets besides its EE rate, the game's own settings back when it ends. Both use other parts of the
@@ -940,6 +1088,15 @@ static void ForjaApplyIopSleep()
 	g_forja_iop_sleep_poll = s_iop_sleep_game && s_iop_sleep_allowed; // compilation 123: the reading loops, with the row only
 }
 
+// 485 in the app: with [Forja] EEPorcientoDeGolpe the generated frames wait too, until it's known if the game reaches a frame in each refresh
+// or for 45 s of play, and while it has them. In Shadow of the Colossus at 3x they took the game to 49-71 % of its speed for 3 s, twice, right after a state's load
+// (2026-12-23), and each time the count to go up to 60 began again: 43 s to get there.
+static bool s_fg_held_movie = false, s_fg_held_for_rate = false, s_fg_rate_known = false;
+static void ForjaApplyFgHeld()
+{
+	g_orbis_fg_held = s_fg_held_movie || (s_fg_held_for_rate && !s_movie_settings);
+}
+
 static void ForjaApplyFgFluid()
 {
 	g_orbis_fg_fluid = s_fg_fluid_profile || (s_movie_settings && g_orbis_fg_wanted && !g_orbis_fg_held);
@@ -958,7 +1115,8 @@ static void ForjaMovieSettings(bool movie)
 	// ones with it were fine). The game's own setting is back after the movie.
 	const double ps2_hz = GetVerticalFrequency();
 	const int tv_millihz = PS4Port::g_output_millihz.load(std::memory_order_relaxed);
-	g_orbis_fg_held = movie && ps2_hz > 49.0 && ps2_hz < 51.0 && (tv_millihz < 49000 || tv_millihz > 51000);
+	s_fg_held_movie = movie && ps2_hz > 49.0 && ps2_hz < 51.0 && (tv_millihz < 49000 || tv_millihz > 51000);
+	ForjaApplyFgHeld(); // 485 in the app
 	ForjaApplyFgFluid();
 	// Compilation 66: in a movie the EE's core is the limit and frame generation runs on the GPU and the GS thread, so its
 	// safety net (a pause after 3 s under 95 %) only took the generated frames away: Tales of the Abyss's movies at 91-93 %,
@@ -985,7 +1143,7 @@ static void ForjaMovieSettings(bool movie)
 		g_forja_gs_skip_active.store(false, std::memory_order_relaxed);
 	}
 	ProbeLog("Movie settings: %s (frame generation %s%s; Saltar cuadros %s)\n", movie ? "on" : "off",
-		!g_orbis_fg_wanted ? "off" : g_orbis_fg_held ? "held, a PAL movie on a 59.94 Hz TV" : g_orbis_fg_fluid ? "fluid" : "steady",
+		!g_orbis_fg_wanted ? "off" : s_fg_held_movie ? "held, a PAL movie on a 59.94 Hz TV" : g_orbis_fg_held ? "held, a frame in each refresh first" : g_orbis_fg_fluid ? "fluid" : "steady",
 		fluid_before != g_orbis_fg_fluid ? ", changed" : "",
 		movie ? "paused" : s_gs_skip_mode == 5 ? "on the fly again" : s_gs_skip_mode == 4 ? "two in three again" :
 		s_gs_skip_mode >= 2 ? "one in two again" :
@@ -1004,7 +1162,6 @@ static void ForjaEndMovieSettings()
 static bool s_output_50hz_enabled = true;
 static double s_output_last_check = 0.0;
 static double s_output_pal_since = -1.0;
-static int s_ee_50_state = -1; // 394 in the app, EEPorcientoA50Hz: -1 not asked for, 0 waiting for 50 Hz, 1 on, 2 resting (395)
 static bool s_ee_50_kept = false; // 440 in the app: 0 because the profile was read again with the faster rate on
 static double s_profile_last_check = 0.0;
 static u32 s_game_menu_direction = 0;
@@ -1714,10 +1871,11 @@ static void ReadGameResolution()
 	ProbeLog("GS image options: deinterlace=%d texture_filter=%d cycle_skip=%d\n", static_cast<int>(GSConfig.InterlaceMode),
 		static_cast<int>(GSConfig.TextureFiltering), EmuConfig.Speedhacks.EECycleSkip * 4 + EmuConfig.Speedhacks.EECycleSkipQuarters);
 	MTGS::RunOnGSThread([]() {
-		// Compilation 59: 3x and 4x only on a fast console (a PS4 Pro with Boost Mode). A PS4 or a Slim (or a Pro without Boost
-		// Mode) has ~25 % less CPU and half the GPU, and those resolutions are what the hint already called "solo para PS4 Pro".
+		// Compilation 59: 4x only on a fast console (a PS4 Pro with Boost Mode). A PS4 or a Slim (or a Pro without Boost Mode) has
+		// ~25 % less CPU and half the GPU. 511 in the app: 3x for them too (2x until then); "the resolution gives way" (464, below)
+		// takes it to 2x by itself where the GPU is full and the game under its speed. The same limit in VMManager.cpp.
 		s_max_game_upscale = (g_gs_device && GSIsHardwareRenderer()) ?
-			std::clamp(GSGetMaxUpscaleMultiplier(g_gs_device->GetMaxTextureSize()), 1u, s_console_fast_cpu ? 4u : 2u) : 1u;
+			std::clamp(GSGetMaxUpscaleMultiplier(g_gs_device->GetMaxTextureSize()), 1u, s_console_fast_cpu ? 4u : 3u) : 1u;
 		const float configured = GSConfig.UpscaleMultiplier;
 		// A corrupted/uninitialized value must never be exposed as a 68x or 20x
 		// menu choice. The launcher intentionally exposes only 1x..4x.
@@ -2405,8 +2563,18 @@ static void ForjaGuardStart(const std::string& serial, u32 crc)
 	// mark of the player's own session waits for the player's next start.
 	const bool test = AutotestRunning();
 	char path[160];
+	// 512 in the app: with the disc's CRC: a mod with the same serial as its game doesn't get the blame for the other. The old name goes away.
 	std::snprintf(path, sizeof(path), "/data/ForjaSX2/guardian/%s%s.txt", Path::SanitizeFileName(serial).c_str(), test ? ".prueba" : "");
+	std::remove(path);
+	std::snprintf(path, sizeof(path), "/data/ForjaSX2/guardian/%s_%08X%s.txt", Path::SanitizeFileName(serial).c_str(), crc, test ? ".prueba" : "");
 	std::FILE* file = std::fopen(path, "r");
+	if (file) // 522 in the app: what the game learnt is forgotten too: with it the next start would be the same one that ended badly
+	{
+		char learnt[192];
+		std::snprintf(learnt, sizeof(learnt), "/data/ForjaSX2/cache/ritmo/%s_%08X.aprendido%s.txt", Path::SanitizeFileName(serial).c_str(), crc,
+			test ? ".prueba" : "");
+		std::remove(learnt);
+	}
 	if (file && test)
 	{
 		char reason[64] = "";
@@ -2448,15 +2616,18 @@ static void ForjaGuardStart(const std::string& serial, u32 crc)
 			// with "CPU sin tirones" alone off it ran 5:45 with 3.7 a minute and no stop. Parcial only when no suspect is left.
 			// 294 in the app: the improvements for every game (ForjaGameProfile.h, for_all) come first, the newest suspects for a game
 			// that went well before them; only those the game takes from the base (hidden_on), never its own profile's.
-			static constexpr const char* ee_order[] = {"EESumas", "EEBanderasVU0", "EEDirecciones", "EESalidasCortas", "EventosHilo", "SprSinAviso", "EsperasSinVueltas", "IopParalelo", "LineasConReloj", "UnionesSinIOP", "GIFMenosTurnos", "EventosALaLarga", "IOPEscriturasEnLinea", "EEBloquesLargos", "EERelojEnRegistro", "EEPlzcwRapido", "EventosSinPrisa",
+			static constexpr const char* ee_order[] = {"EESiHaceFalta", "EEPilaRetornos", "EESumas", "EEDireccionRepetida", "EECuadruplesDirectos", "EEBanderasVU0", "EEDirecciones", "EESalidasCortas", "EventosHilo", "SprSinAviso", "EsperasSinVueltas", "IopParalelo", "LineasConReloj", "UnionesSinIOP", "GIFMenosTurnos", "EventosALaLarga", "IOPEscriturasEnLinea", "EEBloquesLargos", "EERelojEnRegistro", "EEPlzcwRapido", "EventosSinPrisa",
 				"EESemaforos", "CpuSinTirones", "RevisionRapida", "CodigoListo", "DiscoSinEsperas", "SaltosVU1", "EmpujonCuadros",
-				"EEFuncionesMano"}; // 440: last, only one game is known to have them
-			static constexpr const char* hang_order[] = {"EESalidasCortas", "EEBanderasVU0", "EventosHilo", "SprSinAviso", "EsperasSinVueltas", "IopParalelo", "VifCadenaSinEE", "GsDosHilos", "VU1ManoShadow", "VU1ManoBully", "GSGrabadorCompleto", "VU1Ligero", "GSABDosFormatos", "GSBorradoUnaVez", "GSTrazaDelante", "GSFranjas", "GSParesJuntos", "GSDibujoRepetido", "LineasConReloj", "UnionesSinIOP", "GIFMenosTurnos", "EventosALaLarga", "IOPEscriturasEnLinea", "VU1BanderasMuertas", "VifMenosTurnos", "IOPEnTandas", "SonidoEnTandas", "VU1AvisosTanda",
+				"EEFuncionesMano", "EEExactoCorto", "RecogerGuiones", "EEManoCosto"}; // 440: last, only one game is known to have them
+			static constexpr const char* hang_order[] = {"EESiHaceFalta", "EEPilaRetornos", "GIFPiezas", "EESumas", "EEDireccionRepetida", "EECuadruplesDirectos", "EEDirecciones", "EESalidasCortas", "EEBanderasVU0", "EventosHilo", "SprSinAviso", "EsperasSinVueltas", "IopParalelo", "VifCadenaSinEE", "GsDosHilos", "VU1ManoShadow", "VU1ManoBully", "GSGrabadorCompleto", "VU1Ligero", "GSABDosFormatos", "GSBorradoUnaVez", "GSTrazaDelante", "GSFranjas", "GSParesJuntos", "GSDibujoRepetido", "LineasConReloj", "UnionesSinIOP", "GIFMenosTurnos", "EventosALaLarga", "IOPEscriturasEnLinea", "VU1BanderasMuertas", "VifMenosTurnos", "IOPEnTandas", "SonidoEnTandas", "VU1AvisosTanda",
 				"VU1AvisoPorPedazo", "VifCortesJuntos", "VifBucleRapido", "EventosSinPrisa", "EESemaforos", "DiscoSinEsperas", "IopDormido",
-				"CpuSinTirones", "RevisionRapida", "CodigoListo", "SaltosVU1", "EEFuncionesMano"};
-			static constexpr const char* other_order[] = {"EESumas", "EEBanderasVU0", "EEDirecciones", "EESalidasCortas", "EventosHilo", "SprSinAviso", "EsperasSinVueltas", "IopParalelo", "VifCadenaSinEE", "GsDosHilos", "VU1ManoShadow", "VU1ManoBully", "GSGrabadorCompleto", "VU1Ligero", "GSABDosFormatos", "GSBorradoUnaVez", "GSTrazaDelante", "GSFranjas", "GSParesJuntos", "GSDibujoRepetido", "LineasConReloj", "UnionesSinIOP", "GIFMenosTurnos", "EventosALaLarga", "IOPEscriturasEnLinea", "VU1BanderasMuertas", "EEBloquesLargos", "EERelojEnRegistro", "VifMenosTurnos", "IOPEnTandas",
+				"EEBloquesLargos", "EERelojEnRegistro", // 512 in the app: they were in the EE's list only
+				"CpuSinTirones", "RevisionRapida", "CodigoListo", "SaltosVU1", "EEFuncionesMano", "CuadroLibre", "EEExactoCorto", "RecogerGuiones", "EEManoCosto"};
+			static constexpr const char* other_order[] = {"EEPilaRetornos", "EESumas", "EEDireccionRepetida", "EECuadruplesDirectos", "EEBanderasVU0", "EEDirecciones", "EESalidasCortas", "EventosHilo", "SprSinAviso", "EsperasSinVueltas", "IopParalelo", "VifCadenaSinEE", "GsDosHilos", "VU1ManoShadow", "VU1ManoBully", "GSGrabadorCompleto", "VU1Ligero", "GSABDosFormatos", "GSBorradoUnaVez", "GSTrazaDelante", "GSFranjas", "GSParesJuntos", "GSDibujoRepetido", "LineasConReloj", "UnionesSinIOP", "GIFMenosTurnos", "EventosALaLarga", "IOPEscriturasEnLinea", "VU1BanderasMuertas", "EEBloquesLargos", "EERelojEnRegistro", "VifMenosTurnos", "IOPEnTandas",
 				"SonidoEnTandas", "GSVerticesUnaVez", "CpuSinTirones", "RevisionRapida", "CodigoListo", "SaltosVU1", "DiscoSinEsperas",
-				"EmpujonCuadros", "TraductorSoftware", "GrabarEnOtroHilo", "EEFuncionesMano"};
+				"EmpujonCuadros", "TraductorSoftware", "GrabarEnOtroHilo", "GIFPiezas", "EEFuncionesMano", "GSDibujoAB", // 512 in the app: from here on
+				"EventosSinPrisa", "EESemaforos", "VifBucleRapido", "VifCortesJuntos", "VU1AvisoPorPedazo", "VU1AvisosTanda",
+				"VU1BanderasJustas", "VU1TresOperandos", "VU1MemoriaEnRegistro", "AprenderRitmo", "SaltoCuidaCuadros", "EESiHaceFalta", "CuadroLibre", "ResolucionCede", "EEExactoCorto", "RecogerGuiones", "EEManoCosto"};
 			const bool ee = std::strstr(reason, "ee exception") != nullptr;
 			const bool hang = std::strstr(reason, "hang") != nullptr;
 			const char* const* order = ee ? ee_order : hang ? hang_order : other_order;
@@ -2477,6 +2648,10 @@ static void ForjaGuardStart(const std::string& serial, u32 crc)
 				if (!ForjaGameProfile::GuardListHas(before.guard_off, order[i]) && ForjaGameProfile::GuardListHas(before.hidden_on, order[i]))
 					next = order[i];
 			}
+			// 518 in the app: with six of them off and it still ends badly, Modo seguro at once: the list has 48, and a game would end badly
+			// that many times, slower each time. For this build only, as the list.
+			if (!old_list && !before.guard_off.empty() && std::count(before.guard_off.begin(), before.guard_off.end(), ',') >= 5)
+				next = nullptr;
 			if (next)
 			{
 				const std::string list = old_list ? before.guard_old : before.guard_off.empty() ? std::string(next) : before.guard_off + "," + next;
@@ -2490,7 +2665,10 @@ static void ForjaGuardStart(const std::string& serial, u32 crc)
 			}
 			else
 			{
-				const bool saved = ForjaGameProfile::EditPlayer(serial, crc, [](INISettingsInterface& ini) { ini.SetIntValue("Forja", "ModoSeguro", 1); });
+				const bool saved = ForjaGameProfile::EditPlayer(serial, crc, [](INISettingsInterface& ini) {
+					ini.SetIntValue("Forja", "ModoSeguro", 1);
+					ini.SetIntValue("Forja", "ModoSeguroGuardian", FORJA_BUILD_NUMBER); // 512 in the app: for this build only
+				});
 				ProbeLog("Guardian: the last session of %s ended badly (%s), no suspect left: Modo seguro -> Parcial for this game (saved=%d)\n",
 					serial.c_str(), reason, saved ? 1 : 0);
 				s_guard_action = "guardian=ModoSeguro";
@@ -3928,6 +4106,7 @@ static void PublishGameMenu()
 	state.visible = s_game_menu_open;
 	state.selected = s_game_menu_selection;
 	state.upscale = s_game_upscale;
+	state.upscale_from = s_res_gave_from; // 464 in the app
 	state.max_upscale = s_max_game_upscale;
 	state.aspect = s_game_aspect;
 	state.sharpness = s_game_sharpness;
@@ -4014,10 +4193,105 @@ static const char* ProfileOriginName(ForjaGameProfile::Origin origin)
 
 // Forja SX2: makes the game's profile current: video mode, frame generation and cores. Its PCSX2 keys are not here: PCSX2
 // reads them itself, as the game settings layer (VMManager::UpdateGameSettingsLayer).
+// 512 in the app: what a game needed the last time, from its start this time. Each start learnt it again: Need for Speed Most Wanted ran 15 s at
+// 33-35 frames a second until its GS thread was seen full and got its second thread, and Bully 20 s until its PS2 CPU was as high as it fits
+// (2026-12-23, 21 starts). One small file a game, next to the 488's (cache/ritmo), only for the build that wrote it: a new one learns again.
+// What holds a game back is still watched: the PS2 CPU comes down as always where it doesn't fit.
+struct LearnedRates
+{
+	std::string path;
+	bool two_threads = false; // GsDosHilos = 5 went to two
+	int ee_percent = 0; // where EEPorcientoSiPuede was, on average (0: it isn't known)
+	int needed = 0; // UpdateEERateNeeded's answer: 1 yes, 2 yes and all at once, 3 no; 522 in the app: 4 and 5, yes in one session only so far
+	u32 count = 0, code = 0; // where the game's own limit of frames is (436)
+	double ee_mean = 0.0, ee_time = 0.0, two_time = 0.0, last = 0.0, saved_at = -1000.0;
+};
+static LearnedRates s_learned;
+
+static void ReadLearnedRates()
+{
+	s_learned = {};
+	if (s_profile.serial.empty() || s_profile.crc == 0 || s_profile.learn_rates <= 0 || s_ps1_game)
+		return;
+	char name[192];
+	std::snprintf(name, sizeof(name), "/data/ForjaSX2/cache/ritmo/%s_%08X.aprendido%s.txt", Path::SanitizeFileName(s_profile.serial).c_str(),
+		s_profile.crc, AutotestRunning() ? ".prueba" : ""); // a test's steps don't change what the player's session starts with
+	s_learned.path = name;
+	std::FILE* f = std::fopen(name, "r");
+	if (!f)
+		return;
+	int build = 0, two = 0, percent = 0, needed = 0;
+	unsigned count = 0, code = 0;
+	const bool read = std::fscanf(f, "aprendido 2 %d %d %d %d %x %x", &build, &two, &percent, &needed, &count, &code) == 6;
+	std::fclose(f);
+	if (!read || build != FORJA_BUILD_NUMBER)
+		return;
+	s_learned.two_threads = two == 1;
+	s_learned.ee_percent = percent >= 100 && percent <= 300 ? percent : 0;
+	s_learned.needed = needed >= 1 && needed <= 5 ? needed : 0;
+	if (count >= 0x1000 && count < 0x02000000 && code >= 0x1000 && code < 0x02000000 && (code & 3) == 0)
+	{
+		s_free_frame_found[0] = s_profile.crc;
+		s_free_frame_found[1] = s_learned.count = count;
+		s_free_frame_found[2] = s_learned.code = code;
+	}
+	ProbeLog("Learnt the last time (512): GS threads %d, PS2 CPU %d %%, over 100 %% without a profile %s, its limit of frames %08x %08x\n",
+		two == 1 ? 2 : 1, s_learned.ee_percent, needed == 1 ? "yes" : needed == 2 ? "yes, at once" : needed == 3 ? "no" :
+			needed >= 4 ? "yes, once" : "not known", count, code);
+}
+
+static bool SaveLearnedRates()
+{
+	if (s_learned.path.empty())
+		return false;
+	mkdir("/data/ForjaSX2/cache", 0777);
+	mkdir("/data/ForjaSX2/cache/ritmo", 0777);
+	std::FILE* f = std::fopen(s_learned.path.c_str(), "w");
+	if (!f)
+		return false;
+	std::fprintf(f, "aprendido 2 %d %d %d %d %x %x\n", FORJA_BUILD_NUMBER, s_learned.two_threads ? 1 : 0, s_learned.ee_percent, s_learned.needed,
+		s_learned.count, s_learned.code);
+	std::fclose(f);
+	return true;
+}
+
 static void ApplyGameProfile(ForjaGameProfile::Values profile)
 {
 	const bool new_game = profile.serial != s_profile.serial || profile.crc != s_profile.crc; // compilation 76
+	const int learnt_before = s_profile.learn_rates;
 	s_profile = std::move(profile);
+	if (new_game || learnt_before != s_profile.learn_rates)
+		ReadLearnedRates(); // 512 in the app
+	// 512 in the app: EESiHaceFalta. What this session gave the game stays when a row of the menu is saved, unless the player now chose the
+	// CPU's speed; one being tried counts as given, and is watched from there.
+	if (new_game || !EENeededMay())
+		s_ee_needed = {};
+	if (EENeededMay())
+	{
+		EENeeded& e = s_ee_needed;
+		if (new_game && (s_learned.needed == 1 || s_learned.needed == 2))
+		{
+			e.whole = s_learned.needed == 2;
+			e.top = e.whole ? 150 : 200;
+		}
+		else if (new_game && s_learned.needed == 3)
+		{
+			e.tries = 2; // one more try this session, not none: the three could all have been in the same light place
+			e.wait_until = 300.0; // and well into the game, not at its menu
+		}
+		// 522 in the app: up to the 521 a try in the middle counted as given: 200 % for the rest of the session in a game that gains nothing with it.
+		e.cut = e.phase == 1;
+		e.drop = e.top > 0 && e.by_frames && std::clamp(s_profile.free_frame, 0, 2) == 0 &&
+				 !(s_free_frame_found[1] != 0 && s_free_frame_found[0] == s_profile.crc && ForjaFreeFrameOwn(s_free_frame_found[1], s_free_frame_found[2]));
+		if (e.top > 0)
+		{
+			s_profile.ee_percent_can = e.top;
+			if (e.whole)
+				s_profile.ee_can_whole = 1;
+		}
+	}
+	if (new_game && s_profile.safe_mode_expired)
+		ProbeLog("Guardian: this game's Modo seguro was put by another build's guardian: every improvement is tried again (512)\n");
 	// Compilation 131: a PS1 game keeps what it had until the 130. Of the improvements that are now on for every game, only the GS's
 	// three stay on for it (the recorder, the software draws' JIT, the effects ready: the same renderer, on since the 118 and the 128).
 	// The others change how the EE's code, the IOP and the disc are emulated, which PS1DRV uses in its own way, and none was tried
@@ -4330,12 +4604,30 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 				full ? ", vm-anim-completa" : "");
 	}
 	{
+		const int gc = s_profile.safe_mode >= 1 ? 0 : std::clamp(s_profile.scripts_gc, 0, 2); // 527 in the app
+		if (gc != s_scripts_gc)
+			ProbeLog("Scripts' garbage (527): %s (%s)\n", gc == 0 ? "off" : gc == 1 ? "on" : "only measuring",
+				ProfileOriginName(s_profile.scripts_gc_origin));
+		s_scripts_gc = gc;
+	}
+	{
 		// 404 in the app, "60 FPS donde quepa" ([Forja] CuadroLibre, CuadroLibreContador, CuadroLibreDir).
-		const bool found = s_free_frame_found[1] != 0 && s_free_frame_found[0] == VMManager::GetDiscCRC(); // 436 in the app
+		const bool found = s_free_frame_found[1] != 0 && s_free_frame_found[0] == s_profile.crc; // 436 in the app; 512: before the boot GetDiscCRC() is 0
 		const bool offered = (s_profile.free_frame_count > 0 && s_profile.free_frame_code > 0) || found;
 		s_free_frame = ForjaFreeFrame{};
 		s_free_frame.warm = 180;
 		s_free_frame.mode = s_profile.safe_mode >= 1 ? 0 : std::clamp(s_profile.free_frame, 0, 2);
+		if (found && ForjaFreeFrameOwn(s_free_frame_found[1], s_free_frame_found[2])) // 512 in the app
+			s_free_frame.mode = 1;
+		// 512: and turned on by hand in a game without a profile too: with the PS2's own CPU it found no room, and went by the older rule.
+		const u32 at_count = found ? s_free_frame_found[1] : static_cast<u32>(s_profile.free_frame_count);
+		const u32 at_code = found ? s_free_frame_found[2] : static_cast<u32>(s_profile.free_frame_code);
+		if (offered && s_free_frame.mode == 1 && EENeededMay() &&
+			(s_ee_needed.top == 0 || (!s_ee_needed.whole && ForjaFreeFrameKnown(at_count, at_code) != 0))) // 522: its own over the general one
+		{
+			s_ee_needed.by_frames = s_ee_needed.by_frames || s_ee_needed.top == 0;
+			s_ee_needed.top = s_profile.ee_percent_can = ForjaFreeFrameTop(at_count, at_code);
+		}
 		if (offered)
 		{
 			s_free_frame.count_addr = found ? s_free_frame_found[1] : static_cast<u32>(s_profile.free_frame_count);
@@ -4400,6 +4692,9 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		{
 			const bool on = s_profile.ee_short_exits == 1;
 			g_forja_ee_short_exits.store(on, std::memory_order_relaxed);
+			g_forja_direct_quads.store(s_profile.ee_direct_quads == 1, std::memory_order_relaxed); // 495 in the app
+			g_forja_same_addr.store(s_profile.ee_same_addr == 1, std::memory_order_relaxed); // 494 in the app
+			g_forja_ee_return_stack.store(on && s_profile.ee_return_stack == 1, std::memory_order_relaxed); // 493 in the app
 			if (on || s_profile.ee_short_exits_origin != ForjaGameProfile::Origin::Global)
 				ProbeLog("EE short exits (423 in the app): %s (%s); from the EE recompiler's next reset\n", on ? "on" : "off",
 					ProfileOriginName(s_profile.ee_short_exits_origin));
@@ -4408,7 +4703,17 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		g_forja_vu0_lazy.store(std::max(s_profile.ee_vu0_lazy, 0), std::memory_order_relaxed);
 		g_forja_direct_addr.store(s_profile.ee_direct == 1, std::memory_order_relaxed);
 		g_forja_hand_functions.store(std::max(s_profile.ee_hand_functions, 0), std::memory_order_relaxed); // 437 in the app
+		g_forja_hand_which.store(static_cast<u32>(s_profile.ee_hand_which), std::memory_order_relaxed); // 507 in the app; -1 all of them
+		// 529 in the app; 532: only with the hand-written functions on, as iR5900.cpp decides it (safe mode or the guardian take them away)
+		const bool hand_on = g_forja_ee_cycle_reg.load(std::memory_order_relaxed) && s_profile.ee_short_exits == 1 && s_profile.ee_hand_functions >= 2;
+		ForjaHandCostStart(hand_on && s_profile.ee_hand_cost > 0 ? std::clamp(s_profile.ee_hand_cost, 5, 100) : 100);
 		g_forja_fast_add.store(std::max(s_profile.ee_fast_add, 0), std::memory_order_relaxed); // 426, 427 in the app
+		g_forja_full_short.store(s_profile.ee_short_full == 1 ? 1 : 0, std::memory_order_relaxed); // 515 in the app
+		g_forja_rec_ab = std::max(s_profile.rec_ab, 0); // 498 in the app
+		g_forja_rec_ab_side.store(1, std::memory_order_relaxed);
+		s_rec_ab_done = 1;
+		if (g_forja_rec_ab)
+			ProbeLog("EE recompiler, a side each window (498 in the app): %d (B: with its keys)\n", g_forja_rec_ab);
 		// 218 in the app, "XGKICK en una pasada" ([Forja] VU1XgkickUnaPasada; microVU_Lower.inl). vm-vu1-xgkick-dos-pasadas turns it off.
 		// 219: on for every game unless its profile says 0 (the 218 in Shadow of the Colossus: 26 min without a hang, no packet needed
 		// the handler, the XGKICK path 9.7 -> 6.2 % of the VU thread; the PC test bench agrees on 100,000 random packets).
@@ -4495,7 +4800,7 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		{
 			const bool shortb = access("/data/ForjaSX2/vm-ee-bloques-cortos", F_OK) == 0;
 			const bool m216 = access("/data/ForjaSX2/vm-ee-bloques-216", F_OK) == 0;
-			int mode = shortb ? 0 : std::clamp(s_profile.ee_trace, 0, 2);
+			int mode = shortb ? 0 : std::clamp(s_profile.ee_trace, 0, 4); // 3: the 502's; 4: the 504's
 			if (mode > 1 && m216)
 				mode = 1;
 			g_forja_ee_trace.store(mode, std::memory_order_relaxed);
@@ -4606,7 +4911,7 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 			// published ones it is work at each event test that no player needs, and only the file turns it on.
 			const bool why = access("/data/ForjaSX2/vm-eventos-razones", F_OK) == 0 ||
 							 (FORJA_BUILD_CASA != 0 && access("/data/ForjaSX2/vm-eventos-razones-no", F_OK) != 0);
-			g_forja_ev_why_on.store(why ? 1 : 0, std::memory_order_relaxed);
+			g_forja_ev_why_on.store(why && !(g_forja_rec_ab & 256) ? 1 : 0, std::memory_order_relaxed); // 510 in the app: TraductorAB begins at its side B
 			if (why)
 				ProbeLog("Event reasons (206 in the app): on\n");
 		}
@@ -4636,6 +4941,12 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 			const bool off = access("/data/ForjaSX2/vm-gif-turnos-no", F_OK) == 0;
 			const int mode = off ? 0 : s_profile.gif_join < 0 ? 0 : std::clamp(s_profile.gif_join, 0, 2);
 			g_forja_gif_join_mode = mode;
+			g_forja_gif_piezas = off ? 0 : std::clamp(s_profile.gif_pieces, 0, 1); // 492 in the app
+			g_forja_ahorro_ab = s_profile.saving_ab == 2;
+			g_forja_ahorro_on = s_profile.saving_ab != 0;
+			ProbeLog("EE thread, less work for the same (492): %s; GIF pieces together: %s (%s)\n",
+				g_forja_ahorro_ab ? "A/B by windows (B: on)" : g_forja_ahorro_on ? "on" : "off", g_forja_gif_piezas ? "on" : "off",
+				ProfileOriginName(s_profile.gif_pieces_origin));
 			g_forja_gif_join_on = mode == 1 ? 1 : 0;
 			ProbeLog("GIF in fewer turns (306 in the app; 308 for every game): %s (%s)%s\n",
 				mode == 0 ? "off" : mode == 1 ? "on, steps under 1024 cycles join the scan" : "A/B, a side each window",
@@ -4684,7 +4995,7 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 			if (s_ee_50_kept && s_ee_50_any && s_ee_can_now > 100) // 440: the EE's code still runs at this one
 				percent = s_ee_can_now == 130 ? 0 : s_ee_can_now;
 			if (s_ee_50_state == 0)
-				ProbeLog("PS2 CPU %s: %d %% (%s)\n", s_ee_50_any ? "where it can (403)" : "at 50 Hz (394)", percent ? percent : std::clamp(asked, 130, 200),
+				ProbeLog("PS2 CPU %s: %d %% (%s)\n", s_ee_50_any ? "where it can (403)" : "at 50 Hz (394)", percent ? percent : std::clamp(asked, 130, 300),
 					ProfileOriginName(s_ee_50_any ? s_profile.ee_percent_can_origin : s_profile.ee_percent_50_origin));
 			g_forja_ee_percent.store(static_cast<u32>(percent), std::memory_order_relaxed);
 			if (percent)
@@ -4933,7 +5244,8 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		const bool trial = !no && access("/data/ForjaSX2/vm-gs-ab-ensayo", F_OK) == 0;
 		// 190: on for every game (mode 2, exact: the second alpha pass draws piece by piece), the profile can say otherwise (Shadow
 		// of the Colossus 3); confirmed in Shadow's heavy view with the 189 (10-12 -> 14-16 frames, the picture right).
-		const int mode = no ? 0 : (trial ? 1 : (s_profile.gs_ab < 0 ? 2 : s_profile.gs_ab));
+		// 512: and "Modo seguro" Total turns it off (it stayed at 2).
+		const int mode = no ? 0 : (trial ? 1 : (s_profile.gs_ab < 0 ? (s_profile.safe_mode >= 2 ? 0 : 2) : s_profile.gs_ab));
 		g_forja_gs_ab.store(mode, std::memory_order_relaxed);
 		if (mode != 0 || no || s_profile.gs_ab_origin != ForjaGameProfile::Origin::Global)
 			ProbeLog("GS A/B in one draw (183 in the app): mode %d (%s)%s%s\n", mode, ProfileOriginName(s_profile.gs_ab_origin),
@@ -4979,13 +5291,23 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		// threads, 3 its A/B by windows (HostVM.cpp), 4 the packets in the same thread. /data/ForjaSX2/vm-gs-dos-hilos-no turns it off.
 		// It starts at the next refresh, and turns itself off (the log says why) with what its packets can't carry.
 		const bool no = access("/data/ForjaSX2/vm-gs-dos-hilos-no", F_OK) == 0;
-		const int key = (no || s_profile.gs_two < 0) ? 0 : std::clamp(s_profile.gs_two, 0, 4);
+		int key = (no || s_profile.gs_two < 0) ? 0 : std::clamp(s_profile.gs_two, 0, 5);
+		if (key == 5 && g_forja_gs_pares.load(std::memory_order_relaxed) != 0)
+			key = 0; // 460: "Pares juntos" is what that game's profile chose, and they don't go together
 		const int core = s_profile.gs_two_core >= 0 && s_profile.gs_two_core <= 5 ? s_profile.gs_two_core : 4; // 355: any of the game's
 		ForjaGsDos::g_core.store(core, std::memory_order_relaxed);
 		if (key != 0 && g_forja_gs_pares.exchange(0, std::memory_order_relaxed) != 0)
 			ProbeLog("GS pares (333 in the app): off, its runs don't go in the packets of the 335 yet\n");
+		// 512 in the app: a row of the menu saved comes through here too, and the game went back to one thread until it was seen full again.
+		static u32 s_two_crc = 0;
+		const bool goes_on = key == 5 && !new_game && s_two_crc == s_profile.crc && ForjaGsDos::g_key.load(std::memory_order_relaxed) == 5 &&
+			ForjaGsDos::g_want.load(std::memory_order_relaxed) == 2;
+		const bool learnt = key == 5 && s_learned.two_threads;
+		s_two_crc = s_profile.crc;
 		ForjaGsDos::g_key.store(key, std::memory_order_relaxed);
-		ForjaGsDos::g_want.store(key == 3 ? 0 : key, std::memory_order_relaxed);
+		ForjaGsDos::g_want.store(goes_on || learnt ? 2 : (key == 3 || key == 5) ? 0 : key, std::memory_order_relaxed);
+		if (learnt && !goes_on)
+			ProbeLog("GS dos hilos (335): two threads from the start, this game needed them the last time (512)\n");
 		if (key != 0 || no || s_profile.gs_two_origin != ForjaGameProfile::Origin::Global)
 			ProbeLog("GS dos hilos (335 in the app): key %d (%s), front on core %d%s\n", key, ProfileOriginName(s_profile.gs_two_origin), core,
 				no ? ", vm-gs-dos-hilos-no" : "");
@@ -5044,6 +5366,9 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		// microcode the samples' JIT addresses are (OrbisVU1Dump, the PS5 port's vk-285-74).
 		s_vu1_map_wanted = access("/data/ForjaSX2/vm-vu1-mapa", F_OK) == 0;
 		s_vu1_map_beats = 0;
+		s_vu1_runs_wanted = access("/data/ForjaSX2/vm-vu1-corridas", F_OK) == 0;
+		if (s_vu1_runs_wanted)
+			ProbeLog("VU1 runs (478 in the app): on (vm-vu1-corridas), 256 runs' inputs every ~15 s of play to logs/vu1corridas-<n>.bin\n");
 		// 220 in the app: the VIF1's codes (vm-vif1-volcado), from ~60 s of play until 1,048,576 codes (~0.4 s of Shadow's heavy view).
 		s_vif1_rec_wanted = access("/data/ForjaSX2/vm-vif1-volcado", F_OK) == 0;
 		s_vif1_rec_beats = 0;
@@ -5224,7 +5549,12 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 	PS4ThreadAffinity::SetGamePlan(s_profile.cores.c_str());
 	ApplyVu1SkipList(s_profile.vu1_skip); // compilation 44: the VU1 filter
 	ApplyGsFilterList(s_profile.gs_filter); // compilation 51: the GS filter
-	ApplyRulesOn(s_profile.rules_on); // compilation 55: the fingerprint rules the player turned on
+	// 512 in the app: a factory profile's rule takes something from the picture for speed. Dragon Ball's (the shading of the clothes, since the
+	// 63, when its fights went at 45 %) has given nothing on a PS4 Pro since the 333: 30 frames at 100 % without it. A slower PS4 keeps it.
+	const bool rules_for_slow = s_profile.rules_on_origin == ForjaGameProfile::Origin::Factory && s_console_fast_cpu && !s_profile.rules_on.empty();
+	if (rules_for_slow)
+		ProbeLog("Fingerprint rules (512): the profile's \"%s\" is not needed on this console: the whole picture\n", s_profile.rules_on.c_str());
+	ApplyRulesOn(rules_for_slow ? std::string() : s_profile.rules_on); // compilation 55: the fingerprint rules the player turned on
 	ProbeLog("Game profile: %s %08X factory=%d player=%d video_mode=%d (%s) video_ee_rate=%d (%s) frame_gen=%d (%s) "
 			 "cores=\"%s\" (%s) cpu_auto=%d (%s)\n",
 		s_profile.serial.empty() ? "(no serial)" : s_profile.serial.c_str(), s_profile.crc, s_profile.has_factory ? 1 : 0,
@@ -5298,6 +5628,8 @@ static void ReloadResetGameProfile(const std::string& serial, u32 crc, bool rese
 	s_video_active = false;
 	ForjaEndMovieSettings(); // compilation 67
 	s_cpu_auto_steps = 0;
+	s_res_gave_from = s_res_for_rate = 0; // 481 in the app
+	s_res_by_hand = false;
 	s_game_ee_rate = EmuConfig.Speedhacks.EECycleRate;
 	ApplyGameProfile(ForjaGameProfile::Load(serial, crc));
 	RepinWorkersForProfile();
@@ -5335,7 +5667,7 @@ static bool PlayerFileHasOwnSettings(const std::string& path)
 }
 
 // Compilation 61: "Ajustes recomendados" used at once, with the VM paused (the L3+R3 menu). As Restablecer, but the picture
-// the player chose stays (resolution and aspect: the profiles leave them to the console, 2x on a PS4, up to 4x on a Pro).
+// the player chose stays (resolution and aspect: the profiles leave them to the console, up to 3x on a PS4 and 4x on a Pro).
 // False when the game has no recommended settings: then the player's own stay as they are.
 static bool ApplyRecommendedProfile()
 {
@@ -5651,6 +5983,26 @@ static void SetEERate50(int state, const char* why, double hz)
 // down for a vsync that was full, with the speed still at 99 %, and lost 1-2 frames a second for nothing (26.1 against 27.5 of the 403).
 extern bool ForjaEERecRepatchPercent(u32 percent) __attribute__((weak));
 static double s_ee_can_work = 0.0;
+// 531 in the app: [Forja] EEManoCosto is the least that the hand-written functions are charged, and g_forja_hand_cost what they are now: it goes
+// up while the last 12 vsyncs' work is over the target (more PS2 time for the same work: fewer of the game's frames), and down while there is
+// room. The rate's own looks are 2 s apart: the 529 made Bully 49 frames instead of 41, with stretches at 88-94 % of the speed.
+static int s_hand_cost_least = 100;
+static double s_hand_cost_now = 100.0;
+static void ForjaHandCostVsync(double mean)
+{
+	if (s_hand_cost_least >= 100)
+		return;
+	const double over = mean - 0.95;
+	s_hand_cost_now = std::clamp(s_hand_cost_now + over * (over > 0.0 ? 14.0 : 7.0), static_cast<double>(s_hand_cost_least), 100.0);
+	g_forja_hand_cost.store(static_cast<u32>(s_hand_cost_now + 0.5), std::memory_order_relaxed);
+}
+
+static void ForjaHandCostStart(int least) // a profile, or the rate went up: from the whole cost
+{
+	s_hand_cost_least = least;
+	s_hand_cost_now = 100.0;
+	g_forja_hand_cost.store(100, std::memory_order_relaxed);
+}
 static unsigned s_ee_can_n = 0;
 
 static bool SetEERateCan(int percent, const char* why, double use, double speed)
@@ -5669,8 +6021,235 @@ static bool SetEERateCan(int percent, const char* why, double use, double speed)
 		Cpu->Reset();
 	}
 	ProbeLog("PS2 CPU where it can (406): %d -> %d %%, %s (work %.2f of a vsync, speed %.0f %%)\n", s_ee_can_now, percent, why, use, speed);
+	if (percent > s_ee_can_now && s_hand_cost_least < 100) // 531 in the app
+		ForjaHandCostStart(s_hand_cost_least);
 	s_ee_can_now = percent;
 	return true;
+}
+
+static void GiveWayResolution(double elapsed, const char* why); // 464 in the app
+static void GiveBackResolution(const char* why); // 481 in the app
+
+// 481 in the app: the share of the time the GPU works for the game (1: all of it), without the frames we generate, which are only for 30
+// a second and step aside on their own.
+static double GameGPUUse()
+{
+	const double made_ms = g_orbis_fg_gpu_ms.load(std::memory_order_relaxed);
+	// 485: and only with it on: the flag stays as it was when the player turns it off while it generates.
+	const double made = g_orbis_fg_wanted && g_orbis_fg_engaged ? (made_ms > 0.0 ? made_ms : 9.0) * PerformanceMetrics::GetInternalFPS() / 1000.0 : 0.0;
+	return std::max(PerformanceMetrics::GetGPUUsage() / 100.0 - made, 0.0);
+}
+
+// 467 in the app: [Forja] EEPorcientoDeGolpe. Shadow of the Colossus draws at each refresh when its PS2 CPU makes it in time and at every
+// other one when it doesn't: at 100 % and 60 Hz, 30 frames a second and half of the PS4 asleep; at 130 %, 60 of them at full speed on the
+// stairs (2026-12-23, with the resolution at 2x: EE 97, VU1 99, GS 93 % of each refresh). Where they don't fit the steps of the 406 stay in
+// between, slow (33 a second at 89 % speed). So: all or nothing, and up only when the work of a frame, as it is now, fits in one refresh.
+// When only the GPU doesn't fit, the resolution gives way first. A try that has to come back within 20 s asks for 2 % more room next time.
+// 481: and if in three minutes of play no try lasts 20 s, the resolution goes back up, and isn't asked for again for five (485: twice at most).
+// 488 in the app: what the last session found is kept, one small file a game (cache/ritmo): it held a frame in each refresh for a minute, and
+// the resolution the player had when it gave way for that. The next time that step is given while the game loads, and the first look that fits
+// is enough: Shadow of the Colossus took 33 to 72 s to get there at every start (2026-12-23). A try that doesn't last leaves the rest of the
+// session as it always was; three minutes without it, and the file goes away.
+struct RateMemory
+{
+	unsigned from = 0, to = 0; // the player's resolution and the one it gave way to (0: it didn't)
+	bool good = false, used = false, saved = false;
+	std::string path;
+};
+static RateMemory s_rate_memory;
+
+static std::string RateMemoryPath()
+{
+	const std::string serial = VMManager::GetDiscSerial();
+	if (serial.empty())
+		return {};
+	char name[160];
+	std::snprintf(name, sizeof(name), "/data/ForjaSX2/cache/ritmo/%s_%08X.txt", Path::SanitizeFileName(serial).c_str(), VMManager::GetDiscCRC());
+	return name;
+}
+
+static void ReadRateMemory()
+{
+	s_rate_memory = {};
+	s_rate_memory.path = RateMemoryPath();
+	if (s_rate_memory.path.empty())
+		return;
+	mkdir("/data/ForjaSX2/cache", 0777);
+	mkdir("/data/ForjaSX2/cache/ritmo", 0777);
+	std::FILE* f = std::fopen(s_rate_memory.path.c_str(), "r");
+	if (!f)
+		return;
+	unsigned from = 0, to = 0;
+	const bool read = std::fscanf(f, "ritmo 1 %u %u", &from, &to) == 2;
+	std::fclose(f);
+	if (!read || from > 4 || to > 4 || (from != 0 && (to < 2 || to >= from)))
+		return;
+	s_rate_memory.from = from;
+	s_rate_memory.to = to;
+	s_rate_memory.good = true;
+}
+
+static void SaveRateMemory()
+{
+	const unsigned from = s_res_gave_from, to = from ? static_cast<unsigned>(EmuConfig.GS.UpscaleMultiplier + 0.5f) : 0;
+	s_rate_memory.saved = true;
+	if (s_rate_memory.path.empty() || (s_rate_memory.good && s_rate_memory.from == from && s_rate_memory.to == to))
+		return;
+	std::FILE* f = std::fopen(s_rate_memory.path.c_str(), "w");
+	if (!f)
+		return;
+	std::fprintf(f, "ritmo 1 %u %u\n", from, to);
+	std::fclose(f);
+	ProbeLog("Frame in each refresh (488): kept for the next time, resolution %ux -> %ux\n", from, to);
+}
+
+static void ForgetRateMemory()
+{
+	if (!s_rate_memory.path.empty())
+		std::remove(s_rate_memory.path.c_str());
+	s_rate_memory.good = false;
+}
+
+// 490: also at each look until it is used: the settings are applied again at the end of the boot, with the player's resolution.
+static void GiveRememberedResolution(double elapsed)
+{
+	const unsigned now = static_cast<unsigned>(EmuConfig.GS.UpscaleMultiplier + 0.5f);
+	if (!s_rate_memory.good || s_rate_memory.used || s_res_by_hand || s_rate_memory.from == 0 || s_rate_memory.from != now)
+		return;
+	for (unsigned step = now; step > s_rate_memory.to; step--)
+		GiveWayResolution(elapsed, "as the last time, for a frame in each refresh (488)");
+	if (EmuConfig.GS.UpscaleMultiplier < static_cast<float>(now))
+		s_res_for_rate = now;
+}
+
+static void UpdateEERateWhole(double elapsed, double use, double speed, bool new_game)
+{
+	static double changed = -100.0, no_up_until = 0.0, up_wait = 10.0, room = 1.04, work = 0.0, gpu = 0.0;
+	static double lent = 0.0, no_lend_until = 0.0, last = 0.0; // 481: seconds played since the resolution gave way for this
+	static unsigned slow = 0, fits = 0, returned = 0;
+	if (new_game)
+	{
+		// 485: every row of the menu that is saved comes through here too: what the resolution gave is still on loan.
+		if (elapsed < last || s_rate_memory.path != RateMemoryPath()) // 488: another game, however long its first movie was
+		{
+			lent = no_lend_until = 0.0;
+			returned = 0;
+			s_res_for_rate = 0;
+			if (s_profile.ee_can_whole == 1) // 488 in the app
+			{
+				ReadRateMemory();
+				GiveRememberedResolution(elapsed);
+			}
+		}
+		last = elapsed;
+		changed = s_ee_can_now > 100 ? elapsed : -100.0;
+		no_up_until = 0.0;
+		up_wait = 10.0;
+		room = 1.04;
+		work = gpu = 0.0;
+		slow = fits = 0;
+		return;
+	}
+	const double hz = GetVerticalFrequency(), fps = PerformanceMetrics::GetInternalFPS();
+	const double busiest = std::max({use, PerformanceMetrics::GetVUThreadUsage() / 100.0, PerformanceMetrics::GetGSThreadUsage() / 100.0});
+	// 474: without the frames we generate, that are only for 30 a second (Shadow at 2x: 27 % of the GPU for the game and 33 % for them; with
+	// both, "it doesn't fit" for the whole game).
+	const double gpu_now = GameGPUUse();
+	lent = s_res_for_rate ? lent + std::clamp(elapsed - last, 0.0, 4.0) : 0.0;
+	last = elapsed;
+	if (s_ee_can_now > 100 && elapsed - changed >= 20.0)
+	{
+		s_res_for_rate = 0; // it was worth it
+		s_fg_rate_known = true;
+	}
+	else if (s_ee_can_now <= 100 && lent > 180.0)
+	{
+		ForgetRateMemory(); // 488 in the app
+		GiveBackResolution("no frame in each refresh with it");
+		no_lend_until = elapsed + (++returned < 2 ? 300.0 : 1.0e9); // 485: the second time it's for the rest of the session
+		work = gpu = 0.0;
+		fits = 0;
+		return;
+	}
+	if (s_ee_can_now > 100)
+	{
+		work = gpu = 0.0;
+		// 512 in the app: without a profile the cycle skip on the fly hides the loss: it counts when there aren't more frames than at 100 % either.
+		const bool hidden = s_ee_needed.top > 0 && ForjaSkipOverFloor() > 4 && PerformanceMetrics::GetInternalFPS() < GetVerticalFrequency() * 0.6f;
+		slow = (speed < 95.0 && std::max(busiest, gpu_now) > 0.95) || hidden ? slow + 1 : 0;
+		if (elapsed - changed > 60.0)
+		{
+			up_wait = 10.0;
+			room = std::min(room + 0.0005, 1.04);
+			if (!s_rate_memory.saved)
+				SaveRateMemory(); // 488 in the app
+		}
+		if (slow < 2)
+			return;
+		slow = fits = 0;
+		if (elapsed - changed < 20.0)
+		{
+			room = std::max(room - 0.02, 0.80);
+			up_wait = std::min(up_wait * 2.0, 80.0);
+		}
+		no_up_until = elapsed + up_wait;
+		changed = elapsed;
+		s_fg_rate_known = true;
+		SetEERateCan(100, "not every refresh", busiest, speed);
+		return;
+	}
+	const double times = hz / std::max(fps, 10.0); // how much more of it there would be with a frame in each refresh
+	// 473: from 1.06, not 1.6: a game that goes from one to the other and back (Shadow, slot 4: 29-48 of its 50 for 50 s) is as good to ask.
+	if (times > 3.4 || elapsed < no_up_until)
+	{
+		work = gpu = 0.0;
+		fits = 0;
+		return;
+	}
+	// 477: the looks that fit add up, not only in a row: a slow one takes one away, one with a frame in each refresh already says nothing.
+	if (speed < 97.0)
+	{
+		fits = fits > 0 ? fits - 1 : 0;
+		return;
+	}
+	const bool known = s_rate_memory.good && !s_rate_memory.used; // 488: once a session
+	// 512 in the app: with the last time's, at the first look at full speed. Its count was at the edge (1.03 of 1.04) and waited 5-10 s for a
+	// look that fit; the two slow ones that take it back stay as they were.
+	if (known && gpu_now < 0.97)
+	{
+		changed = elapsed;
+		s_rate_memory.used = true;
+		const double asked = busiest * times;
+		work = gpu = 0.0;
+		fits = 0;
+		SetEERateCan(std::clamp(s_profile.ee_percent_can, 100, 300), "a frame in each refresh, as the last time", asked, speed);
+		return;
+	}
+	if (times < 1.06)
+		return;
+	work = work > 0.0 ? (work + busiest * times) * 0.5 : busiest * times;
+	gpu = gpu > 0.0 ? (gpu + gpu_now * times) * 0.5 : gpu_now * times;
+	fits = work <= room ? fits + 1 : 0;
+	if (fits < (known ? 1u : 3u))
+		return;
+	fits = 0;
+	const double asked = work;
+	const bool gpu_full = gpu > 0.97;
+	work = gpu = 0.0;
+	if (gpu_full)
+	{
+		no_up_until = elapsed + 4.0;
+		if (elapsed < no_lend_until)
+			return;
+		const float before = EmuConfig.GS.UpscaleMultiplier; // 485: not the menu's s_game_upscale, 1x until the menu opens
+		GiveWayResolution(elapsed, "for a frame in each refresh");
+		if (s_res_for_rate == 0 && EmuConfig.GS.UpscaleMultiplier < before)
+			s_res_for_rate = static_cast<unsigned>(before + 0.5f);
+		return;
+	}
+	changed = elapsed;
+	s_rate_memory.used = true;
+	SetEERateCan(std::clamp(s_profile.ee_percent_can, 100, 300), known ? "a frame in each refresh, as the last time" : "a frame in each refresh", asked, speed);
 }
 
 static void UpdateEERateCan(double elapsed)
@@ -5690,6 +6269,7 @@ static void UpdateEERateCan(double elapsed)
 		no_up_until = 0.0;
 		up_wait = 10.0;
 		lost = 0;
+		UpdateEERateWhole(elapsed, 0.0, 100.0, true); // 467 in the app
 		return;
 	}
 	if (elapsed - last_check < 2.0)
@@ -5699,6 +6279,8 @@ static void UpdateEERateCan(double elapsed)
 	s_ee_can_n = 0;
 	s_ee_can_work = 0.0;
 	last_check = elapsed;
+	if (s_profile.ee_can_whole == 1) // 490 in the app
+		GiveRememberedResolution(elapsed);
 	// The settings read again after it (the game's profile over the GameDB at the boot) or a movie left the other rate: it starts from there.
 	// The 403 went on as if it had the 130 % and stayed at 100 % for the whole game (404, 2 of 6 starts).
 	const int rate = EmuConfig.Speedhacks.EECycleRate;
@@ -5721,13 +6303,35 @@ static void UpdateEERateCan(double elapsed)
 	}
 	if (elapsed - ready_since < 4.0)
 		return;
+	if (s_profile.ee_can_whole == 1) // 467 in the app
+	{
+		UpdateEERateWhole(elapsed, use, speed, false);
+		return;
+	}
 	// 422 in the app: up to 200 % where the profile asks for it. Since the 421 the EE's thread has room again in Bully's heavy place (86 % of a
 	// refresh at 130 %) with the game still short of CPU: 20 frames a second. Over 130 % it goes up only with real room, by what the last two
 	// seconds say would fit (the work grows with the rate while the game never waits), and comes down at the first real loss of speed.
-	const int top = std::clamp(s_profile.ee_percent_can, 100, 200);
+	const int top = std::clamp(s_profile.ee_percent_can, 100, 300); // 489: Bully's slot 4 stayed at 200 % with the EE at 84 % of each refresh
 	const bool high = s_ee_can_now > 130;
-	const auto fits = [use](double share) { return static_cast<int>(s_ee_can_now * share / std::max(use, 0.3)) / 5 * 5; };
-	slow = use > 0.95 && speed < (high ? 97.0 : 95.0) ? slow + 1 : 0;
+	// 512 in the app: without a profile the VU1 or the GS can be what doesn't keep up, and the cycle skip on the fly hides the loss: its rise
+	// counts as one, and what fits is by the busiest of the three. In a game with a profile, by the EE's alone as it was.
+	const bool given = s_ee_needed.top > 0;
+	if (given && s_ee_can_now > top) // 522 in the app: this game's own top was found after the general one
+	{
+		SetEERateCan(top, "this game's own top", use, speed);
+		return;
+	}
+	const double others = given ? std::max(PerformanceMetrics::GetVUThreadUsage(), PerformanceMetrics::GetGSThreadUsage()) / 100.0 : 0.0;
+	const double load = std::max(use, others);
+	// 530 in the app: over 200 % with the hand-written functions charged less (EEManoCosto) the game's work grows faster than the rate: half the change.
+	const bool cheap = s_ee_can_now > 200 && s_hand_cost_least < 100;
+	const bool half = cheap && s_hand_cost_now < 90.0; // 532: coming down, the whole cost is charged already: the whole change
+	const auto fits = [load, half](double share) {
+		const double q = share / std::max(load, 0.3);
+		return static_cast<int>(s_ee_can_now * (half ? (1.0 + q) * 0.5 : q)) / 5 * 5;
+	};
+	const bool skipping = given && ForjaSkipOverFloor() > 4;
+	slow = ((std::max(use, others) > 0.95 && speed < (high ? 97.0 : 95.0)) || skipping) && (!cheap || s_hand_cost_now >= 90.0) ? slow + 1 : 0; // 531: the cost gives way first
 	if (s_ee_can_now > 100 && slow >= 2)
 	{
 		slow = 0;
@@ -5739,23 +6343,313 @@ static void UpdateEERateCan(double elapsed)
 		const int step = s_ee_can_now - (speed < 88.0 ? 10 : 5);
 		SetEERateCan(std::max(100, high ? std::max(std::min(step, fits(0.97)), 120) : step), "it doesn't keep up", use, speed);
 	}
-	else if (s_ee_can_now < top && use < (s_ee_can_now >= 130 ? 0.91 : 0.99) && speed >= 98.0 && elapsed >= no_up_until)
+	else if (s_ee_can_now < top && use < (s_ee_can_now >= 130 ? 0.91 : 0.99) && speed >= 98.0 && elapsed >= no_up_until && others < 0.88 && !skipping &&
+			 (!cheap || s_hand_cost_now < s_hand_cost_least + 10)) // 531: with the cost held up there is no room
 	{
 		if (elapsed - went_up > 60.0)
 			up_wait = 10.0;
 		const bool first = went_up < 0.0; // 408: the game starts at its top
 		went_up = elapsed;
-		const int step = s_ee_can_now + (use < 0.85 ? 10 : 5);
-		SetEERateCan(std::min(top, first && s_ee_can_now < 130 ? 130 : s_ee_can_now < 130 ? std::min(step, 130) : std::clamp(fits(0.95), step, s_ee_can_now + 20)),
-			"there is room", use, speed);
+		const int step = s_ee_can_now + (load < 0.85 && !cheap ? 10 : 5);
+		// 512 in the app: straight to what fits, and at the start to where it was the last time. By 20 points a look Bully took 20 s from 130 to
+		// 290 %, with room at every one of its nine looks. The work grows less than the rate, so what fits by this count does (530: but for "cheap").
+		const int learnt = first ? s_learned.ee_percent : 0;
+		const int next = first && s_ee_can_now < 130 ? std::max({130, learnt, fits(0.90)}) :
+						 s_ee_can_now < 130 ? std::min(step, 130) :
+						 load < 0.85 ? std::max(step, fits(0.92)) : std::clamp(fits(0.95), step, s_ee_can_now + 20);
+		SetEERateCan(std::min(top, next), learnt >= 130 ? "there is room, as the last time" : "there is room", use, speed);
 	}
+}
+
+// 464 in the app: "the resolution gives way". The GPU of a PS4 Pro takes 22-26 ms for a frame of Shadow of the Colossus at 3x: at 50 Hz the
+// game had 36-44 of its 50 frames a second with the GPU at 97-99 % and every thread of the CPU with room (2026-12-23). With the GPU full and
+// the game under its speed for 8 s (a second without it takes a quarter of one away), one step less until the game is closed; what the
+// player chose stays in the profile, and the menu's row says it. A step the player gives by hand afterwards is final for this game. Never
+// under 2x.
+static void GiveWayResolution(double, const char* why)
+{
+	if (s_profile.res_gives != 1 || s_res_by_hand || EmuConfig.GS.UpscaleMultiplier <= 2.0f) // 470: 2x is as low as it goes (Joseph)
+		return;
+	ReadGameResolution(); // the menu's own is read when it opens: 1x until then, whatever the game has
+	if (s_game_upscale <= 2)
+		return;
+	const unsigned before = s_game_upscale;
+	const float gpu = PerformanceMetrics::GetGPUUsage(), speed = PerformanceMetrics::GetSpeed();
+	const u64 start = Common::Timer::GetCurrentValue();
+	EmuConfig.GS.UpscaleMultiplier = static_cast<float>(before - 1);
+	MTGS::ApplySettings();
+	ReadGameResolution();
+	EmuConfig.GS.UpscaleMultiplier = static_cast<float>(s_game_upscale);
+	if (s_game_upscale < before && s_res_gave_from == 0)
+		s_res_gave_from = before;
+	ProbeLog("Internal resolution gives way (464): %ux -> %ux %s, the GPU at %.0f %% and the speed at %.0f %% (%.0f ms to change)\n", before,
+		s_game_upscale, why, gpu, speed, Common::Timer::ConvertValueToMilliseconds(Common::Timer::GetCurrentValue() - start));
+}
+
+static void GiveBackResolution(const char* why)
+{
+	const unsigned to = s_res_for_rate;
+	s_res_for_rate = 0;
+	if (to == 0 || s_res_by_hand || s_game_upscale >= to)
+		return;
+	const unsigned before = s_game_upscale;
+	EmuConfig.GS.UpscaleMultiplier = static_cast<float>(to);
+	MTGS::ApplySettings();
+	ReadGameResolution();
+	EmuConfig.GS.UpscaleMultiplier = static_cast<float>(s_game_upscale);
+	if (s_game_upscale >= s_res_gave_from)
+		s_res_gave_from = 0;
+	ProbeLog("Internal resolution back (481): %ux -> %ux, %s\n", before, s_game_upscale, why);
+}
+
+static void UpdateResolutionGives(double elapsed)
+{
+	static double last = 0.0, full = 0.0;
+	if (elapsed < last) // a new game
+	{
+		full = 0.0;
+		s_res_gave_from = 0;
+		s_res_by_hand = false;
+	}
+	else if (elapsed - last < 1.0)
+		return;
+	const double passed = std::min(elapsed - last, 2.0);
+	last = elapsed;
+	if (s_profile.res_gives != 1 || s_res_by_hand || s_video_active || EmuConfig.GS.UpscaleMultiplier <= 2.0f || elapsed < 20.0)
+	{
+		full = 0.0;
+		return;
+	}
+	const float gpu = static_cast<float>(GameGPUUse() * 100.0), speed = PerformanceMetrics::GetSpeed(); // 481: without the generated frames
+	// 471: not 8 s in a row: a game that goes from a frame in each refresh to one in every other and back (Shadow, slot 4) never had them.
+	if (gpu < 95.0f || speed >= 97.0f || speed < 20.0f)
+	{
+		full = std::max(full - passed * 0.25, 0.0);
+		return;
+	}
+	full += passed;
+	if (full < 8.0)
+		return;
+	full = 0.0;
+	GiveWayResolution(elapsed, "with the game under its speed");
+}
+
+// 485 in the app: see s_fg_held_for_rate.
+static void UpdateFgHeldForRate(double elapsed)
+{
+	static double last = 0.0, waited = 0.0;
+	const double passed = elapsed - last;
+	last = elapsed;
+	if (passed < 0.0)
+		waited = 0.0;
+	const bool asks = s_profile.ee_can_whole == 1 && s_ee_50_any && s_ee_50_state >= 0;
+	if (asks && !s_fg_rate_known && !s_video_active && PerformanceMetrics::GetVUThreadUsage() >= 8.0f)
+		waited += std::clamp(passed, 0.0, 1.0);
+	// 486: and while it has them: a stumble of an instant started them (0.5 s to get ready), and the game stayed at 30 of its 60 (slot 2).
+	const bool held = asks && (s_ee_can_now > 100 || (!s_fg_rate_known && waited < 45.0));
+	if (held == s_fg_held_for_rate)
+	{
+		ForjaApplyFgHeld();
+		return;
+	}
+	s_fg_held_for_rate = held;
+	ForjaApplyFgHeld();
+	if (g_orbis_fg_wanted)
+		ProbeLog("Frame generation %s (485): %s, %.0f s of play\n", held ? "waits" : "may start", s_ee_can_now > 100 ? "the game has a frame in each refresh" :
+			held ? "first, if the game reaches a frame in each refresh" : s_fg_rate_known ? "it doesn't reach them here" : "it was long enough", waited);
+}
+
+// 512 in the app: see LearnedRates. Only what lasted: 30 s with two threads, and the PS2 CPU's mean of the last minute of play.
+static void UpdateLearnedRates(double elapsed)
+{
+	LearnedRates& l = s_learned;
+	const double passed = elapsed - l.last;
+	if (l.path.empty() || (passed >= 0.0 && passed < 2.0))
+		return;
+	l.last = elapsed;
+	if (passed < 0.0 || passed > 4.0 || s_video_active || s_push_active || s_cpu_auto_steps > 0 ||
+		PerformanceMetrics::GetVUThreadUsage() < 8.0f || PerformanceMetrics::GetInternalFPS() < 5.0f)
+		return;
+	if (ForjaGsDos::g_key.load(std::memory_order_relaxed) == 5 && ForjaGsDos::g_want.load(std::memory_order_relaxed) == 2 && ForjaGsDos::g_mode != 0)
+		l.two_time += passed;
+	if (s_ee_50_any && s_ee_50_state >= 0 && s_profile.ee_can_whole != 1 && PerformanceMetrics::GetSpeed() >= 97.0f)
+	{
+		l.ee_mean = l.ee_time <= 0.0 ? s_ee_can_now : l.ee_mean + (s_ee_can_now - l.ee_mean) * std::min(passed / 60.0, 1.0);
+		l.ee_time += passed;
+	}
+	const bool two = l.two_threads || l.two_time >= 30.0;
+	const int percent = l.ee_time >= 40.0 ? std::clamp(static_cast<int>(l.ee_mean / 10.0) * 10, 100, 300) : l.ee_percent;
+	const bool found = s_free_frame_found[1] != 0 && s_free_frame_found[0] == s_profile.crc && s_free_frame_found[1] != l.count;
+	if ((two == l.two_threads && std::abs(percent - l.ee_percent) < 20 && !found) || elapsed - l.saved_at < 30.0)
+		return;
+	l.saved_at = elapsed;
+	l.two_threads = two;
+	l.ee_percent = percent;
+	if (found)
+	{
+		l.count = s_free_frame_found[1];
+		l.code = s_free_frame_found[2];
+	}
+	if (SaveLearnedRates())
+		ProbeLog("Learnt for the next time (512): GS threads %d, PS2 CPU %d %%\n", two ? 2 : 1, percent);
+}
+
+// 512 in the app: [Forja] EESiHaceFalta. Joseph, 2026-12-23: "que Forja igual detecte juegos así para que vayan los FPS altos". The PS2's CPU
+// over 100 % was only for the 18 editions whose profile asks for it; any other game short of it stayed at half of its frames with the PS4
+// half asleep (Shadow of the Colossus without its profile: 30 at 60 Hz, 25 at 50). What tells a game that lacks CPU from one at its own
+// limit is how much of the PS2's CPU goes in waits: Shadow 4 %, Bully 3-10 %, against Dragon Ball 77 %, Resident Evil 4 72 %, God of War II
+// 63 %, GTA at its limit 47 %. So: with less than 12 % of waits, fewer frames than refreshes, full speed and room in every thread and the GPU
+// for five looks (they add up, a bad one takes one away), it is tried for 9 s, and stays only with 8 % more frames at full speed; if not, 100 %
+// again and another try 45 s later, three in all. The answer is kept for the next start (LearnedRates).
+static double s_ee_need_work = 0.0;
+static unsigned s_ee_need_n = 0;
+extern u64 g_forja_ee_saltados;
+
+static void EndEERateTry(EENeeded& e, double elapsed, const char* why, double wait, double use, double speed)
+{
+	SetEERateCan(100, why, use, speed);
+	s_ee_50_state = -1;
+	e.cut = false;
+	e.phase = e.score = 0;
+	e.looks = 0;
+	e.wait_until = elapsed + wait;
+}
+
+static void UpdateEERateNeeded(double elapsed)
+{
+	static double last = 0.0;
+	static u64 last_cycle = 0, last_over = 0, last_frames = 0;
+	const double passed = elapsed - last;
+	if (passed >= 0.0 && passed < 2.0)
+		return;
+	last = elapsed;
+	const double use = s_ee_need_n ? s_ee_need_work / s_ee_need_n : 0.0, speed = PerformanceMetrics::GetSpeed(), hz = GetVerticalFrequency();
+	const unsigned vsyncs = s_ee_need_n;
+	s_ee_need_n = 0;
+	s_ee_need_work = 0.0;
+	const u64 cycle = cpuRegs.cycle, over = g_forja_ee_saltados, frames = ForjaGameFrames();
+	const double all = cycle > last_cycle ? static_cast<double>(cycle - last_cycle) : 0.0;
+	const double waits = all > 0.0 && over >= last_over ? static_cast<double>(over - last_over) / all : 1.0;
+	const double fps = frames >= last_frames && vsyncs ? static_cast<double>(frames - last_frames) / vsyncs * hz : 0.0; // at the PS2's own speed
+	last_cycle = cycle;
+	last_over = over;
+	last_frames = frames;
+	EENeeded& e = s_ee_needed;
+	if (e.drop && !s_video_active && !s_push_active && s_cpu_auto_steps == 0) // 522 in the app; a movie or the CPU automático gives the rate back first
+	{
+		if (EmuConfig.Speedhacks.EECycleRate == 1)
+			s_ee_can_now = std::max(s_ee_can_now, 130);
+		EndEERateTry(e, elapsed, "\"60 FPS donde quepa\" is off", 45.0, use, speed);
+		e.drop = e.by_frames = false;
+		e.top = s_profile.ee_percent_can = 0;
+		s_ee_50_any = false;
+		return;
+	}
+	if (e.phase == 1 && EmuConfig.Speedhacks.EECycleRate == 1 && (e.cut || passed < 0.0 || passed > 4.0 || all <= 0.0 || all > passed * 294912000.0 * 1.5))
+	{
+		EndEERateTry(e, elapsed, "a pause or a state loaded, another try later", 15.0, use, speed); // another scene than the one before the try
+		if (e.top > 0) // 523 in the app: the row saved in between was "60 FPS donde quepa", which gives it: UpdateEERateCan goes on from here
+			s_ee_50_state = 0;
+		return;
+	}
+	if (passed < 0.0 || passed > 4.0 || all > passed * 294912000.0 * 1.5 || e.top > 0 || e.refused || !EENeededMay()) // a state loaded moves the PS2's clock
+		return;
+	const double vu = PerformanceMetrics::GetVUThreadUsage() / 100.0, gs = PerformanceMetrics::GetGSThreadUsage() / 100.0, gpu = GameGPUUse();
+	const bool playing = !s_video_active && !s_push_active && s_cpu_auto_steps == 0 && !(g_orbis_fg_wanted && g_orbis_fg_engaged) && vsyncs >= 60 &&
+						 vu >= 0.08 && fps >= 5.0;
+	const int rate = EmuConfig.Speedhacks.EECycleRate;
+	if (e.phase == 1)
+	{
+		if (!playing || rate != 1)
+		{
+			if (rate == 1)
+				EndEERateTry(e, elapsed, "the game stopped drawing, another try later", 15.0, use, speed);
+			else // a movie or the settings read again have it elsewhere
+			{
+				e.cut = false;
+				e.phase = e.score = 0;
+				e.looks = 0;
+				e.wait_until = elapsed + 15.0;
+				if (s_video_active && s_video_saved_rate == 1)
+					s_video_saved_rate = 0; // the movie took the try's rate as the game's own
+				g_forja_ee_percent.store(0, std::memory_order_relaxed);
+				s_ee_50_state = -1;
+				s_ee_can_now = 100;
+			}
+			return;
+		}
+		if (elapsed - e.began < 3.5) // the code made again
+			return;
+		e.sum_fps += fps;
+		e.sum_speed += speed;
+		if (++e.n < 3)
+			return;
+		const double after = e.sum_fps / e.n, held = e.sum_speed / e.n;
+		const bool good = after >= e.before * 1.08 && held >= 96.0 && ForjaSkipOverFloor() <= 4;
+		ProbeLog("PS2 CPU over 100 %% (512): at %d %% %.1f frames a second against %.1f, speed %.0f %%, skip %d over its floor: %s\n", e.percent, after,
+			e.before, held, ForjaSkipOverFloor(), good ? "it stays" : "no");
+		if (good)
+		{
+			e.phase = 0;
+			const bool known = s_free_frame.mode == 1 && s_free_frame.count_addr != 0 && ForjaFreeFrameKnown(s_free_frame.count_addr, s_free_frame.code_addr) != 0;
+			e.top = e.whole ? 150 : known ? ForjaFreeFrameTop(s_free_frame.count_addr, s_free_frame.code_addr) : 200; // 522: its own if it is known
+			s_profile.ee_percent_can = e.top;
+			if (e.whole)
+				s_profile.ee_can_whole = 1;
+			s_ee_50_any = true;
+			s_ee_50_state = 0; // UpdateEERateCan goes on from the rate it has
+			// 522 in the app: one good try can be luck (the game's own menu, or a small room, in those seconds), and it was kept for good: from the
+			// next start without a try only once a second session says the same.
+			s_learned.needed = s_learned.needed >= 4 ? (e.whole ? 2 : 1) : (e.whole ? 5 : 4);
+			SaveLearnedRates();
+			return;
+		}
+		EndEERateTry(e, elapsed, "it doesn't give more frames", 45.0, use, speed);
+		if (++e.tries >= 3)
+		{
+			e.refused = true;
+			s_learned.needed = 3;
+			SaveLearnedRates();
+		}
+		return;
+	}
+	const bool lacks = playing && rate == 0 && speed >= 98.0 && fps < hz * 0.94 && waits < 0.12 && use < 0.95 && vu < 0.85 && gs < 0.85 && gpu < 0.92 &&
+					   ForjaSkipOverFloor() <= 4;
+	if (!lacks)
+	{
+		e.score = std::max(e.score - 1, 0);
+		if (e.score == 0)
+			e.looks = 0;
+		return;
+	}
+	e.fps[e.looks++ % 5] = fps;
+	e.score = std::min(e.score + 1, 5);
+	if (e.score < 5 || e.looks < 5 || elapsed < e.wait_until)
+		return;
+	e.before = std::max((e.fps[0] + e.fps[1] + e.fps[2] + e.fps[3] + e.fps[4]) / 5.0,
+		(e.fps[(e.looks - 1) % 5] + e.fps[(e.looks - 2) % 5]) / 2.0); // the last two: the place may have changed
+	const double times = hz / std::max(e.before, 1.0), most = std::max({use, vu, gs});
+	// A frame each two or three refreshes, and nothing in between: all at once, if all of it fits in one (467).
+	const bool exact = std::abs(times - 2.0) < 0.06 || std::abs(times - 3.0) < 0.09;
+	e.whole = exact && e.tries == 0 && most * times <= 1.04 && gpu * times <= 0.97;
+	e.percent = e.whole ? 150 : std::clamp(static_cast<int>(100.0 * 0.90 / std::max(most, 0.3)) / 5 * 5, 130, e.tries == 0 ? 180 : 130);
+	e.phase = 1;
+	e.began = elapsed;
+	e.sum_fps = e.sum_speed = 0.0;
+	e.n = 0;
+	ProbeLog("PS2 CPU over 100 %% (512): the game lacks it (waits %.0f %%, %.1f frames a second of %.0f; EE %.2f, VU1 %.2f, GS %.2f, GPU %.2f): trying %d %%%s\n",
+		waits * 100.0, e.before, hz, use, vu, gs, gpu, e.percent, e.whole ? ", a frame in each refresh" : "");
+	s_ee_50_state = 1;
+	s_ee_can_now = 100;
+	SetEERateCan(e.percent, "the game lacks it", use, speed);
 }
 
 static void UpdateEERate50(double elapsed)
 {
+	UpdateFgHeldForRate(elapsed);
 	// 441 in the app: nor while the CPU automático has the rate down: it gives the steps back one by one from there, so a step up from here
 	// in between would leave the PS2 CPU over what the game asked for (180 %) for the rest of the session.
-	if (s_ee_50_state < 0 || s_video_active || s_push_active || s_cpu_auto_steps > 0)
+	if (s_ee_50_state < 0 || s_video_active || s_push_active || s_cpu_auto_steps > 0 || s_ee_needed.phase == 1) // 512: or being tried
 	{
 		s_ee_can_n = 0; // 406 in the app: a movie's vsyncs don't count
 		s_ee_can_work = 0.0;
@@ -5947,6 +6841,12 @@ static void UpdateCpuAuto(double elapsed)
 	s_cpu_auto_last_check = elapsed;
 	if (s_cpu_auto_steps == 0)
 		s_cpu_auto_base = rate;
+	// 512 in the app: what UpdateEERateNeeded gave comes down first, by its own rule (UpdateEERateCan): one hand at a time.
+	if (s_cpu_auto_steps == 0 && (s_ee_needed.phase == 1 || (s_ee_needed.top > 0 && s_ee_50_state >= 0 && s_ee_can_now > 100)))
+	{
+		s_cpu_auto_slow_checks = s_cpu_auto_room_checks = s_cpu_auto_good_checks = 0;
+		return;
+	}
 	// Compilation 130: "CPU al vuelo". Shadow of the Colossus' heavy view (2026-11-09, the 129): turning the camera to "that place"
 	// doubles the draws a frame (3,581 against 1,358) and the GS holds it back at 89 %; there a lower PS2 CPU keeps the frames (the GS
 	// decides them) and brings the speed back, while in the light view it would take frames away. So with every change free, the CPU
@@ -6303,6 +7203,18 @@ static void ForjaCrowdVsync(double m, double budget_ms, unsigned filled) // comp
 // use of the last 12 vsyncs and the limiter's delay, for the same reason (the 136 gave them the median of 7).
 extern std::atomic<unsigned> g_forja_vsync_debt;
 
+// 512 in the app, for UpdateEERateNeeded: how far the cycle skip on the fly is over the game's floor, in sixteenths; and the game's frames so far.
+static int ForjaSkipOverFloor()
+{
+	return s_skip_fast_running ? std::max(s_si.value - s_skip16_floor, 0) : 0;
+}
+
+static u64 ForjaGameFrames()
+{
+	const u64 reg = g_forja_frames_reg.load(std::memory_order_relaxed), fb = g_forja_frames_blit.load(std::memory_order_relaxed);
+	return EmuConfig.Gamefixes.BlitInternalFPSHack ? fb : (reg != 0 ? reg : fb);
+}
+
 // 274 in the app: "Salto que baja solo"'s clock (with an A/B, the side's own vsyncs) and pace (with the A/B of its pace, B every 300).
 static u64 ForjaProbeClock()
 {
@@ -6318,6 +7230,7 @@ static u64 ForjaProbeEvery()
 void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 {
 	ForjaAnimHalfVsync(); // 174 in the app
+	ForjaScriptsVsync(); // 527 in the app
 	if (budget_ms < 1.0)
 		return;
 	const double u_now = work_ms / budget_ms;
@@ -6326,6 +7239,8 @@ void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 	{
 		s_ee_can_work += u_now;
 		s_ee_can_n++;
+		s_ee_need_work += u_now; // 512 in the app: UpdateEERateNeeded
+		s_ee_need_n++;
 	}
 	{
 		static double s_ring[12] = {};
@@ -6351,6 +7266,7 @@ void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 			g_forja_vsync_load.store(static_cast<unsigned>(std::lround(mean * 1000.0)), std::memory_order_relaxed);
 			g_forja_vsync_debt.store(static_cast<unsigned>(std::lround(s_debt * 1000.0)), std::memory_order_relaxed);
 			ForjaCrowdVsync(mean, budget_ms, s_filled);
+			ForjaHandCostVsync(mean); // 531 in the app
 		}
 	}
 	if (!s_skip_instant_on || s_video_active || s_push_active)
@@ -6527,7 +7443,8 @@ void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 			const u64 after = frames_in(s_si.n, 50);
 			const int from = s_si.watch_from;
 			s_si.watch_from = -1;
-			if (s_si.watch_frames >= 10 && after * 10 < s_si.watch_frames * 8 && s_si.watch_lost <= 5)
+			// 512 in the app: only down: in 17 of 304 the skip had come down on its own meanwhile, and this put it up again (36 -> 28, "back to 36").
+			if (s_si.watch_frames >= 10 && after * 10 < s_si.watch_frames * 8 && s_si.watch_lost <= 5 && s_si.value > from)
 			{
 				ProbeLog("Cycle skip keeps the frames: %d -> %d/16 cut the frames %llu -> %llu in 50 vsyncs (%llu lost before); back to %d, "
 						 "its ceiling for 20 s\n", from, s_si.value, static_cast<unsigned long long>(s_si.watch_frames),
@@ -7092,13 +8009,18 @@ static void ChangeGameMenuRow(unsigned row, int delta)
 				1, static_cast<int>(s_max_game_upscale)));
 			if (requested == s_game_upscale)
 				break;
+			s_res_by_hand = true; // 464 in the app
+			const bool undone = s_res_gave_from != 0 && requested > s_game_upscale; // 481: they want the picture: for the next times too
+			s_res_gave_from = s_res_for_rate = 0;
 			EmuConfig.GS.UpscaleMultiplier = static_cast<float>(requested);
 			MTGS::ApplySettings();
 			ReadGameResolution();
 			EmuConfig.GS.UpscaleMultiplier = static_cast<float>(s_game_upscale);
 			// Applied above already; the file is for the next time the game starts, so PCSX2's layers need no reload.
-			SavePlayerProfile("Internal resolution", [](INISettingsInterface& ini) {
+			SavePlayerProfile("Internal resolution", [undone](INISettingsInterface& ini) {
 				ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", static_cast<float>(s_game_upscale));
+				if (undone)
+					ini.SetIntValue("Forja", "ResolucionCede", 0);
 			}, false);
 			ProbeLog("Internal resolution: requested=%ux applied=%ux menu_limit=%ux\n", requested, s_game_upscale, s_max_game_upscale);
 			break;
@@ -7240,7 +8162,8 @@ static void ChangeGameMenuRow(unsigned row, int delta)
 				ini.SetIntValue("Forja", "ModoSeguro", next);
 				ini.DeleteValue("Forja", "GuardianApagadas"); // compilation 140: the player decides again
 				ini.DeleteValue("Forja", "GuardianVersion");
-			}, next == 2 || s_safe_mode == 2);
+				ini.DeleteValue("Forja", "ModoSeguroGuardian"); // 512 in the app
+			}, next == 2 || s_safe_mode == 2 || s_ee_needed.top > 0 || s_ee_needed.phase == 1); // 512: what UpdateEERateNeeded gave goes back
 			break;
 		}
 		case PS4GameMenu::ROW_CYCLE_SKIP: // compilation 100
@@ -7688,6 +8611,9 @@ static bool s_host_poll_outside_ee = false;
 // The step's boton@, palo@, foto@ and guardar@ (the lab channel's options). The pad is what VMHostPoll adds to the controller's.
 static size_t s_autotest_done = 0; // bit i: the step's action i (foto, guardar) was done
 static int s_autotest_save_slot = 0;
+static int s_autotest_load_slot = 0; // 526 in the app, cargar@: the slot to load in the middle of the step
+static bool s_autotest_stuck = false; // 526: the game stopped drawing (AutotestStuck); nothing is loaded over it
+static std::string s_autotest_save_file; // 524 in the app: the state of a game that stopped drawing (AutotestStuck)
 static bool s_autotest_pad_on = false;
 static OrbisPadData s_autotest_pad{};
 
@@ -7861,6 +8787,10 @@ static const char* AutotestLoadingText(const char* normal)
 
 // From the paused loop only (s_host_poll_outside_ee): the step's line, its progress, and the VM stopped the way the menu's
 // Biblioteca stops it; RunVM's exit starts the app again (next step, or the library) or closes it.
+#if FORJA_PGO_ON == 2
+void ForjaPgoWrite(const std::string& serial, int build); // ForjaPgo.cpp
+#endif
+
 static void AutotestEnd(const char* result, double measured)
 {
 	const std::lock_guard<std::mutex> lock(s_autotest_files);
@@ -8032,7 +8962,40 @@ static void AutotestActions(const ForjaAutotest::Step& step, double measured)
 			VMManager::SetPaused(true);
 			return;
 		}
+		else if (action.kind == Action::Load) // 526 in the app
+		{
+			if (s_autotest_stuck)
+				continue;
+			s_autotest_load_slot = action.slot;
+			s_autotest_phase = AUTOTEST_LOADING;
+			VMManager::SetPaused(true);
+			return;
+		}
 	}
+}
+
+// 524 in the app, lab only: a game that was drawing and has made no frame for 12 s at full speed (Bully, slot 4, 2026-12-24: its main
+// thread asleep, the sound going on). Its state is kept once, in the lab's folder, to look at it in the PC; the step goes on.
+static bool AutotestStuck(double measured)
+{
+	static double s_since = -1.0;
+	static bool s_drew = false, s_kept = false;
+	const float fps = PerformanceMetrics::GetInternalFPS();
+	s_drew |= fps >= 5.0f;
+	if (s_kept || !s_drew || fps >= 0.5f || PerformanceMetrics::GetSpeed() < 80.0f)
+	{
+		s_since = -1.0;
+		return false;
+	}
+	if (s_since < 0.0)
+		s_since = measured;
+	if (measured - s_since < 12.0)
+		return false;
+	s_kept = s_autotest_stuck = true;
+	s_autotest_save_file = fmt::format("{}/parada-{}-c{}-p{}.p2s", ForjaLab::Folder, Path::SanitizeFileName(s_autotest_plan.id),
+		static_cast<int>(FORJA_BUILD_NUMBER), s_autotest_step + 1);
+	ProbeLog("Autotest: the game has drawn nothing since %.1f s; its state goes to %s\n", s_since, s_autotest_save_file.c_str());
+	return true;
 }
 
 static void AutotestStop(const char* result, double measured)
@@ -8061,6 +9024,17 @@ static void AutotestTick(double elapsed, VMState vm_state)
 		{
 			ProbeLog("Autotest: the VM has been paused %.1f s by something else (an EE or IOP error?); the step ends\n",
 				elapsed - s_autotest_paused_since);
+			if (s_lab_channel) // 526 in the app: what the game had in memory when it failed, to look at it in the PC
+			{
+				const std::string file = fmt::format("{}/parada-{}-c{}-p{}.p2s", ForjaLab::Folder, Path::SanitizeFileName(s_autotest_plan.id),
+					static_cast<int>(FORJA_BUILD_NUMBER), s_autotest_step + 1);
+				ProbeLog("Autotest: pc=%08x ra=%08x sp=%08x cause=%08x; the state goes to %s\n", cpuRegs.pc, cpuRegs.GPR.n.ra.UL[0], cpuRegs.GPR.n.sp.UL[0],
+					cpuRegs.CP0.n.Cause, file.c_str());
+				ForjaAnimHalfRestore();
+				VMManager::SaveState(file.c_str(), false, false, [](const std::string& error) {
+					ProbeLog("Autotest: the state could not be kept: %s\n", error.c_str());
+				});
+			}
 			AutotestEnd("vm-en-pausa", s_autotest_phase == AUTOTEST_MEASURING ? s_autotest_paused_since - s_autotest_since : 0.0);
 		}
 		return;
@@ -8110,11 +9084,11 @@ static void AutotestTick(double elapsed, VMState vm_state)
 			}
 			if (vm_state != VMState::Paused || !s_host_poll_outside_ee)
 				return;
-			s_state_slot = static_cast<unsigned>(step->slot - 1);
+			s_state_slot = static_cast<unsigned>((s_autotest_load_slot > 0 ? s_autotest_load_slot : step->slot) - 1);
 			RefreshStateSlot();
 			if (!s_state_slot_used)
 			{
-				ProbeLog("Autotest: slot %d of %s %08X is empty\n", step->slot, VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC());
+				ProbeLog("Autotest: slot %u of %s %08X is empty\n", s_state_slot + 1, VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC());
 				AutotestEnd("ranura-vacia", 0.0);
 				return;
 			}
@@ -8125,6 +9099,14 @@ static void AutotestTick(double elapsed, VMState vm_state)
 				return;
 			}
 			g_forja_resumes.fetch_add(1, std::memory_order_relaxed); // the paused gap is not a hitch (as the menu's resume)
+			if (s_autotest_load_slot > 0) // 526 in the app: cargar@
+			{
+				ProbeLog("Autotest: at %.1f s, slot %d loaded again\n", elapsed - s_autotest_since, s_autotest_load_slot);
+				s_autotest_load_slot = 0;
+				s_autotest_phase = AUTOTEST_MEASURING;
+				VMManager::SetPaused(false);
+				return;
+			}
 			s_autotest_since = s_run_timer.GetTimeSeconds(); // after the load, which takes 1-3 s
 			s_autotest_phase = AUTOTEST_MEASURING;
 			ProbeLog("Autotest: slot %d loaded; measuring from here, %d s\n", step->slot, step->seconds);
@@ -8143,6 +9125,11 @@ static void AutotestTick(double elapsed, VMState vm_state)
 			{
 				if (s_lab_channel && !step->actions.empty())
 					AutotestActions(*step, elapsed - s_autotest_since);
+				if (s_lab_channel && s_autotest_phase == AUTOTEST_MEASURING && AutotestStuck(elapsed - s_autotest_since))
+				{
+					s_autotest_phase = AUTOTEST_SAVING;
+					VMManager::SetPaused(true);
+				}
 				return;
 			}
 			AutotestStop("ok", elapsed - s_autotest_since);
@@ -8155,6 +9142,18 @@ static void AutotestTick(double elapsed, VMState vm_state)
 			}
 			if (vm_state != VMState::Paused || !s_host_poll_outside_ee)
 				return;
+			if (!s_autotest_save_file.empty())
+			{
+				ForjaAnimHalfRestore();
+				VMManager::SaveState(s_autotest_save_file.c_str(), false, false, [](const std::string& error) {
+					ProbeLog("Autotest: the state could not be kept: %s\n", error.c_str());
+				});
+				s_autotest_save_file.clear();
+				g_forja_resumes.fetch_add(1, std::memory_order_relaxed);
+				s_autotest_phase = AUTOTEST_MEASURING;
+				VMManager::SetPaused(false);
+				return;
+			}
 			s_state_slot = static_cast<unsigned>(s_autotest_save_slot - 1);
 			RefreshStateSlot();
 			if (s_state_slot_used)
@@ -8566,12 +9565,40 @@ void VMHostPoll()
 		if (!s_host_poll_gate.ShouldCheckClock(cpuRegs.cycle))
 			return;
 	}
+	// 492 in the app: the clock before the wait for the IOP's thread: of ~280 looks a second at most 100 do something (Bully: ~1 %).
+	if (!is_paused_menu && g_forja_ahorro_on && vm_state_early == VMState::Running && s_run_timer.GetTimeSeconds() - s_last_input < 0.01)
+		return;
 	ForjaIop::JuntarYAtender(ForjaIop::kSondeo); // 336 in the app: from here on, menus, states, the pause, settings: the IOP still
 	VMHostDrainCPUQueue();
 	const VMState vm_state = VMManager::GetState();
 	if (vm_state != VMState::Running && vm_state != VMState::Paused)
 		return;
 	++s_host_clock_checks;
+	if (const int side = g_forja_rec_ab_side.load(std::memory_order_relaxed); g_forja_rec_ab && side != s_rec_ab_done && vm_state == VMState::Running)
+	{
+		s_rec_ab_done = side; // 498 in the app
+		const int with = side ? g_forja_rec_ab : 0, keys = g_forja_rec_ab;
+		if (keys & 1)
+			g_forja_fast_add.store((with & 1) ? std::max(s_profile.ee_fast_add, 0) : 2, std::memory_order_relaxed);
+		if (keys & 2)
+			g_forja_same_addr.store((with & 2) && s_profile.ee_same_addr == 1, std::memory_order_relaxed);
+		if (keys & 4)
+			g_forja_direct_quads.store((with & 4) && s_profile.ee_direct_quads == 1, std::memory_order_relaxed);
+		if (keys & 8)
+			g_forja_ee_return_stack.store((with & 8) && s_profile.ee_short_exits == 1 && s_profile.ee_return_stack == 1, std::memory_order_relaxed);
+		if (keys & 16) // 507 in the app: A with the 437's only
+			g_forja_hand_functions.store((with & 16) ? std::max(s_profile.ee_hand_functions, 0) : std::min(std::max(s_profile.ee_hand_functions, 0), 1), std::memory_order_relaxed);
+		if (keys & 64) // 502 in the app: A with the 217's long blocks
+			g_forja_ee_trace.store((with & 64) ? std::clamp(s_profile.ee_trace, 0, 4) : 2, std::memory_order_relaxed);
+		if (keys & 128) // 510 in the app: A looks every 6144 cycles, as without the key
+			g_forja_ev_hilo = (with & 128) && s_profile.ev_hilo > 0 ? static_cast<u32>(std::clamp(s_profile.ev_hilo, 6144, 49152) / 3072) : 2u;
+		if (keys & 256) // 510 in the app: A with the meter of the event reasons, that the published builds don't have; B without it
+			g_forja_ev_why_on.store((with & 256) ? 0 : 1, std::memory_order_relaxed);
+		if (keys & 512) // 515 in the app
+			g_forja_full_short.store((with & 512) && s_profile.ee_short_full == 1 ? 1 : 0, std::memory_order_relaxed);
+		if (keys & (127 | 512)) // 128 and 256 don't touch the code
+			Cpu->Reset();
+	}
 	const double elapsed = s_run_timer.GetTimeSeconds();
 	// (AI-assisted) Avoid a Pad syscall on every EE event; poll at most 100 times/s.
 	// While paused/menu we still respect this 10 ms throttle for 100 Hz pad polling.
@@ -8594,7 +9621,10 @@ void VMHostPoll()
 		UpdateFramePush(elapsed); // compilation 132
 		UpdateGsSkip(elapsed);
 		UpdateOutputRate(elapsed);
+		UpdateResolutionGives(elapsed); // 464 in the app; 488: before the next one, that may give the last session's step in a new game
+		UpdateEERateNeeded(elapsed); // 512 in the app
 		UpdateEERate50(elapsed);
+		UpdateLearnedRates(elapsed); // 512 in the app
 		LogFreshCode(elapsed); // compilation 141
 		CheckLoadedState(elapsed); // compilation 61
 	}
@@ -9141,8 +10171,9 @@ void VMHostPoll()
 				static u64 s_tb = 0;
 				const u64 tb = g_forja_trace_blocks.load(std::memory_order_relaxed);
 				if (tb != s_tb && vm_state == VMState::Running)
-					ProbeLog("EE long blocks (216): blocks=%llu branches_kept=%llu\n", static_cast<unsigned long long>(tb),
-						static_cast<unsigned long long>(g_forja_trace_kept.load(std::memory_order_relaxed)));
+					ProbeLog("EE long blocks (216): blocks=%llu branches_kept=%llu inside=%llu unreached=%u\n", static_cast<unsigned long long>(tb),
+						static_cast<unsigned long long>(g_forja_trace_kept.load(std::memory_order_relaxed)),
+						static_cast<unsigned long long>(g_forja_region_jumps.load(std::memory_order_relaxed)), g_forja_region_rest.load(std::memory_order_relaxed)); // the last two: 502
 				s_tb = tb;
 			}
 			// 198 in the app: the EE's waits for the VIF thread by where they came from (share of the EE's time: TSC ticks against the TSC's
@@ -9252,10 +10283,15 @@ void VMHostPoll()
 				}
 			}
 			// 152 in the app, the VU1's map: a dump at the 12th and the 24th heartbeat of play (~60 and ~120 s).
-			if (s_vu1_map_wanted && vm_state == VMState::Running && PerformanceMetrics::GetInternalFPS() >= 5.0f)
+			if ((s_vu1_map_wanted || s_vu1_runs_wanted) && vm_state == VMState::Running && PerformanceMetrics::GetInternalFPS() >= 5.0f)
 			{
 				s_vu1_map_beats++;
-				if (s_vu1_map_beats == 12 || s_vu1_map_beats == 24)
+				if (s_vu1_runs_wanted && s_vu1_map_beats % 3 == 0) // 478 in the app
+				{
+					g_orbis_vu1_dump_request.store(2, std::memory_order_relaxed);
+					ProbeLog("VU1 runs: asked for after %u heartbeats of play\n", s_vu1_map_beats);
+				}
+				else if (s_vu1_map_wanted && (s_vu1_map_beats == 12 || s_vu1_map_beats == 24))
 				{
 					g_orbis_vu1_dump_request.store(1, std::memory_order_relaxed);
 					ProbeLog("VU1 map: dump requested after %u heartbeats of play\n", s_vu1_map_beats);
@@ -9404,6 +10440,11 @@ void VMHostPoll()
 			}
 			// 174 in the app, "Animación a medias": the vsyncs it skipped the decoding, the word's changes, and the vsyncs the word held
 			// something else (not this program, or still loading).
+			if (s_scripts_gc != 0 && s_scripts.lua != 0 && vm_state == VMState::Running) // 527 in the app
+				ProbeLog("Scripts' garbage (527): %u collections, %llu KB, longest wait %u vsyncs%s, least left %d KB, %u KB left now\n", s_scripts.collections,
+					static_cast<unsigned long long>(s_scripts.collected >> 10), s_scripts.longest_wait, s_scripts.asked ? " (asked for one now)" : "",
+					s_scripts.least_left == ~0u ? -1 : static_cast<int>(s_scripts.least_left >> 10),
+					(memRead32(s_scripts.heap + 68) - memRead32(s_scripts.heap + 64)) >> 10);
 			if (s_free_frame.mode != 0 && s_free_frame.count_addr != 0 && vm_state == VMState::Running)
 				ProbeLog("60 FPS where they fit (404): %s now; use=%.2f of a vsync, %.1f frames/s begun; limit=%.2f rest=%u; tries=%llu failed=%llu "
 						 "shortened=%llu on=%llu of %llu vsyncs foreign=%llu\n", s_free_frame.on ? "on" : "off", s_free_frame.last_use,
@@ -9417,6 +10458,16 @@ void VMHostPoll()
 				ProbeLog("Hand-written functions (437 in the app): %u calls since the last line, %u left to the game's code in all\n",
 					hand - hand_before, g_forja_hand_left.load(std::memory_order_relaxed));
 				hand_before = hand;
+			}
+			if (char mano[512]; vm_state == VMState::Running && ForjaManoCuenta(mano, sizeof(mano))) // 507 in the app
+				ProbeLog("Hand-written functions (507 in the app), calls since the last line (+left to the game's code):%s\n", mano);
+			if (static u64 mano_cycles[2] = {}; vm_state == VMState::Running && g_forja_mano_cycles[0] != mano_cycles[0]) // 529 in the app
+			{
+				const u64 took = g_forja_mano_cycles[0] - mano_cycles[0], charged = g_forja_mano_cycles[1] - mano_cycles[1];
+				mano_cycles[0] += took;
+				mano_cycles[1] += charged;
+				ProbeLog("Hand-written functions' cost (529 in the app): %.1f M of the PS2's cycles since the last line, %.1f M charged (%.0f %%)\n",
+					static_cast<double>(took) / 1e6, static_cast<double>(charged) / 1e6, 100.0 * static_cast<double>(charged) / static_cast<double>(took));
 			}
 			if (s_anim_half_on && vm_state == VMState::Running)
 				ProbeLog("Animation at half rate: skipped_vsyncs=%llu swaps=%llu foreign=%llu\n", static_cast<unsigned long long>(s_anim_half_skipped),
@@ -10158,10 +11209,123 @@ static void PrepareEmulatorFolders(SettingsInterface& settings)
 	}
 }
 
+// 1.11, once each (copies first, in gamesettings/antes-111; a file that can't be copied stays as it is). After the console is measured and before the
+// library reads anything.
+//  - ajustes-111: Shadow of the Colossus gets "PS2 CPU where it can" from its factory profiles since this version. The PS2 CPU or the CPU automatico
+//    left in the player's file (100 % written by moving the row and back) would leave it out, as in the 440 for GTA.
+//  - ajustes-111-res, only in a slow console (a PS4, a Slim, a Pro without Boost Mode): 3x is allowed there since the 511, and until the 1.10 a 3x or 4x
+//    saved ran at 2x. That game would go to 3x by itself, slower, so what was saved goes to what it ran at; 3x chosen from now on stays. A Pro
+//    that starts this version with Boost Mode is never touched, not even if it's opened without it another day.
+static void ForjaApplyPerfiles111()
+{
+	constexpr const char* marker = "/data/ForjaSX2/ajustes-111";
+	constexpr const char* marker_res = "/data/ForjaSX2/ajustes-111-res";
+	const bool cpu = access(marker, F_OK) != 0;
+	const bool res_pending = access(marker_res, F_OK) != 0;
+	bool res = res_pending && !s_console_fast_cpu;
+	if (res)
+	{
+		// The files change for good, so a measure slowed down by something else must not count: the best of three.
+		const double first = s_console_cpu_ghz;
+		double best = first;
+		for (int i = 0; i < 2 && best < 1.9; i++)
+		{
+			MeasureConsoleCpu();
+			best = std::max(best, s_console_cpu_ghz);
+		}
+		res = !s_console_fast_cpu && best < 1.9;
+	}
+	if (res_pending && !res)
+	{
+		if (std::FILE* f = std::fopen(marker_res, "w"))
+		{
+			std::fprintf(f, "1.11: PS4 Pro con el Modo Boost; la resolucion guardada no se toca\n");
+			std::fclose(f);
+		}
+	}
+	if (!cpu && !res)
+		return;
+	static constexpr const char* shadow[] = {"SCES-53326", "SCKA-20061", "SCKA-20106", "SCPS-15097", "SCPS-19320", "SCPS-19335", "SCUS-97472"};
+	const std::string dir = "/data/ForjaSX2/gamesettings";
+	const std::string backup = dir + "/antes-111";
+	std::vector<std::string> names;
+	if (DIR* d = opendir(dir.c_str()))
+	{
+		while (const dirent* e = readdir(d))
+		{
+			const std::string name = e->d_name;
+			if (name.size() > 4 && name.compare(name.size() - 4, 4, ".ini") == 0)
+				names.push_back(name);
+		}
+		closedir(d);
+	}
+	unsigned files_cpu = 0, files_res = 0;
+	for (const std::string& name : names)
+	{
+		const std::string path = dir + "/" + name;
+		INISettingsInterface ini(path);
+		if (!ini.Load())
+			continue;
+		const bool is_shadow = std::any_of(std::begin(shadow), std::end(shadow), [&name](const char* game) { return name.rfind(game, 0) == 0; });
+		const bool drop_cpu =
+			cpu && is_shadow && (ini.ContainsValue("Forja", "CpuAuto") || ini.ContainsValue("EmuCore/Speedhacks", "EECycleRate"));
+		float upscale = 0.0f;
+		const bool lower = res && ini.GetFloatValue("EmuCore/GS", "upscale_multiplier", &upscale) && upscale > 2.0f;
+		if (!drop_cpu && !lower)
+			continue;
+		mkdir(backup.c_str(), 0777);
+		const std::string copy = backup + "/" + name;
+		if (access(copy.c_str(), F_OK) != 0 && !FileSystem::CopyFilePath(path.c_str(), copy.c_str(), false))
+			continue; // no copy, no change
+		if (drop_cpu)
+		{
+			ini.DeleteValue("Forja", "CpuAuto");
+			ini.DeleteValue("EmuCore/Speedhacks", "EECycleRate");
+		}
+		if (lower)
+			ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", 2.0f);
+		if (ini.Save())
+		{
+			files_cpu += drop_cpu ? 1 : 0;
+			files_res += lower ? 1 : 0;
+		}
+	}
+	int all_from = 0;
+	if (res)
+	{
+		ForjaSettings::Values settings = ForjaSettings::Load();
+		if (settings.from_file && settings.upscale > 2)
+		{
+			all_from = settings.upscale;
+			settings.upscale = 2;
+			ForjaSettings::Save(settings);
+		}
+		if (std::FILE* f = std::fopen(marker_res, "w"))
+		{
+			std::fprintf(f, "1.11: consola lenta; lo guardado en 3x o 4x queda en 2x, como corria en la 1.10: %u juegos (copia en gamesettings/antes-111)", files_res);
+			if (all_from)
+				std::fprintf(f, " y los ajustes para todos (tenian %dx)", all_from);
+			std::fputc('\n', f);
+			std::fclose(f);
+		}
+	}
+	if (cpu)
+	{
+		if (std::FILE* f = std::fopen(marker, "w"))
+		{
+			std::fprintf(f, "1.11: %u perfiles de Shadow of the Colossus sin su CPU de antes (copia en gamesettings/antes-111)\n", files_cpu);
+			std::fclose(f);
+		}
+	}
+	ProbeLog("Profiles 1.11: %u Shadow of the Colossus files had their PS2 CPU taken out; slow console's saved resolution: %s, %u games to 2x, all games' %dx\n",
+		files_cpu, res ? "looked at" : "not touched", files_res, all_from ? 2 : 0);
+}
+
 static void* RunVM(void*)
 {
 	PS4ThreadAffinity::PinCurrentThread("EE", 2);
 	MeasureConsoleCpu();
+	ForjaApplyPerfiles111();
 	VMHostSetCPUThread();
 	PS4ThreadCPUMetrics::Sample(PS4ThreadCPUMetrics::Role::EE);
 	PS4IPUProfile::s_sampling.enabled = access("/data/ForjaSX2/vm-profile-ipu", F_OK) == 0 &&
@@ -10464,6 +11628,7 @@ static void* RunVM(void*)
 		s_global_video_mode = chosen.video_mode;
 		s_global_frame_gen = chosen.frame_gen;
 		s_global_cpu_auto = chosen.cpu_auto;
+		s_global_ee_rate = chosen.ee_rate;
 		s_menu_button = chosen.menu_button; // compilation 53
 		// Forja SX2: the game's profile, before the VM boots, so its cores and video settings are in place from the first frame.
 		// The library already scanned the image for its serial; GameList reads its boot ELF's CRC too (the ini's name).
@@ -10485,7 +11650,7 @@ static void* RunVM(void*)
 			s_video_auto_ceiling = VIDEO_AUTO_HIGHEST; // compilation 65: a new game's movies find their own ceiling
 			s_movie_settings = false; // compilation 65
 			g_orbis_fg_movie = false; // compilation 66
-			g_orbis_fg_held = false; // Forja 1.06
+			g_orbis_fg_held = s_fg_held_movie = s_fg_held_for_rate = s_fg_rate_known = false; // Forja 1.06
 			g_orbis_fg_gave_up = false; // Forja 1.06: a new game gets its frame generation back (OrbisFrameGenPacing.h, NewGame)
 			ForjaSession::Begin(); // Forja 1.06: and its own summary
 			ForjaReport::ResendPending(); // compilation 86: a report that didn't reach the channel goes again
@@ -10713,6 +11878,9 @@ static void* RunVM(void*)
 		ForjaSkipRemember(); // compilation 139
 		g_forja_guard_mark[0] = '\0'; // compilation 131: the game is over; what happens from here on is not its fault
 		ForjaIop::Salir("the game ends"); // 336 in the app
+#if FORJA_PGO_ON == 2
+		ForjaPgoWrite(VMManager::GetDiscSerial(), FORJA_BUILD_NUMBER); // 458 in the app, the build that counts (ForjaPgo.cpp)
+#endif
 		VMManager::Shutdown(false);
 		// Forja SX2 (compilation 37): a normal end: the 50 Hz output worked or was never asked for.
 		PS4Port::g_output_hz_request.store(0, std::memory_order_relaxed);
@@ -10988,8 +12156,11 @@ int main()
 #ifndef FORJA_LTO_ON
 #define FORJA_LTO_ON 0
 #endif
-	ProbeLog("Forja SX2 %d.%02d (base PS4SX2 1.00) BUILD: FORJASX2-%d.%02d compilacion=%d lto=%d\n", FORJA_VERSION_MAJOR,
-		FORJA_VERSION_MINOR, FORJA_VERSION_MAJOR, FORJA_VERSION_MINOR, FORJA_BUILD_NUMBER, FORJA_LTO_ON);
+#ifndef FORJA_PGO_ON
+#define FORJA_PGO_ON 0
+#endif
+	ProbeLog("Forja SX2 %d.%02d (base PS4SX2 1.00) BUILD: FORJASX2-%d.%02d compilacion=%d lto=%d pgo=%d\n", FORJA_VERSION_MAJOR,
+		FORJA_VERSION_MINOR, FORJA_VERSION_MAJOR, FORJA_VERSION_MINOR, FORJA_BUILD_NUMBER, FORJA_LTO_ON, FORJA_PGO_ON);
 	ProbeLog("Telemetry: start=%d\n", telemetry_started ? 1 : 0);
 	ForjaApplyBase(); // compilation 146: after the log is up
 	ForjaApplyNative147(); // 147 in the app: the PS2 CPU native for every game

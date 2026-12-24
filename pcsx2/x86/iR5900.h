@@ -76,9 +76,14 @@ bool ForjaTraceKept(u32 bpc); // 217 in the app: BNEL lays out its sides the oth
 void ForjaTraceSnapshot(u32 bpc);
 void ForjaTraceRestore(u32 bpc, bool xmm_too);
 bool ForjaTraceGoOn(u32 bpc, u32 dest);
+bool ForjaRegionTaken(u32 branchTo, u32* skip);
+extern u32 g_forja_branch_pc; // 504 in the app: the branch being made, for ForjaBranchFlush (once)
+void ForjaBranchFlush(); // the registers to memory before a branch; with EEBloquesLargos = 4, only what a kept one needs // iR5900.cpp (502 in the app, "Regiones")
 
 void recompileNextInstruction(bool delayslot, bool swapped_delay_slot);
 void SetBranchReg();
+extern u32 g_forja_call_ra; // 493 in the app: set around the two above for a call, and for a jr ra
+extern bool g_forja_is_return;
 void SetBranchImm(u32 imm);
 
 void iFlushCall(int flushtype);
@@ -98,7 +103,7 @@ namespace R5900
 {
 	namespace Dynarec
 	{
-		extern void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely = false, bool swappedDelaySlot = false);
+		extern void recDoBranchImm(u32 branchTo, u32* jmpSkip, bool isLikely = false, bool swappedDelaySlot = false, u32 bpc = 0); // bpc, 504 in the app: the branch, if a long block may keep it
 	} // namespace Dynarec
 } // namespace R5900
 
@@ -131,6 +136,13 @@ void _eeMoveGPRtoR(const x86Emitter::xRegister32& to, int fromgpr, bool allow_pr
 // 425 in the app, "Direcciones directas" (iR5900.cpp): to = the register + imm; the register with a load's or store's address.
 void ForjaMoveGPRtoRAdd(const x86Emitter::xRegister32& to, int fromgpr, s32 imm);
 int ForjaDirectAddress(int rs, s32 imm, s16* disp);
+int ForjaDirectAddressQuad(int rs, s32 imm, s16* disp); // 494 in the app
+bool ForjaAddressLive();
+void ForjaFpuBlockStart(); // iFPU.cpp (496 in the app)
+bool ForjaFlushKeepsFlags(); // iR5900.cpp (499 in the app): whether _eeFlushAllDirty would leave the flags as they are now
+void ForjaFpuC(bool to_byte); // ditto
+extern bool g_forja_fpu_chop; // 515 in the app
+extern bool g_forja_full_short_active; // 515 in the app: "Decimales exactos cortos" (iFPUd.cpp), for the code of this recompiler buffer
 extern int g_forja_fast_add_active; // 426 in the app: "Sumas sin saltos", for the code of this recompiler buffer; 427: 2 also without the clamps that change nothing
 void _eeMoveGPRtoR(const x86Emitter::xRegister64& to, int fromgpr, bool allow_preload = true);
 void _eeMoveGPRtoM(uptr to, int fromgpr); // 32-bit only

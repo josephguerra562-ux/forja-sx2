@@ -8063,9 +8063,12 @@ SCKA-20106:
   name: "완다 와 거상 [PlayStation 2 BigHit Series]" # Undumped on ReDump as of 2025-08-28
   name-en: "Wander and the Colossus [PlayStation 2 BigHit Series]"
   region: "NTSC-K"
+  roundModes:
+    eeRoundMode: 3 # Prevents Wander from moving when charging the floor.
   gsHWFixes:
-    halfPixelOffset: 1 # Fixes misalignments and borders on side.
-    nativeScaling: 2 # Fixes post-processing position and smoothness of shadows and depth of field.
+    recommendedBlendingLevel: 4 # Fixes water color.
+    halfPixelOffset: 5 # Fixes misalignments and borders on side.
+    nativeScaling: 3 # Fixes post effects shadows and DOF effects.
 SCKA-20107:
   name: "오딘 스피어"
   name-en: "Odin Sphere"

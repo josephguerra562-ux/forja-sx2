@@ -34,6 +34,8 @@
 
 extern void ProbeLog(const char* format, ...); // ps4/core/ProbeLoggerPS4.cpp
 
+extern std::atomic<u32> g_forja_reads_apart; // GSState.cpp
+
 namespace ForjaGsDos
 {
 	std::atomic<int> g_key{0};
@@ -599,7 +601,8 @@ void GSState::ForjaFrontDrew()
 		m_env.CTXT[PRIM->CTXT].UpdateScissor();
 	// GSRendererHW::Draw does it with the palettes drawn by the CPU (cpuCLUTRender), except for the draws it leaves early: comparing, that
 	// is the "soft" count. It only decides how the next draws look for a palette being drawn.
-	if (GSConfig.UserHacks_CPUCLUTRender > 0)
+	// 457 in the app: and with the palettes taken from a target (gpuTargetCLUT), as Draw does.
+	if (GSConfig.UserHacks_CPUCLUTRender > 0 || GSConfig.UserHacks_GPUTargetCLUTMode != GSGPUTargetCLUTMode::Disabled)
 		m_mem.m_clut.ClearDrawInvalidity();
 }
 
@@ -771,6 +774,21 @@ void GSState::ForjaRunTransfer(const void* packet)
 	}
 }
 
+// 457 in the app: nothing waiting and only the first of drawBuffering's buffers in use: how the renderer draws from the packets, one draw in
+// each (the front does the waiting), and how it takes the front's state.
+void GSState::ForjaOneBuffer()
+{
+	for (int i = 0; i < MAX_DRAW_BUFFERS; i++)
+	{
+		m_vertex_buffers[i].head = m_vertex_buffers[i].tail = m_vertex_buffers[i].next = m_vertex_buffers[i].xy_tail = 0;
+		m_index_buffers[i].tail = 0;
+	}
+	m_used_buffers_idx = 1;
+	m_current_buffer_idx = 0;
+	m_vertex = &m_vertex_buffers[0];
+	m_index = &m_index_buffers[0];
+}
+
 // The state GIF packets leave, whole, from one side to the other (nothing in the queue).
 void GSState::ForjaHandOver(GSState& to, const GSState& from)
 {
@@ -789,21 +807,42 @@ void GSState::ForjaHandOver(GSState& to, const GSState& from)
 	from.m_mem.m_clut.ForjaGetMeta(meta);
 	to.m_mem.m_clut.ForjaPutMeta(meta);
 
-	const u32 nv = std::max(from.m_vertex->tail, from.m_vertex->next);
-	const u32 ni = from.m_index->tail;
-	to.m_vertex->head = to.m_vertex->tail = to.m_vertex->next = 0;
-	to.m_index->tail = 0;
-	while (to.m_max_vertex_count < nv || to.m_max_vertex_count * 6 < ni)
-		to.GrowVertexBuffer();
-	std::memcpy(to.m_vertex->buff, from.m_vertex->buff, nv * sizeof(GSVertex));
-	std::memcpy(to.m_index->buff, from.m_index->buff, ni * sizeof(u16));
-	to.m_vertex->head = from.m_vertex->head;
-	to.m_vertex->tail = from.m_vertex->tail;
-	to.m_vertex->next = from.m_vertex->next;
-	to.m_vertex->xy_tail = from.m_vertex->xy_tail;
-	std::memcpy(to.m_vertex->xy, from.m_vertex->xy, sizeof(to.m_vertex->xy));
-	to.m_vertex->xyhead = from.m_vertex->xyhead;
-	to.m_index->tail = ni;
+	// 457 in the app: with drawBuffering up to three draws wait at once, each with its registers. All of them go, and which one is current.
+	const bool buffering = GSConfig.UserHacks_DrawBuffering || from.m_used_buffers_idx != 1 || from.m_current_buffer_idx != 0;
+	const int buffers = buffering ? MAX_DRAW_BUFFERS : 1;
+	to.ForjaOneBuffer();
+	for (int i = 0; i < buffers; i++) // room in all of them first: growing only keeps what is up to each one's tail
+	{
+		const u32 nv = std::max(from.m_vertex_buffers[i].tail, from.m_vertex_buffers[i].next);
+		while (to.m_max_vertex_count < nv || to.m_max_vertex_count * 6 < from.m_index_buffers[i].tail)
+			to.GrowVertexBuffer();
+	}
+	for (int i = 0; i < buffers; i++)
+	{
+		const GSVertexBuff& vf = from.m_vertex_buffers[i];
+		GSVertexBuff& vt = to.m_vertex_buffers[i];
+		const u32 nv = std::max(vf.tail, vf.next);
+		const u32 ni = from.m_index_buffers[i].tail;
+		std::memcpy(vt.buff, vf.buff, nv * sizeof(GSVertex));
+		std::memcpy(to.m_index_buffers[i].buff, from.m_index_buffers[i].buff, ni * sizeof(u16));
+		vt.head = vf.head;
+		vt.tail = vf.tail;
+		vt.next = vf.next;
+		vt.xy_tail = vf.xy_tail;
+		std::memcpy(vt.xy, vf.xy, sizeof(vt.xy));
+		vt.xyhead = vf.xyhead;
+		to.m_index_buffers[i].tail = ni;
+		if (buffering)
+		{
+			std::memcpy(&to.m_env_buffers[i], &from.m_env_buffers[i], sizeof(to.m_env_buffers[i]));
+			for (GSDrawingContext& ctx : to.m_env_buffers[i].m_env.CTXT) // (an empty one's registers are all 0: page 0)
+				ctx.offset.fzb4 = to_front ? nullptr : to.m_mem.GetPixelOffset4(ctx.FRAME, ctx.ZBUF);
+		}
+	}
+	to.m_used_buffers_idx = from.m_used_buffers_idx;
+	to.m_current_buffer_idx = from.m_current_buffer_idx;
+	to.m_vertex = &to.m_vertex_buffers[to.m_current_buffer_idx];
+	to.m_index = &to.m_index_buffers[to.m_current_buffer_idx];
 
 	to.m_env_buffers[0].m_dirty_regs = from.m_env_buffers[0].m_dirty_regs;
 	to.m_env_buffers[0].draw_rect = from.m_env_buffers[0].draw_rect;
@@ -863,7 +902,8 @@ bool GSState::ForjaSameTransfer(const GSState& renderer, const GSState& front)
 
 static bool SameClut(const GSClut::ForjaMeta& a, const GSClut::ForjaMeta& b, const char* what)
 {
-	if (a.dirty != b.dirty && GSConfig.UserHacks_CPUCLUTRender > 0 && ((a.dirty ^ b.dirty) & ~3u) == 0 && a.dirty != 0 && b.dirty != 0)
+	if (a.dirty != b.dirty && (GSConfig.UserHacks_CPUCLUTRender > 0 || GSConfig.UserHacks_GPUTargetCLUTMode != GSGPUTargetCLUTMode::Disabled) &&
+		((a.dirty ^ b.dirty) & ~3u) == 0 && a.dirty != 0 && b.dirty != 0)
 	{
 		s_soft++; // GSState::ForjaFrontDrew
 		GSClut::ForjaMeta c = b;
@@ -888,6 +928,28 @@ bool GSState::ForjaSameState(const GSState& a, const GSState& b)
 	same &= SameBlock(WhyState, "the counters left", counts_a, counts_b, sizeof(counts_a));
 	if (a.m_index->tail > 0 && b.m_index->tail > 0)
 		same &= SameBlock(WhyState, "the pending draw's rectangle", &a.temp_draw_rect, &b.temp_draw_rect, sizeof(a.temp_draw_rect));
+	if (a.m_used_buffers_idx > 1 || b.m_used_buffers_idx > 1) // 457 in the app: drawBuffering's waiting draws
+	{
+		const u32 used_a[2] = {static_cast<u32>(a.m_used_buffers_idx), static_cast<u32>(a.m_current_buffer_idx)};
+		const u32 used_b[2] = {static_cast<u32>(b.m_used_buffers_idx), static_cast<u32>(b.m_current_buffer_idx)};
+		same &= SameBlock(WhyState, "the draws waiting", used_a, used_b, sizeof(used_a));
+		for (int i = 0; same && i < a.m_used_buffers_idx; i++)
+		{
+			const GSVertexBuff& va = a.m_vertex_buffers[i];
+			const GSVertexBuff& vb = b.m_vertex_buffers[i];
+			const u32 wait_a[4] = {va.head, va.tail, va.next, a.m_index_buffers[i].tail};
+			const u32 wait_b[4] = {vb.head, vb.tail, vb.next, b.m_index_buffers[i].tail};
+			same &= SameBlock(WhyState, "a waiting draw's counters", wait_a, wait_b, sizeof(wait_a));
+			if (i == a.m_current_buffer_idx || a.m_index_buffers[i].tail == 0) // the current one's registers are m_prev_env
+				continue;
+			const GSDrawBufferEnv& ea = a.m_env_buffers[i];
+			const GSDrawBufferEnv& eb = b.m_env_buffers[i];
+			same &= SameBlock(WhyState, "a waiting draw's registers", &ea.m_env, &eb.m_env, ENV_DRAW_GLOBALS);
+			same &= SameBlock(WhyState, "a waiting draw's context 1", &ea.m_env.CTXT[0], &eb.m_env.CTXT[0], CTX_REGS);
+			same &= SameBlock(WhyState, "a waiting draw's context 2", &ea.m_env.CTXT[1], &eb.m_env.CTXT[1], CTX_REGS);
+			same &= SameBlock(WhyState, "a waiting draw's rectangle", &ea.draw_rect, &eb.draw_rect, sizeof(ea.draw_rect));
+		}
+	}
 	GSClut::ForjaMeta ma, mb;
 	a.m_mem.m_clut.ForjaGetMeta(ma);
 	b.m_mem.m_clut.ForjaGetMeta(mb);
@@ -900,7 +962,7 @@ bool GSState::ForjaSameState(const GSState& a, const GSState& b)
 // the front asks it to keep.
 bool GSState::ForjaCanSplit()
 {
-	if (m_used_buffers_idx != 1 || m_current_buffer_idx != 0 || m_dump)
+	if (m_dump || (!GSConfig.UserHacks_DrawBuffering && (m_used_buffers_idx != 1 || m_current_buffer_idx != 0)))
 		return false;
 	if (!m_forja_ab_clut)
 		m_forja_ab_clut = static_cast<GSClut::ForjaSaved*>(_aligned_malloc(sizeof(GSClut::ForjaSaved) * 3, 32));
@@ -1209,12 +1271,10 @@ namespace ForjaGsDos
 		GSRenderer* const r = g_gs_renderer.get();
 		if (!r || !g_gs_device || !GSIsHardwareRenderer())
 			return "no_hardware_renderer";
-		if (GSConfig.UserHacks_DrawBuffering)
-			return "draw_buffering";
+		// (457: drawBuffering is fine. The front keeps the draws that wait and leaves each one's packet as it goes out.)
 		// (351: "unsynchronized" downloads are fine. The EE reads the renderer's memory by itself, without waiting for the GS's thread: with
 		// two threads it is as late as with one, and the front has its own transfer counters. Shadow of the Colossus's profile has it.)
-		if (GSConfig.UserHacks_GPUTargetCLUTMode != GSGPUTargetCLUTMode::Disabled)
-			return "gpu_palettes";
+		// (457: palettes from a target too: only the renderer looks for them, as it draws. The front loads each palette's registers as always.)
 		if (GSConfig.MoveHandlerFunctionId >= 0)
 			return "move_handler";
 		static const s16 s_irem = GSLookupGetSkipCountFunctionId("GSC_IRem"); // it writes SCANMSK in the state while drawing
@@ -1279,6 +1339,8 @@ namespace ForjaGsDos
 		{
 			s_front->m_forja_quiet = g_mode == Compare;
 			GSState::ForjaHandOver(*s_front, *g_gs_renderer);
+			if (g_mode != Compare)
+				g_gs_renderer->ForjaOneBuffer(); // 457: what waits is the front's now
 		}
 	}
 
@@ -1324,7 +1386,7 @@ namespace ForjaGsDos
 		ProbeLog("GS dos hilos (335): key=%d mode=%d off=%s front_pct=%.1f draws_s=%.0f palettes_s=%.0f transfers_s=%.0f kb_s=%.0f commands_s=%.1f "
 				 "commands_ms_s=%.1f room_waits_s=%.1f room_ms_s=%.1f queue_max_kb=%llu "
 				 "compared=%llu diff=%llu diff_why=[next=%llu,draw=%llu,vertices=%llu,indices=%llu,palette=%llu,upload=%llu,order=%llu,state=%llu] "
-				 "soft=%llu vu_waits_s=%.0f vu_over_25us_s=%.0f vu_look_ms_s=%.1f\n",
+				 "soft=%llu vu_waits_s=%.0f vu_over_25us_s=%.0f vu_look_ms_s=%.1f ee_apart=%u\n",
 			g_key.load(std::memory_order_relaxed), g_mode, s_why_off, front_s * 100.0 / seconds, (c.draws - s.draws) / seconds,
 			(c.cluts - s.cluts) / seconds, (c.transfers - s.transfers) / seconds, (c.bytes - s.bytes) / 1024.0 / seconds,
 			(c.commands - s.commands) / seconds, Common::Timer::ConvertValueToMilliseconds(c.command_ticks - s.command_ticks) / seconds,
@@ -1335,7 +1397,8 @@ namespace ForjaGsDos
 			static_cast<unsigned long long>(s_diff[WhyVertices]), static_cast<unsigned long long>(s_diff[WhyIndices]),
 			static_cast<unsigned long long>(s_diff[WhyClut]), static_cast<unsigned long long>(s_diff[WhyUpload]),
 			static_cast<unsigned long long>(s_diff[WhyOrder]), static_cast<unsigned long long>(s_diff[WhyState]),
-			static_cast<unsigned long long>(s_soft), (c.vu_waits - s.vu_waits) / seconds, (c.vu_long - s.vu_long) / seconds, look_ms / seconds);
+			static_cast<unsigned long long>(s_soft), (c.vu_waits - s.vu_waits) / seconds, (c.vu_long - s.vu_long) / seconds, look_ms / seconds,
+			g_forja_reads_apart.load(std::memory_order_relaxed));
 	}
 
 	void AfterVSync()

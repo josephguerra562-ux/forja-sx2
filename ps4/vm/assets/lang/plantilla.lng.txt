@@ -306,6 +306,9 @@ tr:
 es: Resolución interna:  < %ux >
 tr: 
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr:
+
 es: Relación de aspecto:  < %s >
 tr: 
 
@@ -558,7 +561,7 @@ tr:
 es: X  ·  RANURA
 tr: 
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
 tr: 
 
 es: L1 / R1: cambiar de pestaña     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura

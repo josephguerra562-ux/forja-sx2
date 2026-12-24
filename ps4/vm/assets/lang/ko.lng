@@ -523,6 +523,9 @@ tr: 내부 해상도:  < %ux >  (기본)
 es: Resolución interna:  < %ux >
 tr: 내부 해상도:  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: 내부 해상도:  < %ux >  (%ux에서 자동으로 낮춤)
+
 es: Relación de aspecto:  < %s >
 tr: 화면 비율:  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  슬롯
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: 게임을 측정하고 개선하기 위한 실험 기능 (테스트 중). 무엇을 하는지 모르면 그대로 두세요.
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: 해상도: 1x-%ux (3x 이상은 실험 기능이며 PS4 Pro 전용).   '화면'과 '성능'에서 바꾼 것은 이 게임에만 저장됩니다.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: 해상도: 1x-%ux (3x 이상은 실험 기능).   '화면'과 '성능'에서 바꾼 것은 이 게임에만 저장됩니다.
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: 다른 섹션     위/아래: 선택     왼쪽/오른쪽: 값이나 슬롯 변경

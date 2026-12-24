@@ -523,6 +523,9 @@ tr: Internal resolution:  < %ux >  (native)
 es: Resolución interna:  < %ux >
 tr: Internal resolution:  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: Internal resolution:  < %ux >  (lowered itself from %ux)
+
 es: Relación de aspecto:  < %s >
 tr: Aspect ratio:  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  SLOT
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: Experiments to measure and improve games (in testing). If you don't know what something does, leave it as it is.
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: Resolution: 1x-%ux (3x or more is experimental and for PS4 Pro only).   What you change in Picture and Performance is saved for this game only.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: Resolution: 1x-%ux (3x or more is experimental).   What you change in Picture and Performance is saved for this game only.
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: other section     Up/Down: choose     Left/Right: change value or slot

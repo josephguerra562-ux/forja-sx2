@@ -523,6 +523,9 @@ tr: Résolution interne :  < %ux >  (native)
 es: Resolución interna:  < %ux >
 tr: Résolution interne :  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: Résolution interne :  < %ux >  (baissée seule depuis %ux)
+
 es: Relación de aspecto:  < %s >
 tr: Format d'image :  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  EMPLACEMENT
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: Expériences pour mesurer et améliorer les jeux (en test). Si vous ne savez pas ce que fait une option, laissez-la.
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: Résolution : 1x-%ux (3x ou plus est expérimental, PS4 Pro seulement).   Ce que vous changez dans Image et Performances est enregistré pour ce jeu seulement.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: Résolution : 1x-%ux (3x ou plus est expérimental).   Ce que vous changez dans Image et Performances est enregistré pour ce jeu seulement.
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1 : autre section     Haut/Bas : choisir     Gauche/Droite : changer la valeur ou l'emplacement

@@ -318,7 +318,7 @@ public:
 			pxAssert(idx <= last);
 
 			//u32 startpc = blocks[idx].startpc;
-			links.each(blocks[idx].startpc, [this](uptr at) { *(u32*)at = go_on ? 0 : recompiler - (at + 4); });
+			links.each(blocks[idx].startpc, [this](uptr at) { *(u32*)at = go_on ? NotYet(at) : recompiler - (at + 4); });
 
 			if (IsDevBuild)
 			{
@@ -337,6 +337,11 @@ public:
 	}
 
 	void Link(u32 pc, s32* jumpptr);
+
+	// With go_on: where a jump to a block that isn't there goes, from the instruction after it. 493 in the app: a call (the function's, with
+	// the return's code after it: iR5900.cpp, ForjaCallLink) goes past that code, to the two instructions that find the block.
+	static constexpr u32 CALL_NOT_YET = 1 + 5 + 5 + 5;
+	static u32 NotYet(uptr at) { return *(const u8*)(at - 1) == 0xe8 ? CALL_NOT_YET : 0; }
 
 	// 421 in the app: removes every block with code in [from, to), and only those (not the ones `keep` says, by their start); `gone` is told
 	// each one's start. `longest`: no block of the list is longer than that, in bytes. A long block (the 216's) can hold shorter ones that end

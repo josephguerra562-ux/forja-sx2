@@ -96,6 +96,8 @@ ATTR_DEP extern u32* JNS32(u32 to);
 // js rel32
 ATTR_DEP extern u32* JS32(u32 to);
 
+// jnp rel32
+ATTR_DEP extern u32* JNP32(u32 to);
 // jb rel32
 ATTR_DEP extern u32* JB32(u32 to);
 // je rel32

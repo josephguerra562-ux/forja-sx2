@@ -523,6 +523,9 @@ tr: Resolução interna:  < %ux >  (nativa)
 es: Resolución interna:  < %ux >
 tr: Resolução interna:  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: Resolução interna:  < %ux >  (baixou sozinha de %ux)
+
 es: Relación de aspecto:  < %s >
 tr: Proporção da tela:  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  SLOT
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: Experimentos para medir e melhorar os jogos (em teste). Se não souber o que algo faz, deixe como está.
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: Resolução: 1x-%ux (3x ou mais é experimental e só para PS4 Pro).   O que você muda em Imagem e Desempenho fica salvo só para este jogo.
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: Resolução: 1x-%ux (3x ou mais é experimental).   O que você muda em Imagem e Desempenho fica salvo só para este jogo.
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: outra seção     Cima/Baixo: escolher     Esq./Dir.: mudar valor ou slot

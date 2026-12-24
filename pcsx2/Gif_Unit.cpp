@@ -24,6 +24,10 @@ void Gif_Path::ForjaLayout()
 #pragma clang diagnostic pop
 std::atomic<u64> g_forja_xgk_packets{0}, g_forja_xgk_ad{0}, g_forja_xgk_handler{0};
 
+#if defined(PCSX2_PS4)
+extern std::atomic<u32> g_forja_downloads; // GS/GSState.cpp (481 in the app): the downloads the game has asked for
+#endif
+
 // Returns true on stalling SIGNAL
 bool Gif_HandlerAD(u8* pMem)
 {
@@ -59,6 +63,9 @@ bool Gif_HandlerAD(u8* pMem)
 			// qwords, rounded down; any extra bits are lost
 			// games must take care to ensure transfer rectangles are exact multiples of a qword
 			vif1.GSLastDownloadSize = vif1.TRXREG.RRW * vif1.TRXREG.RRH * bpp >> 7;
+#if defined(PCSX2_PS4)
+			g_forja_downloads.fetch_add(1, std::memory_order_relaxed); // 481 in the app
+#endif
 		}
 	}
 	else if (reg == GIF_A_D_REG_SIGNAL)

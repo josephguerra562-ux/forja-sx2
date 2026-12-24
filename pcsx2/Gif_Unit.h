@@ -35,6 +35,7 @@ extern bool Gif_MTGS_WaitRead(std::atomic<int>& readAmount, s32 extra, s32 targe
 extern unsigned long long g_forja_gif_wait_ticks[3]; // compilation 100: the EE's waits for room, by GIF path (the log's "EE waits")
 extern void Gif_FinishIRQ();
 extern bool Gif_HandlerAD(u8* pMem);
+extern u8 g_forja_ahorro_on; // R5900.cpp (492 in the app)
 extern void Gif_HandlerAD_MTVU(u8* pMem);
 extern bool Gif_HandlerAD_Debug(u8* pMem);
 extern void Gif_AddBlankGSPacket(u32 size, GIF_PATH path);
@@ -455,6 +456,28 @@ struct Gif_Path
 			if (gifTag.hasAD)
 			{ // Only can be true if GIF_FLG_PACKED
 				bool dblSIGNAL = false;
+				// 492 in the app: a tag of only A+D (what games send their registers with), without the steps' bookkeeping for each: of the
+				// registers only 0x50-0x62 do anything in Gif_HandlerAD. Bully: ~1 million a second, 0.9 % of the EE thread in the loop below.
+				if (gifTag.nRegs == 1 && gifTag.regs[0] == GIF_REG_A_D && g_forja_ahorro_on && !isMTVU())
+				{
+					const u32 have = std::min((curSize - curOffset) / 16, gifTag.nLoop);
+					u8* q = &buffer[curOffset];
+					u32 i = 0;
+					while (i < have)
+					{
+						const u32 r = static_cast<u32>(q[8]) - GIF_A_D_REG_BITBLTBUF;
+						if (r <= GIF_A_D_REG_LABEL - GIF_A_D_REG_BITBLTBUF && Gif_HandlerAD(q)) [[unlikely]]
+							dblSIGNAL = true;
+						i++;
+						q += 16;
+						if (dblSIGNAL) [[unlikely]]
+							break;
+					}
+					incTag(curOffset, gsPack.size, i * 16);
+					gifTag.nLoop -= i;
+					if (gifTag.nLoop && !dblSIGNAL)
+						return gsPack; // not enough data, as below
+				}
 				while (gifTag.nLoop && !dblSIGNAL)
 				{
 					if (curOffset + 16 > curSize)

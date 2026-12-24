@@ -19,6 +19,7 @@
 #include "GS/Renderers/Common/GSDevice.h"
 #include "common/Threading.h"
 #include "common/Timer.h"
+#include "ps4/core/ThreadAffinityPS4.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "stb_image.h"
@@ -29,6 +30,7 @@
 #include <orbis/UserService.h>
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
 #include <mutex>
 #include <cctype>
 #include <cmath>
@@ -1207,6 +1209,9 @@ namespace PS4GameMenu
 				return true;
 			}
 
+			// The intro was skipped: the sound fades in ~40 ms instead of playing to its end.
+			void Stop() { m_stop.store(true, std::memory_order_relaxed); }
+
 			void Finish()
 			{
 				if (m_started)
@@ -1226,6 +1231,7 @@ namespace PS4GameMenu
 
 		private:
 			static constexpr size_t Grain = 512;
+			static constexpr unsigned FadeGrains = 4;
 			static void* ThreadEntry(void* context)
 			{
 				static_cast<IntroAudio*>(context)->Run();
@@ -1235,11 +1241,20 @@ namespace PS4GameMenu
 			void Run()
 			{
 				alignas(64) int16_t buffer[Grain * 2]{};
-				for (size_t offset = 0; offset < m_samples.size(); offset += Grain * 2)
+				unsigned fade = FadeGrains;
+				for (size_t offset = 0; offset < m_samples.size() && fade > 0; offset += Grain * 2)
 				{
 					const size_t count = std::min(Grain * 2, m_samples.size() - offset);
 					std::memset(buffer, 0, sizeof(buffer));
 					std::memcpy(buffer, m_samples.data() + offset, count * sizeof(int16_t));
+					if (m_stop.load(std::memory_order_relaxed))
+					{
+						constexpr float step = 1.0f / static_cast<float>(FadeGrains * Grain);
+						const float from = static_cast<float>(fade) / static_cast<float>(FadeGrains);
+						for (size_t i = 0; i < Grain * 2; i++)
+							buffer[i] = static_cast<int16_t>(static_cast<float>(buffer[i]) * (from - static_cast<float>(i / 2) * step));
+						fade--;
+					}
 					const int result = sceAudioOutOutput(m_handle, buffer);
 					if (result < 0)
 					{
@@ -1254,24 +1269,173 @@ namespace PS4GameMenu
 			int m_handle = -1;
 			pthread_t m_thread{};
 			bool m_started = false;
+			std::atomic<bool> m_stop{false};
 		};
 
-		void PlayStartupSequence()
+		// Forja SX2 (2026-12-23): the intro's frames, decoded ahead by three threads. They were decoded one by one on this thread, each
+		// right before it was shown: a frame that took longer than 33 ms made the video longer and left it behind its sound. Up to
+		// Ahead frames wait decoded (3.7 MB each), and every one is let go once shown.
+		class IntroFrames
 		{
-			ProbeLog("STAGE: branded startup loading\n");
-			constexpr double loading_seconds = 2.35;
-			Common::Timer loading_timer;
-			for (;;)
+		public:
+			explicit IntroFrames(unsigned count)
+				: m_count(count)
 			{
-				const double elapsed = loading_timer.GetTimeSeconds();
-				const unsigned progress = static_cast<unsigned>(std::min(elapsed / loading_seconds, 1.0) * 100.0);
-				PresentStartupLoading(progress, static_cast<float>(elapsed * 275.0));
-				if (elapsed >= loading_seconds)
-					break;
-				Threading::Sleep(16);
+				pthread_attr_t attr;
+				if (pthread_attr_init(&attr) != 0)
+					return;
+				if (pthread_attr_setstacksize(&attr, 512 * 1024) == 0)
+				{
+					for (Worker& worker : m_workers)
+					{
+						worker.owner = this;
+						worker.started = pthread_create(&worker.thread, &attr, ThreadEntry, &worker) == 0;
+						m_running += worker.started ? 1 : 0;
+					}
+				}
+				pthread_attr_destroy(&attr);
+				if (!m_running)
+					ProbeLog("Startup intro: no thread to read the frames\n");
 			}
 
-			ProbeLog("STAGE: startup intro video\n");
+			~IntroFrames()
+			{
+				{
+					std::lock_guard lock(m_mutex);
+					m_stop = true;
+				}
+				m_wake.notify_all();
+				for (Worker& worker : m_workers)
+					if (worker.started)
+						pthread_join(worker.thread, nullptr);
+			}
+
+			bool Running() const { return m_running > 0; }
+
+			// The newest decoded frame after `shown` and up to `wanted`, or null if none is ready. The ones before it are dropped.
+			std::shared_ptr<CoverImage> Newest(unsigned shown, unsigned wanted, unsigned& index)
+			{
+				std::shared_ptr<CoverImage> found;
+				bool moved = false;
+				{
+					std::lock_guard lock(m_mutex);
+					index = 0;
+					moved = m_wanted != wanted;
+					m_wanted = wanted; // behind the clock, the threads jump to the frame it asks for
+					for (const Ready& ready : m_ready)
+						if (ready.index > std::max(shown, index) && ready.index <= wanted)
+							index = ready.index;
+					if (index)
+					{
+						for (Ready& ready : m_ready)
+							if (ready.index == index)
+								found = std::move(ready.image);
+						m_shown = index;
+						m_ready.erase(std::remove_if(m_ready.begin(), m_ready.end(), [&](const Ready& ready) { return ready.index <= m_shown; }),
+							m_ready.end());
+					}
+				}
+				if (found || moved)
+					m_wake.notify_all();
+				return found;
+			}
+
+		private:
+			static constexpr unsigned Ahead = 6;
+			struct Ready
+			{
+				unsigned index;
+				std::shared_ptr<CoverImage> image;
+			};
+			struct Worker
+			{
+				IntroFrames* owner = nullptr;
+				pthread_t thread{};
+				bool started = false;
+			};
+
+			static void* ThreadEntry(void* context)
+			{
+				Worker* worker = static_cast<Worker*>(context);
+				// The menu's own thread is on core 2, the GS on 4 and the audio on 5.
+				static constexpr int cores[] = {0, 1, 3};
+				PS4ThreadAffinity::PinCurrentThread("intro frames", cores[worker - worker->owner->m_workers]);
+				worker->owner->Run();
+				return nullptr;
+			}
+
+			void Run()
+			{
+				std::unique_lock lock(m_mutex);
+				for (;;)
+				{
+					m_wake.wait(lock, [this]() { return m_stop || m_next > m_count || m_next < std::max(m_shown + 1, m_wanted) + Ahead; });
+					if (m_stop || m_next > m_count)
+						return;
+					const unsigned index = std::max(m_next, m_wanted); // never past the last one: the caller limits it
+					m_next = index + 1;
+					lock.unlock();
+					char path[160];
+					std::snprintf(path, sizeof(path), "%s/frame_%03u.jpg", IntroDirectory, index);
+					auto image = LoadImageFile(path, "intro frame", false);
+					lock.lock();
+					if (image && index > m_shown)
+						m_ready.push_back({index, std::move(image)});
+				}
+			}
+
+			const unsigned m_count;
+			std::mutex m_mutex; // guards the ones below
+			std::condition_variable m_wake;
+			std::vector<Ready> m_ready;
+			unsigned m_next = 1;
+			unsigned m_shown = 0;
+			unsigned m_wanted = 1;
+			bool m_stop = false;
+			unsigned m_running = 0;
+			Worker m_workers[3];
+		};
+
+		// A button pressed during the startup takes the player straight to the library. One held since before does not count.
+		class StartupSkip
+		{
+		public:
+			explicit StartupSkip(int& pad)
+				: m_pad(pad)
+			{
+			}
+
+			bool Pressed()
+			{
+				if (m_pad < 0 && m_timer.GetTimeSeconds() >= m_next_open)
+				{
+					m_next_open = m_timer.GetTimeSeconds() + 1.0;
+					OrbisUserServiceUserId user = 0;
+					if (sceUserServiceGetInitialUser(&user) == 0)
+						m_pad = scePadOpen(user, 0, 0, nullptr);
+				}
+				OrbisPadData data{};
+				if (m_pad < 0 || scePadReadState(m_pad, &data) != 0 || !data.connected)
+					return m_skipped;
+				constexpr u32 any = ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_SQUARE | ORBIS_PAD_BUTTON_TRIANGLE |
+				                    ORBIS_PAD_BUTTON_OPTIONS;
+				const u32 buttons = data.buttons;
+				m_skipped = m_skipped || (buttons & ~m_previous & any) != 0;
+				m_previous = buttons;
+				return m_skipped;
+			}
+
+		private:
+			int& m_pad;
+			Common::Timer m_timer;
+			double m_next_open = 0.0;
+			u32 m_previous = ~0u;
+			bool m_skipped = false;
+		};
+
+		void PlayStartupSequence(int& pad)
+		{
+			ProbeLog("STAGE: branded startup loading\n");
 			unsigned frame_count = 0;
 			double fps = 0.0;
 			const std::string manifest_path = std::string(IntroDirectory) + "/manifest.txt";
@@ -1289,15 +1453,36 @@ namespace PS4GameMenu
 				}
 				std::fclose(manifest);
 			}
-			if (frame_count == 0 || frame_count > 300 || fps < 1.0 || fps > 60.0)
-			{
+			const bool valid = frame_count > 0 && frame_count <= 300 && fps >= 1.0 && fps <= 60.0;
+			if (!valid)
 				ProbeLog("Startup intro: invalid manifest frames=%u fps=%.3f\n", frame_count, fps);
+			// The first frames are read while the loading bar fills.
+			IntroFrames frames(valid ? frame_count : 0);
+			StartupSkip skip(pad);
+			constexpr double loading_seconds = 2.35;
+			Common::Timer loading_timer;
+			while (!skip.Pressed())
+			{
+				const double elapsed = loading_timer.GetTimeSeconds();
+				const unsigned progress = static_cast<unsigned>(std::min(elapsed / loading_seconds, 1.0) * 100.0);
+				PresentStartupLoading(progress, static_cast<float>(elapsed * 275.0));
+				if (elapsed >= loading_seconds)
+					break;
+				Threading::Sleep(16);
+			}
+
+			if (!valid || !frames.Running() || skip.Pressed())
+			{
+				if (valid)
+					ProbeLog("Startup intro: skipped before it started\n");
 				HideIntro();
 				return;
 			}
-			char path[160];
-			std::snprintf(path, sizeof(path), "%s/frame_%03u.jpg", IntroDirectory, 1u);
-			auto frame = LoadImageFile(path, "intro frame", false);
+			ProbeLog("STAGE: startup intro video\n");
+			unsigned shown = 0;
+			std::shared_ptr<CoverImage> frame;
+			for (Common::Timer wait; !(frame = frames.Newest(0, 1, shown)) && wait.GetTimeSeconds() < 1.0;)
+				Threading::Sleep(1);
 			if (!frame)
 			{
 				ProbeLog("Startup intro: first frame unavailable; continuing to library\n");
@@ -1305,25 +1490,36 @@ namespace PS4GameMenu
 				return;
 			}
 			PresentIntroFrame(frame);
+			frame.reset();
 			IntroAudio audio;
 			audio.Start();
+			// The clock is in charge: a late frame is dropped, so the intro never lasts longer than its frames say.
+			const double seconds = static_cast<double>(frame_count) / fps;
+			unsigned dropped = 0;
 			Common::Timer video_timer;
-			for (unsigned index = 2; index <= frame_count; index++)
+			for (double now = 0.0; now < seconds && !skip.Pressed(); now = video_timer.GetTimeSeconds())
 			{
-				std::snprintf(path, sizeof(path), "%s/frame_%03u.jpg", IntroDirectory, index);
-				auto next = LoadImageFile(path, "intro frame", false);
-				if (!next)
-					break;
-				const double deadline = static_cast<double>(index - 1) / fps;
-				while (video_timer.GetTimeSeconds() < deadline)
+				const unsigned wanted = std::min(static_cast<unsigned>(now * fps) + 1, frame_count);
+				unsigned index = 0;
+				if (wanted > shown)
+					frame = frames.Newest(shown, wanted, index);
+				if (!frame)
+				{
 					Threading::Sleep(1);
-				PresentIntroFrame(next);
+					continue;
+				}
+				dropped += index - shown - 1;
+				shown = index;
+				PresentIntroFrame(frame);
+				frame.reset();
 			}
-			while (video_timer.GetTimeSeconds() < static_cast<double>(frame_count) / fps)
-				Threading::Sleep(1);
+			const double played = video_timer.GetTimeSeconds();
+			if (skip.Pressed())
+				audio.Stop();
 			audio.Finish();
 			HideIntro();
-			ProbeLog("Startup intro: finished frames=%u fps=%.3f\n", frame_count, fps);
+			ProbeLog("Startup intro: %s frames=%u fps=%.3f shown=%u dropped=%u seconds=%.2f\n", skip.Pressed() ? "skipped" : "finished",
+				frame_count, fps, shown, dropped, played);
 		}
 
 		// Compilation 143: the library (ForjaLibraryStyle.h); 145: "Original de Forja" or "Carrusel", the old design gone. GS thread.
@@ -1505,7 +1701,7 @@ namespace PS4GameMenu
 		PresentStartupLoading(0, 0.0f);
 		// Keep the system pic1 visible until the first Vulkan loading frame exists.
 		sceSystemServiceHideSplashScreen();
-		PlayStartupSequence();
+		PlayStartupSequence(pad);
 		// (AI-assisted) Query the public release endpoint asynchronously. The
 		// launcher remains usable while DNS/HTTPS is in progress.
 		PS4Release::Start(FORJA_BUILD_NUMBER);
@@ -2513,6 +2709,8 @@ namespace PS4GameMenu
 			char resolution[256];
 			std::snprintf(resolution, sizeof(resolution), upscale == 1 ? TF("Resolución interna:  < %ux >  (nativa)") :
 			                                                             TF("Resolución interna:  < %ux >"), upscale);
+			if (menu_state.upscale_from > upscale) // 464 in the app: the resolution gave way
+				std::snprintf(resolution, sizeof(resolution), TF("Resolución interna:  < %ux >  (bajó sola desde %ux)"), upscale, menu_state.upscale_from);
 			static constexpr const char* aspect_names[] = {N_("Estirar"), N_("Auto"), "4:3", "16:9", "10:7"};
 			char aspect_label[256];
 			std::snprintf(aspect_label, sizeof(aspect_label), TF("Relación de aspecto:  < %s >"), T(aspect_names[std::min(aspect, 4u)]));
@@ -3127,7 +3325,7 @@ namespace PS4GameMenu
 			}
 			char hint[512];
 			std::snprintf(hint, sizeof(hint),
-				TF("Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego."),
+				TF("Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego."),
 				max_upscale);
 			DrawText(draw, font, 16.0f * scale, point(40, 992), muted,
 				T("L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura"), 790.0f * scale);

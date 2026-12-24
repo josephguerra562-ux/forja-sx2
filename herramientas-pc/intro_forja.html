@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Intro de Forja SX2: dibujo 3D</title>
+<!-- La parte 3D de la animación de inicio (la abre intro_forja.py en Edge sin ventana, y la gráfica la dibuja).
+     El mundo es el de la cámara final: x a la derecha, y abajo, z hacia el fondo, y el logo mide 1. Cada cuadro junta muchas
+     pasadas, cada una en un instante distinto del cuadro, y de ahí salen el movimiento borroso, las sombras suaves y el humo. -->
+<script id="fs" type="x-shader">#version 300 es
+precision highp float; precision highp int; precision highp sampler3D;
+#define NL 6
+#define NP 6
+uniform vec2 res; uniform int pasada, nCajas, nPuntos; uniform float foc, alto, tiempo, brillo;
+uniform vec3 camP; uniform mat3 camR; uniform vec3 clave;
+uniform sampler2D cajas, estelas, sdfA, sdfB, trama; uniform sampler3D ruido;
+uniform vec3 luzP[NL], luzC[NL]; uniform vec4 pzCaja[NP]; uniform mat4 pzInv[NP]; uniform float pzVis[NP];
+out vec4 sale;
+uint semilla; int dim = 0;
+const float AL[16] = float[16](.7548776662,.5698402909,.6180339887,.4142135624,.7320508076,.2360679775,.6457513111,.3166247904,
+  .6055512755,.1231056256,.3588989435,.7958315233,.3851648071,.5677643628,.0827625303,.4031242374);
+float azar() { // una secuencia repartida por punto: junta menos grano que el azar puro
+  semilla = semilla * 747796405u + 2891336453u; uint w = ((semilla >> ((semilla >> 28u) + 4u)) ^ semilla) * 277803737u; w = (w >> 22u) ^ w;
+  float h = float(w >> 8u) / 16777216.; float r = fract(h + float(pasada) * AL[dim & 15]); dim++; return r;
+}
+struct Toque { float t; vec3 n; int id; vec3 loc, med, nl; };
+bool caja(vec3 o, vec3 inv, vec3 h, float tm, out float t, out vec3 n, vec3 d) {
+  vec3 a = -inv * o, k = abs(inv) * h, t1 = a - k, t2 = a + k; float tn = max(max(t1.x, t1.y), t1.z), tf = min(min(t2.x, t2.y), t2.z);
+  t = tn; n = vec3(0); if (tn > tf || tf < 0. || tn < .0005 || tn > tm) return false;
+  n = -sign(d) * step(t1.yzx, t1.xyz) * step(t1.zxy, t1.xyz); return true;
+}
+void cajasToque(vec3 ro, vec3 rd, inout Toque h) {
+  for (int i = 0; i < nCajas; i++) {
+    vec4 c = texelFetch(cajas, ivec2(0, i), 0); vec3 oc = ro - c.xyz; float b = dot(oc, rd); 
+    if (dot(oc, oc) - b * b > c.w * c.w) continue;
+    vec4 a0 = texelFetch(cajas, ivec2(1, i), 0), a1 = texelFetch(cajas, ivec2(2, i), 0), a2 = texelFetch(cajas, ivec2(3, i), 0);
+    mat3 m = mat3(a0.xyz, a1.xyz, a2.xyz); vec3 o = oc * m, d = rd * m, med = vec3(a0.w, a1.w, a2.w), n; float t;
+    if (caja(o, 1. / d, med, h.t, t, n, d)) { h.t = t; h.id = i; h.n = m * n; h.nl = n; h.loc = o + d * t; h.med = med; }
+  }
+}
+bool sombra(vec3 ro, vec3 rd, float tm) {
+  for (int i = 0; i < nCajas; i++) {
+    vec4 c = texelFetch(cajas, ivec2(0, i), 0); vec3 oc = ro - c.xyz; float b = dot(oc, rd);
+    if (dot(oc, oc) - b * b > c.w * c.w || -b - c.w > tm || -b + c.w < 0.) continue;
+    vec4 a0 = texelFetch(cajas, ivec2(1, i), 0), a1 = texelFetch(cajas, ivec2(2, i), 0), a2 = texelFetch(cajas, ivec2(3, i), 0);
+    mat3 m = mat3(a0.xyz, a1.xyz, a2.xyz); vec3 o = oc * m, d = rd * m, n; float t;
+    if (caja(o, 1. / d, vec3(a0.w, a1.w, a2.w), tm, t, n, d)) return true;
+  }
+  return false;
+}
+float plano(int i, vec2 p) { // distancia al borde de la pieza en su plano
+  vec2 u = (p + .1) / 1.2; vec4 a = i < 4 ? texture(sdfA, u) : texture(sdfB, u); int k = i & 3; return k == 0 ? a.x : k == 1 ? a.y : k == 2 ? a.z : a.w;
+}
+float pieza(int i, vec3 p) {
+  const float r = .010; vec2 w = vec2(plano(i, p.xy) + r, abs(p.z - alto * .5) - alto * .5 + r);
+  return min(max(w.x, w.y), 0.) + length(max(w, 0.)) - r;
+}
+void piezasToque(vec3 ro, vec3 rd, inout Toque h) {
+  for (int i = 0; i < NP; i++) {
+    if (pzVis[i] < .5) continue;
+    vec3 o = (pzInv[i] * vec4(ro, 1)).xyz, d = mat3(pzInv[i]) * rd, c = vec3((pzCaja[i].xy + pzCaja[i].zw) * .5, alto * .5),
+      m = vec3((pzCaja[i].zw - pzCaja[i].xy) * .5 + .004, alto * .5 + .004), inv = 1. / d, a = -inv * (o - c), k = abs(inv) * m;
+    float tn = max(max(a.x - k.x, a.y - k.y), a.z - k.z), tf = min(min(a.x + k.x, a.y + k.y), a.z + k.z);
+    if (tn > tf || tf < 0. || tn > h.t) continue;
+    float t = max(tn, 0.); bool hay = false;
+    for (int s = 0; s < 48; s++) { float q = pieza(i, o + d * t); if (q < .0006) { hay = true; break; } t += max(q * .95, .0006); if (t > tf) break; }
+    if (hay && t < h.t && t > .001) {
+      vec3 p = o + d * t; vec2 e = vec2(.0025, 0);
+      vec3 g = normalize(vec3(pieza(i, p + e.xyy) - pieza(i, p - e.xyy), pieza(i, p + e.yxy) - pieza(i, p - e.yxy), pieza(i, p + e.yyx) - pieza(i, p - e.yyx)));
+      h.t = t; h.id = 1000 + i; h.nl = g; h.n = normalize(g * mat3(pzInv[i])); h.loc = p; h.med = vec3(1);
+    }
+  }
+}
+float nube(vec3 p) { // el humo: jirones grandes con detalle
+  vec3 q = p * .16 + vec3(0, tiempo * .012, -tiempo * .02); float a = texture(ruido, q).r, b = texture(ruido, q * 2.7 + .3).r, c = texture(ruido, q * 7.1 + a * .25).r;
+  float n = a * .55 + b * .3 + c * .15; return smoothstep(.47, .80, n);
+}
+vec3 brilloEstelas(vec3 ro, vec3 rd, float tm, float halo) {
+  vec3 s = vec3(0);
+  for (int l = 0; l < NL; l++) {
+    float fuerza = dot(luzC[l], vec3(1)); if (fuerza < .001) continue;
+    vec3 col = luzC[l] / fuerza; vec4 a = texelFetch(estelas, ivec2(0, l), 0);
+    vec3 oh = luzP[l] - ro; float th = dot(oh, rd); if (th > 0. && th < tm + .02) { float d2 = dot(oh, oh) - th * th; s += (col * .8 + .2) * fuerza * (.00032 / (d2 + .00006) + halo * .0011 / (d2 + .010)); }
+    float mejor = 0.;
+    for (int k = 1; k < nPuntos; k++) {
+      vec4 b = texelFetch(estelas, ivec2(k, l), 0); vec3 u = b.xyz - a.xyz, w = a.xyz - ro; float uu = dot(u, u);
+      if (uu > 1e-7) {
+        float ud = dot(u, rd), uw = dot(u, w), dw = dot(rd, w), den = uu - ud * ud, sc = clamp((ud * dw - uw) / max(den, 1e-7), 0., 1.), tc = dw + ud * sc;
+        if (tc > .02 && tc < tm) { vec3 q = w + u * sc - rd * tc; float an = .0040 * (.35 + .65 * a.w), v = mix(a.w, b.w, sc); mejor = max(mejor, v * an * an / (dot(q, q) + an * an)); }
+      }
+      a = b;
+    }
+    s += (col * .93 + .07) * fuerza * mejor * .95;
+  }
+  return s;
+}
+vec3 iluminar(vec3 p, vec3 n, vec3 v, vec3 alb, float esp, float rug, float ao) {
+  vec3 s = alb * ao * (vec3(.010, .020, .046) * (.65 - .35 * n.y) + vec3(.002, .004, .009)) + alb * max(dot(n, v), 0.) * vec3(.055, .080, .130) / (1. + dot(p - camP, p - camP) * .12);
+  vec3 lp = clave + (vec3(azar(), azar(), azar()) - .5) * 1.1, l = lp - p; float d2 = dot(l, l), d = sqrt(d2); l /= d; float c = dot(n, l);
+  if (c > 0. && !sombra(p + n * .002, l, d)) {
+    vec3 hh = normalize(l + v); float sp = esp * pow(max(dot(n, hh), 0.), 2. / (rug * rug)) * (1. / (rug * rug)) * .12;
+    s += vec3(.78, .88, 1.) * brillo * (alb * c + sp * c) / (1. + d2 * .055) ;
+  }
+  float w[NL], tot = 0.; for (int i = 0; i < NL; i++) { vec3 q = luzP[i] - p; w[i] = dot(luzC[i], vec3(1)) / (dot(q, q) + .03) * max(.05, dot(n, normalize(q))); tot += w[i]; }
+  if (tot > 1e-5) {
+    float r = azar() * tot; int k = 0; for (; k < NL - 1; k++) { r -= w[k]; if (r <= 0.) break; }
+    vec3 q = luzP[k] + (vec3(azar(), azar(), azar()) - .5) * .05 - p; float dd = dot(q, q), e = sqrt(dd); q /= e; float cc = dot(n, q);
+    if (cc > 0. && !sombra(p + n * .002, q, e)) {
+      vec3 hh = normalize(q + v); float sp = esp * pow(max(dot(n, hh), 0.), 2. / (rug * rug)) * (1. / (rug * rug)) * .12;
+      s += luzC[k] * (alb * cc + sp * cc) * .42 / (dd + .03) * tot / w[k];
+    }
+  }
+  return s;
+}
+vec3 cielo(vec3 d) { // lo que reflejan las piezas de metal: franjas suaves de luz
+  float a = smoothstep(.55, .95, sin(d.x * 5. + d.y * 3.)) * smoothstep(.1, -.5, d.y); return vec3(.02, .045, .10) * (1. - d.y) + vec3(.25, .45, .8) * a * .35 + vec3(.5, .7, 1.) * .5 * smoothstep(.75, 1., -d.y);
+}
+void main() {
+  uvec2 px = uvec2(gl_FragCoord.xy); semilla = px.x * 1973u + px.y * 9277u + 26699u;
+  vec2 j = vec2(azar(), azar()); vec2 s = (vec2(gl_FragCoord.x, res.y - gl_FragCoord.y) - .5 + j - res * .5) / foc;
+  vec3 ro = camP, rd = normalize(camR * vec3(s, 1)); vec3 suma = vec3(0), paso = vec3(1); float mascara = 0.;
+  for (int reb = 0; reb < 2; reb++) {
+    Toque h; h.t = 60.; h.id = -1; cajasToque(ro, rd, h); piezasToque(ro, rd, h);
+    float piso = 1.55; float tp = (piso - ro.y) / rd.y; bool suelo = rd.y > 0. && tp < h.t; if (suelo) h.t = tp;
+    // Humo: cuánta luz tapa, y un punto del camino alumbrado por una de las luces.
+    float tm = min(h.t, 26.), dens = 0.; float r0 = azar(); for (int i = 0; i < 6; i++) dens += nube(ro + rd * tm * (float(i) + r0) / 6.); dens *= tm / 6.;
+    float tr = exp(-(h.t * .040 + dens * .10)); suma += paso * vec3(.0007, .0019, .0062) * (1. - tr);
+    float w[NL], tot = 0.; for (int i = 0; i < NL; i++) { vec3 q = luzP[i] - ro; float b = dot(q, rd); w[i] = dot(luzC[i], vec3(1)) / (dot(q, q) - b * b + .05) * (b > -1. ? 1. : .1); tot += w[i]; }
+    if (tot > 1e-5) {
+      float r = azar() * tot; int k = 0; for (; k < NL - 1; k++) { r -= w[k]; if (r <= 0.) break; }
+      vec3 q = luzP[k] - ro; float del = dot(q, rd), D = sqrt(max(dot(q, q) - del * del, .0004)), ta = atan(-del, D), tb = atan(tm - del, D), t = D * tan(mix(ta, tb, azar()));
+      vec3 p = ro + rd * (del + t), l = luzP[k] - p; float dd = dot(l, l), e = sqrt(dd); float nb = nube(p);
+      if (!sombra(p, l / e, e)) suma += paso * luzC[k] * (.0035 + nb * .30) * (tb - ta) / D * .085 * exp(-(del + t) * .05) * tot / w[k];
+    }
+    { float t = azar() * min(tm, 14.); vec3 p = ro + rd * t, l = clave - p; float dd = dot(l, l), e = sqrt(dd); float nb = nube(p); // la luz grande sobre el humo
+      if (nb > .01 && !sombra(p, l / e, e)) suma += paso * vec3(.10, .24, .62) * brillo * nb * min(tm, 14.) * .0058 / (1. + dd * .03) * exp(-t * .05); }
+    suma += paso * brilloEstelas(ro, rd, h.t, 1.) * (reb == 0 ? 1. : .8);
+    if (h.t > 59.) break;
+    paso *= tr; vec3 p = ro + rd * h.t, v = -rd;
+    if (suelo) { // piso mojado
+      vec2 u = p.xz * .35; float a = texture(ruido, vec3(u, .2)).r - .5, b = texture(ruido, vec3(u * 1.3 + .4, .7)).r - .5, m = smoothstep(.40, .62, texture(ruido, vec3(u * .5, .5)).r);
+      vec3 n = normalize(vec3(a * .10 + (azar() - .5) * .05, -1, b * .10 + (azar() - .5) * .05)); suma += paso * iluminar(p, vec3(0, -1, 0), v, vec3(.020), .15, .3, 1.) ;
+      float fr = .04 + .96 * pow(1. - max(dot(v, n), 0.), 5.); paso *= mix(.35, .9, m) * (fr + .10); ro = p + vec3(0, -.002, 0); rd = reflect(rd, n); if (rd.y > -.01) rd.y = -.01; rd = normalize(rd); continue;
+    }
+    if (h.id >= 1000) {
+      if (reb == 0) mascara = 1.;
+      float g = texture(trama, h.loc.xy * 1.7).g, tapa = smoothstep(-.6, -.95, h.nl.z); vec3 alb = mix(vec3(.036, .048, .080), vec3(.052, .082, .150), tapa) * (.75 + .5 * g); float ru = .30 + .15 * g;
+      vec3 n = normalize(h.n + (g - .5) * .05); suma += paso * iluminar(p, n, v, alb, .9, ru, 1.); float fr = .06 + .94 * pow(1. - max(dot(v, n), 0.), 5.);
+      suma += paso * cielo(reflect(rd, n)) * (fr + .10) * .8; float canto = 1. - tapa; canto *= smoothstep(.9, .5, abs(h.nl.z)) * step(.1, -h.nl.z); suma += paso * vec3(.10, .28, .75) * canto * .35; break;
+    }
+    // Bloque de concreto labrado: la trama en la cara, vetas a lo largo en los costados, y cantos gastados.
+    vec4 az = texelFetch(cajas, ivec2(4, h.id), 0); vec3 an = abs(h.nl); vec2 uv = an.z > .5 ? h.loc.xy : an.x > .5 ? h.loc.zy * vec2(.30, 1.) : h.loc.xz * vec2(1., .30); uv = uv * az.w + az.xy;
+    float e = 1. / 1024.; vec4 tx = texture(trama, uv); vec2 gr = vec2(texture(trama, uv + vec2(e, 0)).r - tx.r, texture(trama, uv + vec2(0, e)).r - tx.r);
+    vec3 du = an.x > .5 ? vec3(0, 0, 1) : vec3(1, 0, 0), dv = an.y > .5 ? vec3(0, 0, 1) : vec3(0, 1, 0); vec4 a0 = texelFetch(cajas, ivec2(1, h.id), 0), a1 = texelFetch(cajas, ivec2(2, h.id), 0), a2 = texelFetch(cajas, ivec2(3, h.id), 0); mat3 m = mat3(a0.xyz, a1.xyz, a2.xyz);
+    vec3 n = normalize(h.n - m * (du * gr.x + dv * gr.y) * 1.1), falta = h.med - abs(h.loc); falta += an * 9.; float orilla = min(falta.x, min(falta.y, falta.z)), gasto = smoothstep(.022, .0, orilla + (tx.g - .5) * .02);
+    float cara = an.z > .5 ? 1. : .42; vec3 alb = vec3(.60, .62, .66) * mix(.30, 1.15, tx.r) * cara * az.z; alb = mix(alb, vec3(.62, .66, .72), gasto * .55); float ao = mix(.75, 1., smoothstep(0., .08, orilla));
+    suma += paso * iluminar(p, n, v, alb, .22 * tx.r, .42, ao); break;
+  }
+  sale = vec4(min(suma, vec3(60)), mascara);
+}
+</script>
+<script id="fin" type="x-shader">#version 300 es
+precision highp float; uniform sampler2D a; uniform float k; out vec4 s; void main() { s = texelFetch(a, ivec2(gl_FragCoord.xy), 0) * k; }
+</script>
+<script type="module">
+const datos = await (await fetch('trabajo.json')).json(), bin = async n => await (await fetch(n)).arrayBuffer();
+const { ancho: W, alto: H, muestras, cuadros, fps, logo } = datos, lienzo = new OffscreenCanvas(W, H), g = lienzo.getContext('webgl2', { powerPreference: 'high-performance' });
+const avisa = t => fetch('aviso', { method: 'POST', body: String(t) }); window.onerror = (a, b, c) => avisa('ERROR ' + a + ' ' + c); window.onunhandledrejection = e => avisa('ERROR ' + e.reason);
+g.getExtension('EXT_color_buffer_float'); g.getExtension('OES_texture_float_linear'); g.getExtension('EXT_float_blend');
+const info = g.getExtension('WEBGL_debug_renderer_info'); await avisa('grafica: ' + g.getParameter(info.UNMASKED_RENDERER_WEBGL));
+function programa(id) {
+  const p = g.createProgram(); for (const [t, s] of [[g.VERTEX_SHADER, '#version 300 es\nvoid main(){gl_Position=vec4(vec2(gl_VertexID==1?3:-1,gl_VertexID==2?3:-1),0,1);}'], [g.FRAGMENT_SHADER, document.getElementById(id).textContent]]) {
+    const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) avisa('ERROR ' + g.getShaderInfoLog(o)); g.attachShader(p, o); }
+  g.linkProgram(p); if (!g.getProgramParameter(p, g.LINK_STATUS)) avisa('ERROR ' + g.getProgramInfoLog(p)); const u = {}; return { p, u: n => u[n] ??= g.getUniformLocation(p, n) };
+}
+function textura(tipo, w, h, d, int, fmt, t, dat, lineal, repite) {
+  const x = g.createTexture(); g.bindTexture(tipo, x); g.pixelStorei(g.UNPACK_ALIGNMENT, 1); d ? g.texImage3D(tipo, 0, int, w, h, d, 0, fmt, t, dat) : g.texImage2D(tipo, 0, int, w, h, 0, fmt, t, dat);
+  const mip = lineal && repite; if (mip) g.generateMipmap(tipo); g.texParameteri(tipo, g.TEXTURE_MIN_FILTER, mip ? g.LINEAR_MIPMAP_LINEAR : lineal ? g.LINEAR : g.NEAREST); g.texParameteri(tipo, g.TEXTURE_MAG_FILTER, lineal ? g.LINEAR : g.NEAREST);
+  for (const e of [g.TEXTURE_WRAP_S, g.TEXTURE_WRAP_T, g.TEXTURE_WRAP_R]) if (d || e !== g.TEXTURE_WRAP_R) g.texParameteri(tipo, e, repite ? g.REPEAT : g.CLAMP_TO_EDGE); return x;
+}
+const T2 = g.TEXTURE_2D, F = g.FLOAT, RF = g.RGBA32F, RGBA = g.RGBA, sdf = new Float32Array(await bin('sdf.bin')), LS = Math.sqrt(sdf.length / 8);
+const tex = { sdfA: textura(T2, LS, LS, 0, RF, RGBA, F, sdf.subarray(0, LS * LS * 4), true, false), sdfB: textura(T2, LS, LS, 0, RF, RGBA, F, sdf.subarray(LS * LS * 4), true, false),
+  trama: textura(T2, 1024, 1024, 0, g.RGBA8, RGBA, g.UNSIGNED_BYTE, new Uint8Array(await bin('trama.bin')), true, true), ruido: textura(g.TEXTURE_3D, 96, 96, 96, g.R8, g.RED, g.UNSIGNED_BYTE, new Uint8Array(await bin('ruido.bin')), true, true) };
+
+// ---------- La animación ----------
+const mezcla = (a, b, k) => a + (b - a) * k, corta = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), suave = (a, b, x) => { x = corta((x - a) / (b - a)); return x * x * (3 - 2 * x); };
+let sem = 20261223; const rnd = () => { sem = (sem + 0x6D2B79F5) | 0; let t = Math.imul(sem ^ (sem >>> 15), 1 | sem); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const mul = (a, b) => { const o = []; for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = a[i * 3] * b[j] + a[i * 3 + 1] * b[3 + j] + a[i * 3 + 2] * b[6 + j]; return o; };
+const giro = (x, y, z) => { const [a, b, c, d, e, f] = [Math.cos(x), Math.sin(x), Math.cos(y), Math.sin(y), Math.cos(z), Math.sin(z)]; return mul(mul([e, -f, 0, f, e, 0, 0, 0, 1], [c, 0, d, 0, 1, 0, -d, 0, c]), [1, 0, 0, 0, a, -b, 0, b, a]); }; // por filas
+const apl = (m, v) => [0, 1, 2].map(i => m[i * 3] * v[0] + m[i * 3 + 1] * v[1] + m[i * 3 + 2] * v[2]);
+const LARGO = 23, T_CIERRE = datos.cierre; // la cámara recorre 23 y frena en el lugar de la imagen de Joseph
+const eje = z => { const k = suave(-1, -9, z); return [1.15 * Math.sin(z * .33 + .4) * k, .55 * Math.sin(z * .27 + 2.2) * k]; };
+const camZ = t => -LARGO * Math.pow(1 - corta((t + .25) / (T_CIERRE + .15)), 2.05);
+// Los bloques de la imagen de Joseph: centro de la cara (en sus puntos), ancho, alto, distancia, largo, giro.
+const suyos = [[600, 2, 112, 58, 4.6, 1.3, .05, -.1], [867, 85, 122, 82, 4.3, 1.1, -.05, -.06], [1238, 102, 84, 88, 3.7, 1.5, -.16, 0], [570, 187, 92, 70, 6.2, 2, 0, 0], [190, 87, 92, 92, 7, 2.4, .05, 0], [205, 270, 112, 82, 4.6, 1.2, .14, 0],
+  [345, 390, 86, 64, 7, 1.4, .1, 0], [418, 213, 76, 64, 8, 2, 0, 0], [995, 402, 64, 50, 8.5, 1.5, -.1, 0], [1265, 405, 118, 106, 4.1, 1.3, -.1, .03], [1180, 290, 44, 72, 8, 2, 0, 0], [1117, 14, 110, 44, 6, 3, 0, 0], [165, 592, 175, 200, 2.25, 1.0, .34, -.03],
+  [408, 652, 118, 116, 3.3, .6, .20, -.04], [1105, 645, 140, 160, 2.75, .85, -.26, .02], [1155, 562, 92, 76, 5.2, 1.6, -.1, 0], [745, 552, 76, 70, 8, 1, 0, 0], [700, 720, 62, 62, 7, 1.4, 0, 0], [800, 706, 92, 82, 5.2, 1.4, 0, 0], [45, 410, 108, 130, 5.2, 2.2, .1, 0],
+  [1318, 622, 92, 116, 3.6, 1.8, -.2, 0], [290, 617, 26, 22, 14, 3, 0, 0], [75, 210, 18, 22, 16, 3, 0, 0]];
+const bloques = suyos.map(([u, v, w, h, z, l, gy, gx]) => ({ c: [(u - 672) / 1210 * z, (v - 378) / 1210 * z, z + l / 2], m: [w * z / 2420, h * z / 2420, l / 2], r: giro(gx, gy, 0), k: 1 }));
+for (let i = 0; i < 74; i++) { // los que se cruzan en el camino, alrededor del eje de la cámara
+  const z = -LARGO + 1.5 + (LARGO + .2) * ((i + rnd()) / 74), a = rnd() * 6.283, q = .95 + Math.pow(rnd(), 1.3) * 3.4, e = eje(z), w = .16 + rnd() * .34, h = .16 + rnd() * .34, l = .5 + rnd() * 1.6;
+  const c = [e[0] + Math.cos(a) * (q + w * .7), e[1] + Math.sin(a) * q * .72, z + l]; if (c[1] > 1.35) c[1] = 1.35 - rnd() * .3; if (z + 2 * l > .3 && Math.hypot(c[0], c[1]) < 2.2) c[2] -= 3.5;
+  bloques.push({ c, m: [w, h, l], r: giro((rnd() - .5) * .22, (rnd() - .5) * .34, (rnd() - .5) * .12), k: .8 + rnd() * .35 });
+}
+for (let i = 0; i < 16; i++) { const z = 9 + rnd() * 18, a = rnd() * 6.283, q = 2 + rnd() * 6; bloques.push({ c: [Math.cos(a) * q, Math.min(1.1, Math.sin(a) * q * .55), z], m: [.25 + rnd() * .35, .25 + rnd() * .35, 1 + rnd()], r: giro(0, (rnd() - .5) * .3, 0), k: .8 }); }
+const NB = bloques.length, bd = new Float32Array(NB * 5 * 4); bloques.forEach((b, i) => { const r = b.r, o = i * 20; bd.set([...b.c, Math.hypot(...b.m), r[0], r[3], r[6], b.m[0], r[1], r[4], r[7], b.m[1], r[2], r[5], r[8], b.m[2], rnd(), rnd(), b.k, .62], o); });
+tex.cajas = textura(T2, 5, NB, 0, RF, RGBA, F, bd, false, false);
+
+// Las luces azules: cada una es una curva en el tiempo; la estela son sus lugares de hace un momento.
+const NL = 6, NE = 26, centro = [0, 1, 2].map(i => logo.origen[i] + logo.ex[i] * .5 + logo.ey[i] * .5), CORTE = T_CIERRE - 1.15;
+const corre = [[-.6, 9.5, .62, 2.3, 0], [-1.6, 13, .85, -1.9, 2.2], [4.5, 1.2, .70, 1.6, 4.1], [-2.4, 12, .75, 2.6, 5.3], [8, .4, 1.0, -1.3, 1.2], [-4.6, 13, .9, 1.9, 3.3]]; // ventaja, rapidez, radio, vueltas, fase
+function luz(k, t) {
+  const [v, s, r, w, f] = corre[k], z = Math.min(camZ(t) + v + s * Math.max(t, 0) * .55, 5.4 + k * .4), e = eje(z), a = w * t + f, libre = [e[0] + Math.cos(a) * r, e[1] + Math.sin(a) * r * .62, z];
+  const m = suave(CORTE, CORTE + .75, t); if (m <= 0) return libre; // al final giran alrededor del logo y se meten en él
+  const b = f + (t - CORTE) * (4.2 + k * .35) * (w < 0 ? -1 : 1), rr = mezcla(1.15, .16, suave(CORTE + .35, T_CIERRE, t)), inc = .5 + k * .5, o = [Math.cos(b) * rr, Math.sin(b) * rr * Math.cos(inc), Math.sin(b) * rr * Math.sin(inc) * .8 - .12 + .42 * suave(T_CIERRE - .22, T_CIERRE - .02, t)]; // y quedan detrás, alumbrando por las rendijas
+  return libre.map((x, i) => mezcla(x, centro[i] + o[i], m));
+}
+const ld = new Float32Array(NL * NE * 4);
+
+// Las piezas: vienen de detrás de la cámara dando vueltas y encajan una por una.
+const llegan = datos.llegan, vuelo = .95, desde = [[-1.9, -.4, -3.4, 1.5, -2.2, .8], [-.7, -2.1, -3.8, -2.0, 1.1, -1.3], [1.3, -1.9, -3.4, 1.7, 1.5, 1.2], [.35, 1.6, -4.4, 2.6, -.9, .5], [-1.6, 1.7, -3.4, -1.4, -1.8, -1.0], [2.3, .4, -3.6, 1.3, 2.3, -.7]];
+function matrizPieza(i, t) {
+  const k = corta((t - llegan[i] + vuelo) / vuelo), e = 1 - Math.pow(1 - k, 2.6), q = 1 - e, golpe = t > llegan[i] ? Math.exp(-(t - llegan[i]) * 16) * Math.sin((t - llegan[i]) * 55) * .012 : 0, d = desde[i];
+  const c2 = datos.cajas[i], cm = [(c2[0] + c2[2]) / 2, (c2[1] + c2[3]) / 2, logo.alto / 2], M = [0, 1, 2].map(r => [logo.ex[r], logo.ey[r], logo.ez[r]]), cw = [0, 1, 2].map(r => M[r][0] * cm[0] + M[r][1] * cm[1] + M[r][2] * cm[2] + logo.origen[r]);
+  const R = giro(d[3] * q * 1.5, d[4] * q * 1.5, d[5] * q * 1.5), A = mul(R, M.flat()), lugar = [0, 1, 2].map(r => cw[r] + d[r] * q * (r == 2 ? 1 : .55 + .45 * q) + logo.ez[r] * golpe);
+  const s = [0, 1, 2].map(j => A[j] ** 2 + A[3 + j] ** 2 + A[6 + j] ** 2), inv = [0, 1, 2].map(j => [A[j] / s[j], A[3 + j] / s[j], A[6 + j] / s[j]]), tr = inv.map((f, j) => cm[j] - f[0] * lugar[0] - f[1] * lugar[1] - f[2] * lugar[2]); // ejes perpendiculares
+  return { v: k > 0.02 ? 1 : 0, m: [inv[0][0], inv[1][0], inv[2][0], 0, inv[0][1], inv[1][1], inv[2][1], 0, inv[0][2], inv[1][2], inv[2][2], 0, tr[0], tr[1], tr[2], 1] };
+}
+
+const P = programa('fs'), Q = programa('fin'), acum = textura(T2, W, H, 0, RF, RGBA, F, null, false, false), fa = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, fa); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, T2, acum, 0);
+const medio = textura(T2, W, H, 0, g.RGBA16F, RGBA, g.HALF_FLOAT, null, false, false), fm = g.createFramebuffer(); g.bindFramebuffer(g.FRAMEBUFFER, fm); g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, T2, medio, 0); g.viewport(0, 0, W, H);
+tex.estelas = textura(T2, NE, NL, 0, RF, RGBA, F, ld, false, false); g.bindVertexArray(g.createVertexArray());
+const espera = async () => { const s = g.fenceSync(g.SYNC_GPU_COMMANDS_COMPLETE, 0); g.flush(); for (;;) { const e = g.clientWaitSync(s, 0, 0); if (e === g.ALREADY_SIGNALED || e === g.CONDITION_SATISFIED) break; await new Promise(r => setTimeout(r, 1)); } g.deleteSync(s); };
+for (const n of cuadros) {
+  g.useProgram(P.p); g.bindFramebuffer(g.FRAMEBUFFER, fa); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT); g.enable(g.BLEND); g.blendFunc(g.ONE, g.ONE);
+  let u = 0; for (const [k, x] of Object.entries(tex)) { g.activeTexture(g.TEXTURE0 + u); g.bindTexture(k == 'ruido' ? g.TEXTURE_3D : T2, x); g.uniform1i(P.u(k), u++); } const ue = Object.keys(tex).indexOf('estelas');
+  g.uniform2f(P.u('res'), W, H); g.uniform1f(P.u('foc'), W * 1210 / 1344); g.uniform1i(P.u('nCajas'), NB); g.uniform1i(P.u('nPuntos'), NE); g.uniform1f(P.u('alto'), logo.alto); g.uniform4fv(P.u('pzCaja'), datos.cajas.flat());
+  for (let s = 0; s < muestras; s++) {
+    const t = (n + .5 * ((s * .6180339887) % 1)) / fps, z = camZ(t), e = eje(z), ade = eje(z + 2.5), qz = suave(-.5, -8, z), R = giro(-(ade[1] - e[1]) * .22, (ade[0] - e[0]) * .22, Math.sin(z * .21) * .20 * qz);
+    g.uniform1i(P.u('pasada'), s); g.uniform1f(P.u('tiempo'), t); g.uniform3f(P.u('camP'), e[0], e[1], z); g.uniformMatrix3fv(P.u('camR'), true, R);
+    g.uniform3f(P.u('clave'), e[0] - 1.6, e[1] - 1.9, z - 1.2); g.uniform1f(P.u('brillo'), 1.75 * suave(.0, .9, t));
+    const lp = [], lc = []; for (let k = 0; k < NL; k++) { const p = luz(k, t), f = (1.1 + .25 * Math.sin(k * 5.1)) * suave(.05, .5, t) * (1 - .62 * suave(CORTE + .3, T_CIERRE - .15, t)) * (1 - .45 * suave(T_CIERRE - .02, T_CIERRE + .10, t)); lp.push(...p); lc.push(.16 * f, .50 * f, 1.35 * f);
+      for (let j = 0; j < NE; j++) { const q = luz(k, t - Math.pow(j / NE, 1.25) * .62); ld.set([...q, Math.pow(1 - j / (NE - 1), 1.6)], (k * NE + j) * 4); } }
+    g.uniform3fv(P.u('luzP'), lp); g.uniform3fv(P.u('luzC'), lc); g.activeTexture(g.TEXTURE0 + ue); g.bindTexture(T2, tex.estelas); g.texSubImage2D(T2, 0, 0, 0, NE, NL, RGBA, F, ld);
+    const ms = [], vs = []; for (let i = 0; i < 6; i++) { const q = matrizPieza(i, t); ms.push(...q.m); vs.push(q.v); } g.uniformMatrix4fv(P.u('pzInv'), false, ms); g.uniform1fv(P.u('pzVis'), vs);
+    g.drawArrays(g.TRIANGLES, 0, 3); if (s % 4 == 3) await espera();
+  }
+  g.disable(g.BLEND); g.useProgram(Q.p); g.bindFramebuffer(g.FRAMEBUFFER, fm); g.activeTexture(g.TEXTURE0); g.bindTexture(T2, acum); g.uniform1i(Q.u('a'), 0); g.uniform1f(Q.u('k'), 1 / muestras); g.drawArrays(g.TRIANGLES, 0, 3);
+  const o = new Uint16Array(W * H * 4); g.readPixels(0, 0, W, H, RGBA, g.HALF_FLOAT, o); const er = g.getError(); if (er) avisa('ERROR gl ' + er); await fetch('cuadro/' + n, { method: 'POST', body: o });
+}
+await avisa('fin');
+</script>

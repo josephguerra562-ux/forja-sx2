@@ -139,6 +139,14 @@ enum : int
 	DELETE_REG_FREE_NO_WRITEBACK = 3
 };
 
+enum : u8
+{
+	XMM_FINITE = 1,
+	XMM_ZERO = 2, // +0
+	XMM_POSITIVE = 4, // the sign bit is clear
+	XMM_NEGATIVE = 8, // it is set
+};
+
 struct _xmmregs
 {
 	u8 inuse;
@@ -147,7 +155,9 @@ struct _xmmregs
 	u8 mode;
 	u8 needed;
 	u16 counter;
-	u8 finite; // 427 in the app: what it holds is a float that is no NaN nor infinity (iFPU.cpp, the FPU's registers only)
+	// 427 in the app: what it holds is a float that is no NaN nor infinity (iFPU.cpp, the FPU's registers only); 496: what else is known of it
+	// (the bits XMM_*), always written together.
+	u8 finite;
 };
 
 void _initXMMregs();
@@ -289,6 +299,10 @@ static __fi bool FPUINST_LIVETEST(u32 reg)
 /// Returns true if the register can be renamed into another.
 static __fi bool FPUINST_RENAMETEST(u32 reg)
 {
+	extern int g_forja_fast_add_active; // iR5900.cpp
+	extern bool ForjaFpuDirty(u32 reg); // iFPU.cpp
+	if (g_forja_fast_add_active >= 3) // 496 in the app: this looked at the marks of the EE's register of that number, not at the FPU's
+		return (!FPUINST_USEDTEST(reg) || !FPUINST_LIVETEST(reg)) && !ForjaFpuDirty(reg); // 501: a dirty one would be written to memory first
 	return (!EEINST_USEDTEST(reg) || !EEINST_LIVETEST(reg));
 }
 

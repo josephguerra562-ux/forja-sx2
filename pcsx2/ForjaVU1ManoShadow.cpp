@@ -155,6 +155,10 @@ namespace
 					bytes += p.chunks[c].size;
 					fits &= p.chunks[c].addr < 0x4000 && p.chunks[c].size <= 0x4000 - p.chunks[c].addr;
 				}
+				// 479 in the app: programs of the same microcode, one after another in the table, share its copy.
+				const Entry* const same_code = i != 0 && t[i - 1].chunks == p.chunks && s_count != 0 && s_all[s_count - 1].p == &t[i - 1] ? &s_all[s_count - 1] : nullptr;
+				if (same_code)
+					bytes = 0;
 				if (!fits || code + bytes > kMostCode)
 				{
 					printf("[vu1shadow] %s: no cabe en las tablas, queda al microVU\n", p.name);
@@ -163,7 +167,7 @@ namespace
 				Entry& e = s_all[s_count++];
 				e.p = &p;
 				e.gen = ~g_forja_vu1_micro_gen.load(std::memory_order_relaxed);
-				e.good = s_good + code;
+				e.good = same_code ? same_code->good : s_good + code;
 				code += bytes;
 				u8* at = &s_first[(p.start / 8) & 2047];
 				while (*at)
@@ -176,6 +180,12 @@ namespace
 		add(t, n);
 		n = 0;
 		t = ProgramsB(n);
+		add(t, n);
+		n = 0;
+		t = ProgramsC(n); // 479 in the app
+		add(t, n);
+		n = 0;
+		t = ProgramsD(n); // 481 in the app
 		add(t, n);
 		printf("[vu1shadow] %u programas a mano:", s_count);
 		for (u32 i = 0; i < s_count; i++)
@@ -308,24 +318,32 @@ namespace
 				std::memcpy(&b, VU1.Mem + i, 4);
 				same(fMem, static_cast<int>(i), a, b);
 			}
+		const Program& p = *e.p;
 		for (int v = 0; v < 32; v++)
-			for (int l = 0; l < 4; l++)
+			for (int l = 0; l < 4 && (!p.only_live || (p.live_vf >> v & 1)); l++)
 				same(fVF, v * 4 + l, s_copy.VF[v].UL[l], VU1.VF[v].UL[l]);
 		for (int v = 1; v < 16; v++)
-			same(fVI, v, s_copy.VI[v].US[0], VU1.VI[v].US[0]);
-		for (int l = 0; l < 4; l++)
-			same(fACC, l, s_copy.ACC.UL[l], VU1.ACC.UL[l]);
-		same(fQ, 0, s_copy.VI[REG_Q].UL, VU1.VI[REG_Q].UL);
-		same(fP, 0, s_copy.VI[REG_P].UL, VU1.VI[REG_P].UL);
-		same(fP, 1, s_copy.pending_p, VU1.pending_p);
-		same(fI, 0, s_copy.VI[REG_I].UL, VU1.VI[REG_I].UL);
-		same(fClip, 4, s_copy.VI[REG_CLIP_FLAG].UL, VU1.VI[REG_CLIP_FLAG].UL);
-		for (int i = 0; i < 4; i++)
-			same(fClip, i, s_copy.micro_clipflags[i], VU1.micro_clipflags[i]);
+			if (!p.only_live || (p.live_vi >> v & 1))
+				same(fVI, v, s_copy.VI[v].US[0], VU1.VI[v].US[0]);
+		if (!p.only_live)
+		{
+			for (int l = 0; l < 4; l++)
+				same(fACC, l, s_copy.ACC.UL[l], VU1.ACC.UL[l]);
+			same(fQ, 0, s_copy.VI[REG_Q].UL, VU1.VI[REG_Q].UL);
+			same(fP, 0, s_copy.VI[REG_P].UL, VU1.VI[REG_P].UL);
+			same(fP, 1, s_copy.pending_p, VU1.pending_p);
+			same(fI, 0, s_copy.VI[REG_I].UL, VU1.VI[REG_I].UL);
+			same(fI, 1, s_copy.VI[REG_R].UL, VU1.VI[REG_R].UL); // 479 in the app
+			same(fClip, 4, s_copy.VI[REG_CLIP_FLAG].UL, VU1.VI[REG_CLIP_FLAG].UL);
+			for (int i = 0; i < 4; i++)
+				same(fClip, i, s_copy.micro_clipflags[i], VU1.micro_clipflags[i]);
+			same(fKick, 1, r.div_flag, ForjaVU1ManoDivFlag());
+		}
 		same(fTPC, 0, s_copy.VI[REG_TPC].UL, VU1.VI[REG_TPC].UL);
-		same(fCycles, 0, static_cast<u32>(s_copy.cycle), static_cast<u32>(VU1.cycle));
+		// With only_live, about the same: they're only added up (Get_vuCycles, the log).
+		if (const u32 mine = static_cast<u32>(s_copy.cycle), its = static_cast<u32>(VU1.cycle); !p.only_live || (mine > its ? mine - its : its - mine) > 64 + its / 8)
+			same(fCycles, 0, mine, its);
 		same(fKick, 0, r.kick_vi & 0xffff, ForjaVU1ManoKickVI() & 0xffff);
-		same(fKick, 1, r.div_flag, ForjaVU1ManoDivFlag());
 		if (s_kicks_hand.n != s_kicks_mvu.n)
 			mark(fKick, 100, s_kicks_hand.n, s_kicks_mvu.n);
 		else if (s_kicks_hand.all != s_kicks_mvu.all)
@@ -353,25 +371,31 @@ namespace
 	// The program's run on vu. With microVU's clamps (vu1Overflow) or without them, which the program looks at, but not its extra ones; the
 	// rounding towards zero with denormals as zero. And the clip flag's four copies the same, as every run that gets to its E bit leaves
 	// them: after one cut short (its cycles) they aren't, and it's microVU that puts them right, also in a program without a CLIP.
-	FORJA_HOT bool Hand(const Program& p, VURegs& vu, bool live, KickLog* log, Run& r)
+	// 481 in the app: the settings are asked before anything else (Knows). A program they rule out never gets armed, and each of its runs
+	// went through the comparison's copy of the 16 KB first.
+	FORJA_HOT bool Knows(const Program& p)
 	{
 		const u32 mxcsr = EmuConfig.Cpu.VU1FPCR.bitmask;
 		if (CHECK_VU_EXTRA_OVERFLOW(1) || CHECK_VU_SIGN_OVERFLOW(1) || EmuConfig.Gamefixes.IbitHack || EmuConfig.Gamefixes.XgKickHack ||
-			EmuConfig.Gamefixes.VuAddSubHack || (mxcsr & 0xe040) != 0xe040) [[unlikely]]
+			EmuConfig.Gamefixes.VuAddSubHack || (mxcsr & 0xe040) != 0xe040 || (p.no_clamps && CHECK_VU_OVERFLOW(1))) [[unlikely]]
 		{
-			r.reason = kConfig;
 			static bool s_told = false;
 			if (!s_told)
 			{
 				s_told = true;
-				printf("[vu1shadow] ajustes que no sabe: límites extra %d, límites con signo %d, IbitHack %d, XgKickHack %d, VuAddSubHack %d, "
-					   "MXCSR %04x\n",
-					CHECK_VU_EXTRA_OVERFLOW(1) ? 1 : 0, CHECK_VU_SIGN_OVERFLOW(1) ? 1 : 0, EmuConfig.Gamefixes.IbitHack ? 1 : 0,
+				printf("[vu1shadow] ajustes que no sabe: límites %d, límites extra %d, límites con signo %d, IbitHack %d, XgKickHack %d, "
+					   "VuAddSubHack %d, MXCSR %04x\n",
+					CHECK_VU_OVERFLOW(1) ? 1 : 0, CHECK_VU_EXTRA_OVERFLOW(1) ? 1 : 0, CHECK_VU_SIGN_OVERFLOW(1) ? 1 : 0, EmuConfig.Gamefixes.IbitHack ? 1 : 0,
 					EmuConfig.Gamefixes.XgKickHack ? 1 : 0, EmuConfig.Gamefixes.VuAddSubHack ? 1 : 0, mxcsr);
 				fflush(stdout);
 			}
 			return false;
 		}
+		return true;
+	}
+	FORJA_HOT bool Hand(const Program& p, VURegs& vu, bool live, KickLog* log, Run& r)
+	{
+		const u32 mxcsr = EmuConfig.Cpu.VU1FPCR.bitmask;
 		const __m128i clips = _mm_cmpeq_epi32(_mm_loadu_si128(reinterpret_cast<const __m128i*>(vu.micro_clipflags)),
 			_mm_set1_epi32(static_cast<int>(vu.VI[REG_CLIP_FLAG].UL)));
 		if (_mm_movemask_epi8(clips) != 0xffff) [[unlikely]]
@@ -478,6 +502,12 @@ bool ForjaVU1ManoShadow(u32 run_cycles, u32 top, u32 itop, u32 start_pc)
 		Report(false);
 	if (e.off)
 		return false;
+	if (!Knows(*e.p)) [[unlikely]] // 481 in the app
+	{
+		s.left++;
+		s.reasons[kConfig]++;
+		return false;
+	}
 	const int mode = g_forja_vu1_mano_shadow.load(std::memory_order_relaxed);
 	s_pick = s_pick * 1664525u + 1013904223u;
 	const u32 pick = s_pick >> 12; // 20 bits

@@ -312,10 +312,52 @@ __fi void gifInterrupt()
 	GIF_LOG("GIF DMA End QWC in fifo %x (%x) APATH = %x OPH = %x state = %x", gifRegs.stat.FQC, gif_fifo.fifoSize, gifRegs.stat.APATH, gifRegs.stat.OPH, gifUnit.gifPath[GIF_PATH_3].state);
 }
 
+// 492 in the app, "GIF por piezas" ([Forja] GIFPiezas): with IMT set, a transfer of up to 64 quadwords goes 8 at a time, and since the 306
+// those pieces run one after the other in the same event scan and at the same PS2 cycle: the split no longer spaces them, it only repeats
+// the whole round for each (Bully: ~5 % of the EE thread). So the pieces that fall inside the GIF tag already open go in one, but the last
+// (the tag's end, its EOP and the masks as always), only where each of them would have joined: no other path at work, nothing in the FIFO,
+// no other DMA nor counter due by then, no SIGNAL among them, and from main memory (the scratchpad wraps every 16 KB).
+extern int g_forja_gif_piezas;
+extern bool ForjaGifStepWouldJoin(s32 ecycle); // R5900.cpp
+extern void ForjaGifStepsJoined(u32 pieces); // ditto
+u64 g_forja_gif_rondas = 0; // rounds that sent something
+u64 g_forja_gif_fundidas = 0; // rounds saved
+static u32 s_forja_gif_cuenta = 0; // the quadwords the last one's time is asked for (0: all it sent)
+
+static u32 ForjaGifPiece(const u8* pMem, u32 qwc)
+{
+	const Gif_Path& path = gifUnit.gifPath[GIF_PATH_3];
+	u32 left = 0; // what the open tag still needs
+	const bool ad = path.gifTag.isValid && path.gifTag.hasAD;
+	if (ad)
+		left = path.curOffset == path.curSize ? path.gifTag.nLoop * path.gifTag.nRegs - path.gifTag.nRegIdx : 0;
+	else if (!path.gifTag.isValid && path.curSize >= path.curOffset + 16 &&
+			 std::memcmp(&path.gifTag.tag, &path.buffer[path.curOffset], 16) == 0) // read already, short of data: not an older one
+		left = (16 + path.gifTag.len - (path.curSize - path.curOffset)) / 16;
+	if (left <= 16 || left > 0x80000)
+		return 8;
+	const u32 n = (std::min(qwc, left) - 1) & ~7u;
+	if (n <= 8 || gifch.madr >= 0x10000000u || gif_fifo.fifoSize || gifUnit.gsSIGNAL.queued || dmacRegs.ctrl.MFD == MFD_GIF || dmacRegs.ctrl.STD == STD_GIF ||
+		gifRegs.ctrl.PSE || gifUnit.checkPaths(true, true, false) || !ForjaGifStepWouldJoin(8 * BIAS + 2))
+		return 8;
+	if (ad)
+	{
+		for (u32 i = 0; i < n; i++)
+			if (pMem[i * 16 + 8] == GIF_A_D_REG_SIGNAL)
+				return 8;
+	}
+	g_forja_gif_fundidas += n / 8 - 1;
+	ForjaGifStepsJoined(n / 8 - 1);
+	s_forja_gif_cuenta = 8;
+	return n;
+}
+
 static u32 WRITERING_DMA(u32* pMem, u32 qwc)
 {
 	const u32 originalQwc = qwc;
 	s_forja_gif_to_gs = false; // 306 in the app
+	s_forja_gif_cuenta = 0; // 492 in the app
+	g_forja_gif_rondas++;
 
 	if (gifRegs.stat.IMT)
 	{
@@ -325,6 +367,8 @@ static u32 WRITERING_DMA(u32* pMem, u32 qwc)
 		// Use Wallace and Gromit Project Zoo or The Suffering for testing
 		if (qwc > 64)
 			qwc = qwc * 0.5f;
+		else if (qwc > 16 && g_forja_gif_piezas && g_forja_ahorro_on)
+			qwc = ForjaGifPiece(reinterpret_cast<const u8*>(pMem), qwc); // 492 in the app
 		else
 			qwc = std::min(qwc, 8u);
 	}
@@ -367,7 +411,7 @@ static __fi void GIFchain()
 	}
 
 	const int transferred = WRITERING_DMA((u32*)pMem, gifch.qwc);
-	gif.gscycles += transferred * BIAS;
+	gif.gscycles += (s_forja_gif_cuenta ? std::min<int>(transferred, s_forja_gif_cuenta) : transferred) * BIAS; // 492: the last piece's
 
 	if (!gifUnit.Path3Masked() || (gif_fifo.fifoSize < 16))
 	{

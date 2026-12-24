@@ -26,10 +26,13 @@
 #include <ucontext.h>
 #include <unistd.h>
 
+bool vtlb_ForjaMisalignedQuad(int signal, unsigned int trap, uptr code_address); // pcsx2/vtlb.cpp (495 in the app)
+
 namespace BuildVersion
 {
 	const char* GitRev = "FORJASX2-1.00 (base PS4SX2-EMU-1.00)";
 }
+std::atomic<u32> g_forja_state_loads{0}; // 527 in the app: save states loaded (main.cpp, ForjaScriptsVsync)
 namespace Host
 {
 	void OnAchievementsLoginRequested(Achievements::LoginRequestReason) {}
@@ -37,7 +40,7 @@ namespace Host
 	void OnAchievementsHardcoreModeChanged(bool) {}
 	void OnAchievementsLoginSuccess(const char*, u32, u32, u32) {}
 	void OnSaveStateLoading(std::string_view) {}
-	void OnSaveStateLoaded(std::string_view, bool) {}
+	void OnSaveStateLoaded(std::string_view, bool) { g_forja_state_loads.fetch_add(1, std::memory_order_relaxed); }
 	void OnSaveStateSaved(std::string_view) {}
 	void SetMouseMode(bool, bool) {}
 } // namespace Host
@@ -80,6 +83,12 @@ namespace PageFaultHandler
 			if (!s_in_exception_handler)
 			{
 				s_in_exception_handler = true;
+#if defined(PCSX2_PS4_VM_BOOT_JIT)
+				const u32 trap = static_cast<u32>(ReadOrbisMcontext(context, 0x80));
+				if (vtlb_ForjaMisalignedQuad(signal, trap, reinterpret_cast<uptr>(exception_pc))) // 495 in the app
+					result = HandlerResult::ContinueExecution;
+				else
+#endif
 				result = HandlePageFault(exception_pc, exception_address, is_write);
 				s_in_exception_handler = false;
 			}

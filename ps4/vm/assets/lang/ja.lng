@@ -523,6 +523,9 @@ tr: 内部解像度：  < %ux >  （ネイティブ）
 es: Resolución interna:  < %ux >
 tr: 内部解像度：  < %ux >
 
+es: Resolución interna:  < %ux >  (bajó sola desde %ux)
+tr: 内部解像度：  < %ux >  (%ux から自動で下げました)
+
 es: Relación de aspecto:  < %s >
 tr: アスペクト比：  < %s >
 
@@ -796,8 +799,8 @@ tr: X  ·  スロット
 es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
 tr: ゲームを測定・改善するための実験機能（テスト中）。何をするかわからない項目はそのままにしてください。
 
-es: Resolución: 1x-%ux (3x o más es experimental y solo para PS4 Pro).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
-tr: 解像度：1x-%ux（3x以上は実験的でPS4 Pro専用）。   「画面」と「パフォーマンス」の変更はこのゲームだけに保存されます。
+es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
+tr: 解像度：1x-%ux（3x以上は実験的）。   「画面」と「パフォーマンス」の変更はこのゲームだけに保存されます。
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1：別のセクション     上/下：選ぶ     左/右：値やスロットを変える
