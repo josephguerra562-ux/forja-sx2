@@ -10,7 +10,7 @@ generation, PS2 DVD copying and an in-app updater. It is still in testing: every
 stutters, audio dropouts or crashes.
 
 - **Download:** the recommended version is the one marked **Latest** in
-  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.11.pkg`.
+  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.12.pkg`.
   It has been tested on a PS4 Pro (stable channel). The "Pre-release" builds, titled "Versión de prueba, no usar", are
   published automatically with every change and may break (testing channel). Please do not use them unless you are helping test.
 - **Install and use:** the full guide is in Spanish, [LEEME_FORJA_SX2.md](LEEME_FORJA_SX2.md) (installation, folders,
@@ -27,7 +27,7 @@ This is an independent project, not affiliated with Sony or the PCSX2 team. Cred
 Measured on a single PS4 Pro with Boost Mode on, at 2x internal resolution unless stated otherwise; a base PS4 or a Slim is slower and has not been measured. The recommended settings ship
 in each game's factory profile (`resources/perfiles/`); whatever you change in the L3+R3 menu overrides them.
 
-| Status | Game | Region | How it runs (1.11) |
+| Status | Game | Region | How it runs (1.12) |
 |---|---|---|---|
 | Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 60 FPS at 100 % in a 60 Hz game, 50 FPS at 100 % if you choose 50 Hz when the game starts. Set to 3x, it lowers itself to 2x. Short stretches at 30 FPS while moving, and it takes a while to settle after each start. |
 | Playable | Bully | USA (SLUS-21269) | 60 FPS at 100 % at the school's gate, 46-55 FPS at 100 % in the heavy places, with a few short dips. |
@@ -41,9 +41,10 @@ in each game's factory profile (`resources/perfiles/`); whatever you change in t
 | Playable | Crash Nitro Kart | PAL (SLES-51511) | 50 FPS at 100 % in the menu. The game draws 25 FPS in races. Only its first screens were checked again with 1.11. |
 | Playable | Need for Speed Most Wanted | PAL (SLES-53559) | 50 FPS at 100 % in a race and in the race menu. |
 | Playable | Mortal Kombat Armageddon | PAL (SLES-54156) | 50 FPS at 100 % in fights. |
+| Playable | Black | PAL (SLES-53886) | 25 FPS at 100 % from the start and in the first mission: the game's own cap. |
 | Playable | Mega Man X Command Mission | USA (SLUS-20903) | 30 FPS at 100 % in the first scenes. |
 
-What changed in 1.11, how it was done and what could not be done: [CAMBIOS_1.11.md](CAMBIOS_1.11.md) (in Spanish). The previous version: [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+What changed in 1.12: [CAMBIOS_1.12.md](CAMBIOS_1.12.md) (in Spanish). The previous versions: [CAMBIOS_1.11.md](CAMBIOS_1.11.md) and [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 Tried another game? Tell us in **#juegos-probados** on the [Discord](https://discord.gg/YVCQF5XFFd) or open an issue with the game, its region and serial, how it ran (FPS and speed from the overlay) and that
 session's `logs/sesiones` folder.
@@ -116,7 +117,7 @@ For a physical PS2 DVD, open **Disc**, wait for detection, and press **Cross** t
 
 The emulator menu includes **Resume game**, **Internal resolution**, **Aspect ratio**, **Performance overlay**, **Return to main menu**, and **Exit application**. Returning to the library closes the current game session.
 
-Internal resolution ranges from **1× to 4×**. **3× and above are experimental; 4× is offered only on a PS4 Pro with Boost Mode.** A higher rendering resolution does not improve emulation speed; start at 1× when diagnosing performance.
+Internal resolution ranges from **1× to 4×**. **3× and above are experimental, and slow on a PS4 or a Slim in most games.** A higher rendering resolution does not improve emulation speed; start at 1× when diagnosing performance.
 
 ## Building
 

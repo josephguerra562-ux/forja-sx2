@@ -131,6 +131,8 @@ namespace ForjaIop
 		u64 s_larga_ticks = 8000000;
 		u32 s_cruces = 0;
 		std::atomic<u32> s_ajenos{0}; // calls from a third thread
+		std::atomic<u32> s_tarjeta{0}; // 539 in the app: uses of a memory card, counted; the EE looks at it in Sondeo
+		double s_tarjeta_hasta = 0.0; // the EE's: no thread until this second of the game
 
 		void ContarAjeno(const char* donde)
 		{
@@ -554,6 +556,19 @@ namespace ForjaIop
 		}
 	}
 
+	void Tarjeta(bool datos)
+	{
+		static u64 s_ultima = 0; // the IOP's
+		const u64 ahora = Ahora();
+		const bool uso = datos || ahora - s_ultima > s_larga_ticks * 1000; // 5 s
+		s_ultima = ahora;
+		if (!uso)
+			return;
+		s_tarjeta.fetch_add(1, std::memory_order_relaxed);
+		if (EnHilo() && s_pila.EsLaMia())
+			s_p.Avisar(kAvisoTarjeta);
+	}
+
 	void Tocado()
 	{
 		if (EnHilo())
@@ -587,6 +602,11 @@ namespace ForjaIop
 		{
 			VMManager::SetPaused(true);
 			Cpu->ExitExecution();
+		}
+		if (avisos & kAvisoTarjeta) // 539 in the app: now, not at the next poll
+		{
+			Salir(nullptr);
+			cpuSetNextEventDelta(48); // what the IOP owes, soon
 		}
 	}
 
@@ -659,6 +679,7 @@ namespace ForjaIop
 		if (juego_nuevo)
 		{
 			s_ultimo = 0.0;
+			s_tarjeta_hasta = 0.0;
 			s_veto = nullptr;
 			s_cruces = 0;
 		}
@@ -684,6 +705,16 @@ namespace ForjaIop
 			s_veto = nullptr;
 			s_cruces = 0;
 		}
+		// 539 in the app: the game uses a memory card.
+		static u32 s_tarjeta_vista = 0;
+		const u32 tarjeta = s_tarjeta.load(std::memory_order_relaxed);
+		if (tarjeta != s_tarjeta_vista)
+		{
+			s_tarjeta_vista = tarjeta;
+			if (segundos >= s_tarjeta_hasta && segundos >= kArranque)
+				ProbeLog("IOP parallel (336): the game uses a memory card: the IOP in the EE's thread until 3 s after\n");
+			s_tarjeta_hasta = segundos + 3.0;
+		}
 		const bool ps2 = PSXCLK == 36864000 && !(psxHu32(HW_ICFG) & (1 << 3));
 		if (EnHilo())
 		{
@@ -702,7 +733,7 @@ namespace ForjaIop
 			}
 		}
 		u8 quiere = 0;
-		if (ps2 && !s_veto && segundos >= kArranque && s_corrido >= kTrasEstado)
+		if (ps2 && !s_veto && segundos >= kArranque && s_corrido >= kTrasEstado && segundos >= s_tarjeta_hasta)
 		{
 			const bool hilo = modo == 2 || modo == 4 || modo == 5 || (modo == 3 && g_lado_pedido.load(std::memory_order_relaxed) != 0);
 			quiere = modo == 1 ? kMidiendo : hilo ? kEnHilo : 0;

@@ -131,6 +131,7 @@ namespace MemcardBusy
 	extern void Decrement();
 	extern void SetBusy();
 	extern bool IsBusy();
+	extern bool WritingNow(); // 537 in the app: a write or an erase in the last half second of the game
 	extern void ClearBusy();
 	extern void CheckSaveStateDependency();
 }

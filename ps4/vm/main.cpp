@@ -34,6 +34,7 @@
 #include "R3000A.h"
 #include "IPU/IPU.h"
 #include "IPU/IPU_MultiISA.h"
+#include "SIO/Memcard/MemoryCardFile.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
 #include "SIO/Pad/PadDualshock2.h"
@@ -228,7 +229,7 @@ static const char* ConsoleName()
 		return "PS4 Pro sin el Modo Boost";
 	return "PS4 normal o Slim";
 }
-// Compilation 59: for VMManager.cpp (LoadCoreSettings), which keeps a slow console at 3x at most. True until measured.
+// For GameMenu.cpp. True until measured.
 bool g_forja_console_fast_cpu = true;
 
 static void MeasureConsoleCpu()
@@ -1871,11 +1872,11 @@ static void ReadGameResolution()
 	ProbeLog("GS image options: deinterlace=%d texture_filter=%d cycle_skip=%d\n", static_cast<int>(GSConfig.InterlaceMode),
 		static_cast<int>(GSConfig.TextureFiltering), EmuConfig.Speedhacks.EECycleSkip * 4 + EmuConfig.Speedhacks.EECycleSkipQuarters);
 	MTGS::RunOnGSThread([]() {
-		// Compilation 59: 4x only on a fast console (a PS4 Pro with Boost Mode). A PS4 or a Slim (or a Pro without Boost Mode) has
-		// ~25 % less CPU and half the GPU. 511 in the app: 3x for them too (2x until then); "the resolution gives way" (464, below)
-		// takes it to 2x by itself where the GPU is full and the game under its speed. The same limit in VMManager.cpp.
+		// 538 in the app: 4x in every console (a PS4, a Slim or a Pro without Boost Mode: 2x since the compilation 59, 3x since the 511; ~25 %
+		// less CPU and half the GPU). "The resolution gives way" (464, below) takes it down to 2x, a step at a time, where the GPU is full and
+		// the game under its speed.
 		s_max_game_upscale = (g_gs_device && GSIsHardwareRenderer()) ?
-			std::clamp(GSGetMaxUpscaleMultiplier(g_gs_device->GetMaxTextureSize()), 1u, s_console_fast_cpu ? 4u : 3u) : 1u;
+			std::clamp(GSGetMaxUpscaleMultiplier(g_gs_device->GetMaxTextureSize()), 1u, 4u) : 1u;
 		const float configured = GSConfig.UpscaleMultiplier;
 		// A corrupted/uninitialized value must never be exposed as a 68x or 20x
 		// menu choice. The launcher intentionally exposes only 1x..4x.
@@ -5667,7 +5668,7 @@ static bool PlayerFileHasOwnSettings(const std::string& path)
 }
 
 // Compilation 61: "Ajustes recomendados" used at once, with the VM paused (the L3+R3 menu). As Restablecer, but the picture
-// the player chose stays (resolution and aspect: the profiles leave them to the console, up to 3x on a PS4 and 4x on a Pro).
+// the player chose stays (resolution and aspect: the profiles leave them to the console, up to 4x).
 // False when the game has no recommended settings: then the player's own stay as they are.
 static bool ApplyRecommendedProfile()
 {
@@ -10892,6 +10893,8 @@ void VMHostPoll()
 		{
 			VMManager::SetPaused(true);
 		}
+		ForjaIop::Juntar(ForjaIop::kOtros); // 536 in the app: a game saved just before the menu, and the app closed from it, lost that save
+		FileMcd_FlushNow("menu");
 		ProbeLog("pause step: SetPaused done dur_ms=%.2f state=%d\n",
 			Common::Timer::ConvertValueToMilliseconds(Common::Timer::GetCurrentValue() - setpause_t0),
 			static_cast<int>(VMManager::GetState()));
@@ -11698,6 +11701,9 @@ static void* RunVM(void*)
 		settings->SetBoolValue("EmuCore/Speedhacks", "vuThread", false);
 		settings->SetIntValue("EmuCore/Speedhacks", "EECycleRate", 0);
 		settings->SetIntValue("EmuCore/Speedhacks", "EECycleSkip", 0);
+		// 536 in the app: PS1 games only see PS1 cards (128 KB), and both slots always had a PS2 one.
+		settings->SetStringValue("MemoryCards", "Slot1_Filename", "Mcd001-PS1.mcd");
+		settings->SetStringValue("MemoryCards", "Slot2_Filename", "Mcd002-PS1.mcd");
 #if defined(PCSX2_PS4_VM_BOOT_JIT)
 		g_ps4_skip_smc_checks = false;
 		g_ps4_bytecopy_fusion = false;

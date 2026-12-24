@@ -3,7 +3,7 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
-**Lo nuevo de la 1.11,** cómo se hizo y lo que no se pudo: [CAMBIOS_1.11.md](CAMBIOS_1.11.md). Lo de la anterior: [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+**Lo nuevo de la 1.12:** [CAMBIOS_1.12.md](CAMBIOS_1.12.md). Lo de las anteriores: [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
@@ -129,8 +129,8 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     la imagen, el sonido y los controles solo los ves tú.
 - **Todo lo que cambies en L3+R3 se guarda solo para ese juego** (como las propiedades por juego de Dolphin), menos el
   contador de FPS. Se aplica al instante:
-  - **Resolución interna** y **relación de aspecto**. Desde la 1.11, 3x está en todas las consolas (4x, solo en la PS4 Pro con el Modo Boost) y la resolución
-    cede: si la gráfica está llena y el juego se frena, baja un paso sola hasta que cierres el juego, nunca a menos de 2x. El menú lo avisa ("bajó sola
+  - **Resolución interna** y **relación de aspecto**. Desde la 1.12, hasta 4x está en todas las consolas (3x desde la 1.11; en una PS4 normal o Slim no lo hemos
+    probado) y la resolución cede: si la gráfica está llena y el juego se frena, baja un paso sola hasta que cierres el juego, nunca a menos de 2x. El menú lo avisa ("bajó sola
     desde 3x"), lo que elegiste queda guardado y, si la subes a mano, se respeta.
   - **Velocidad del CPU de la PS2:** de 27 % a 130 %. De fábrica, **100 %** en todos los juegos. Menos % = menos trabajo para la PS4, pero el
     juego puede perder cuadros o ir en cámara lenta. Déjala como viene salvo que un juego no llegue a su velocidad. En Bully y GTA San Andreas, desde

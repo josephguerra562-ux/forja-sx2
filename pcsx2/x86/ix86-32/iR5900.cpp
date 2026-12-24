@@ -150,8 +150,11 @@ std::atomic<bool> g_forja_ee_esperas{false};
 static bool s_forja_esperas_active = false; // the mode of the blocks in the buffer
 static bool s_forja_espera; // this block jumps back to the start of a wait
 static ForjaEsperas::Bucle s_forja_espera_bucle;
+static ForjaEsperas::Lugar s_forja_espera_lugares[256]; // 535 in the app: one for each jump back in the buffer; the EE's thread only
+static u32 s_forja_espera_usados = 0;
+static ForjaEsperas::Lugar* s_forja_espera_lugar; // of this block
 u64 g_forja_ee_saltados = 0; // 491 in the app: the PS2 cycles gone over in the waits below, not run (HostVM.cpp, "EE work (491)")
-u64 g_forja_espera_vueltas = 0, g_forja_espera_saltos = 0; // rounds that got to the check, and how many went on to the next event
+u64 g_forja_espera_vueltas = 0, g_forja_espera_saltos = 0; // looks at a round (535: not every round), and how many went on to the next event
 std::atomic<u32> g_forja_espera_bloques{0};
 
 u64 g_ps4_multiblock_wait_blocks = 0;
@@ -2247,6 +2250,7 @@ static void recResetRaw()
 			s_forja_trace_mode >= 2 ? ", likely ones too" : "");
 #endif
 	s_forja_esperas_active = g_forja_ee_esperas.load(std::memory_order_relaxed); // 407 in the app: likewise
+	s_forja_espera_usados = 0; // 535 in the app
 	ForjaCodeAheadOnReset(); // compilation 132
 
 	if (CHECK_EXTRAMEM != extraRam)
@@ -3488,21 +3492,37 @@ static bool ForjaEsperaCarga(u32 address, u32 bytes, u64& value)
 	return true;
 }
 
+// 535 in the app: a store of the round done again, of a function it calls. Only one that leaves RAM or the scratchpad as they are.
+static bool ForjaEsperaGuarda(u32 address, u32 bytes, u64 value)
+{
+	using namespace vtlb_private;
+	const VTLBVirtual mapping = vtlbdata.vmap[address >> VTLB_PAGE_BITS];
+	if (mapping.isHandler(address))
+		return false;
+	const uptr host = mapping.assumePtr(address);
+	if (host - reinterpret_cast<uptr>(eeMem->Main) >= Ps2MemSize::ExposedRam && host - reinterpret_cast<uptr>(eeMem->Scratch) >= Ps2MemSize::Scratch)
+		return false;
+	return std::memcmp(reinterpret_cast<const void*>(host), &value, bytes) == 0;
+}
+
 // The jump back of a wait: if one round more from here would leave everything as it is, the EE's time goes on to the next event, as the
 // single-block wait loops do (s_nBlockFF); if not (what it waits for came, or this round has something to do), the game goes on as it is.
-static void ForjaEsperaSigue(u32 inicio, u32 salto)
+static void ForjaEsperaSigue(ForjaEsperas::Lugar* lugar)
 {
-	++g_forja_espera_vueltas;
+	lugar->faltan = 0;
 	if (cpuRegs.nextEventCycle <= cpuRegs.cycle)
 		return;
+	++g_forja_espera_vueltas;
 	ForjaEsperas::Bucle loop;
-	loop.inicio = inicio;
-	loop.salto = salto;
-	loop.n = (salto - inicio) / 4 + 2;
+	loop.inicio = lugar->inicio;
+	loop.salto = lugar->salto;
+	loop.n = (loop.salto - loop.inicio) / 4 + 2;
 	u64 gpr[32];
 	for (u32 r = 0; r < 32; r++)
 		gpr[r] = cpuRegs.GPR.r[r].UD[0];
-	if (!ForjaEsperas::Repite(loop, gpr, ForjaEsperaLee, ForjaEsperaCarga))
+	const bool si = ForjaEsperas::Repite(loop, gpr, ForjaEsperaLee, ForjaEsperaCarga, ForjaEsperaGuarda);
+	ForjaEsperas::Descanso(*lugar, si); // 535 in the app: the next look, after some rounds if this one was for nothing
+	if (!si)
 		return;
 	g_forja_ee_saltados += cpuRegs.nextEventCycle - cpuRegs.cycle; // 491 in the app
 	cpuRegs.cycle = cpuRegs.nextEventCycle;
@@ -3867,7 +3887,10 @@ static void ForjaShortBranchTest(u32 newpc)
 	if (EmuConfig.Speedhacks.WaitLoop && s_forja_espera && newpc == s_branchTo) // the 407's
 	{
 		ForjaCycleAdd(x86Emitter::r11);
-		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto);
+		xSUB(ptr32[&s_forja_espera_lugar->faltan], 1); // 535 in the app: a place that said no rests some rounds
+		xForwardJNS32 descansa;
+		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_lugar);
+		descansa.SetTarget();
 		xTEST(x86Emitter::r11, x86Emitter::r11);
 		ForjaShortLink(newpc, Jcc_Signed);
 	}
@@ -3932,7 +3955,10 @@ static void iBranchTest(u32 newpc)
 	if (EmuConfig.Speedhacks.WaitLoop && s_forja_espera && newpc == s_branchTo) // 407 in the app
 	{
 		ForjaCycleAdd(ptr64[&cpuRegs.cycle]);
-		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto);
+		xSUB(ptr32[&s_forja_espera_lugar->faltan], 1); // 535 in the app, as above
+		xForwardJNS32 descansa;
+		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_lugar);
+		descansa.SetTarget();
 		if (g_forja_cycle_reg_active)
 		{
 			xMOV(r11, ptr64[&cpuRegs.cycle]); // the loop's first block is linked below: it takes the counter from r11
@@ -5948,7 +5974,18 @@ StartRecomp:
 	if (s_forja_esperas_active && !s_nBlockFF && !s_ps4_multiblock_wait && s_branchTo < startpc && s_nEndBlock >= startpc + 8 &&
 		ForjaEsperas::Analiza(s_branchTo, s_nEndBlock - 8, ForjaEsperaLee, s_forja_espera_bucle))
 	{
-		s_forja_espera = true;
+		// 535 in the app: its place, the same one when the block is translated again. No room left: the loop goes as the game's.
+		u32 k = 0;
+		while (k < s_forja_espera_usados &&
+			   (s_forja_espera_lugares[k].salto != s_forja_espera_bucle.salto || s_forja_espera_lugares[k].inicio != s_forja_espera_bucle.inicio))
+			k++;
+		if (k < std::size(s_forja_espera_lugares))
+		{
+			s_forja_espera = true;
+			s_forja_espera_lugar = &s_forja_espera_lugares[k];
+			*s_forja_espera_lugar = {0, 0, s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto};
+			s_forja_espera_usados = std::max(s_forja_espera_usados, k + 1);
+		}
 		if (g_forja_espera_bloques.fetch_add(1, std::memory_order_relaxed) < 24)
 			Console.WriteLn("Wait loop (407 in the app): 0x%08x-0x%08x, %u instructions%s", s_forja_espera_bucle.inicio, s_forja_espera_bucle.salto,
 				s_forja_espera_bucle.n, s_forja_espera_bucle.llamada ? ", some rounds call" : "");

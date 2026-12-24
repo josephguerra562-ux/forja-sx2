@@ -39,7 +39,7 @@ bool Sio0::Initialize()
 			mcds[i][j].term = 0x55;
 			mcds[i][j].port = i;
 			mcds[i][j].slot = j;
-			mcds[i][j].FLAG = 0x08;
+			mcds[i][j].FLAG = 0x00; // 537 in the app: what was always sent; 0x08 after a state with another card (Sio2::DoState)
 			mcds[i][j].autoEjectTicks = 0;
 		}
 	}
@@ -183,7 +183,7 @@ void Sio0::SetTxData(u8 cmd)
 				{
 					this->sioCommand = cmd;	
 					SetAcknowledge(true);
-					SetRxData(this->flag);
+					SetRxData(mcd->FLAG); // 537 in the app
 				}
 				else
 				{

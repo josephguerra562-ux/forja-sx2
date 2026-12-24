@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include "SIO/Memcard/ForjaMcdFormat.h"
 #include "SIO/Memcard/ForjaMcdRepair.h"
 #include "SIO/Memcard/MemoryCardFile.h"
 
@@ -29,6 +30,13 @@
 
 #include <atomic>
 #include <unistd.h>
+#if defined(PCSX2_PS4)
+#include "ps4/core/ThreadAffinityPS4.h"
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <pthread.h>
+#endif
 #if !defined(PCSX2_PS4)
 #include "OrbisPaths.h" // vk-285-33 (the port's include-orbis)
 #endif
@@ -56,6 +64,42 @@ namespace
 		const unsigned long long t0 = __builtin_ia32_rdtsc();
 		~OrbisMcdTimer() { g_orbis_mcd_ticks.fetch_add(__builtin_ia32_rdtsc() - t0, std::memory_order_relaxed); }
 	};
+
+#if defined(PCSX2_PS4)
+	// 537 in the app: a card's last writes to the disk from a thread of its own while the game runs. The system has them already (nothing is
+	// lost if the app closes); this is for a power cut. An fsync took 7 ms or more in half of 2,108 sessions' logs and over 500 ms in 29.
+	void* SyncThread(void* arg)
+	{
+		PS4ThreadAffinity::PinCurrentThreadToHelpers("memory card");
+		char* const path = static_cast<char*>(arg);
+		if (const int fd = open(path, O_RDONLY); fd >= 0)
+		{
+			fsync(fd);
+			close(fd);
+		}
+		std::free(path);
+		return nullptr;
+	}
+
+	void SyncLater(const std::string& path)
+	{
+		char* const arg = strdup(path.c_str());
+		if (!arg)
+			return;
+		pthread_attr_t attr;
+		pthread_t thread;
+		bool started = false;
+		if (pthread_attr_init(&attr) == 0)
+		{
+			pthread_attr_setstacksize(&attr, 128 * 1024);
+			pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+			started = pthread_create(&thread, &attr, SyncThread, arg) == 0;
+			pthread_attr_destroy(&attr);
+		}
+		if (!started)
+			std::free(arg);
+	}
+#endif
 } // namespace
 
 bool FileMcd_Open = false;
@@ -199,6 +243,7 @@ protected:
 	std::vector<u8> m_dirty[8]; // a flag per erase block
 	bool m_dirty_any[8] = {};
 	bool m_cache_ok[8] = {};
+	bool m_told[8] = {}; // 537 in the app: the player knows that this card can't be written
 	u32 m_idle_seconds[8] = {};
 	u32 m_dirty_seconds[8] = {};
 
@@ -220,10 +265,13 @@ public:
 	s32 EraseBlock(uint slot, u32 adr);
 	u64 GetCRC(uint slot);
 	void NextFrame(uint slot); // vk-285-31
+	void FlushAll(const char* why); // 536 in the app
+	std::string RealName(uint slot) const; // 537 in the app
 
 protected:
 	bool Seek(std::FILE* f, u32 adr);
-	bool Create(const char* mcdFile, uint sizeInMB);
+	bool Create(const char* mcdFile);
+	void FormatBlank(uint slot, const std::string& fname); // 536 in the app
 	bool LoadCache(uint slot); // vk-285-31
 	void FlushCache(uint slot, const char* why);
 	void MarkDirty(uint slot, u32 adr, u32 size);
@@ -299,6 +347,18 @@ FileMemoryCard::FileMemoryCard()
 
 FileMemoryCard::~FileMemoryCard() = default;
 
+#if defined(PCSX2_PS4_VM_BOOT)
+extern void ProbeLog(const char* format, ...); // ps4/core/ProbeLoggerPS4.cpp
+extern void ForjaNotify(const std::string& message); // ps4/vm/UPnPPS4.cpp: the PS4's own notice (537 in the app: errors only went to the log)
+#endif
+
+// The file behind the slot: a card without ECC works on a copy with it.
+std::string FileMemoryCard::RealName(uint slot) const
+{
+	const std::string& name = m_filenames[slot];
+	return name.ends_with(".bin") || name.ends_with(".mc2") ? name + "x" : name;
+}
+
 void FileMemoryCard::Open()
 {
 	for (int slot = 0; slot < 8; ++slot)
@@ -326,11 +386,15 @@ void FileMemoryCard::Open()
 
 		if (FileSystem::GetPathFileSize(fname.c_str()) <= 0)
 		{
-			if (!Create(fname.c_str(), 8))
+			if (!Create(fname.c_str()))
 			{
 				Host::ReportErrorAsync(TRANSLATE_SV("MemoryCard", "Memory Card Creation Failed"),
 					fmt::format(TRANSLATE_FS("MemoryCard", "Could not create the memory card:\n{}"),
 						fname));
+#if defined(PCSX2_PS4_VM_BOOT)
+				ForjaNotify("Memory card: no se pudo crear " + std::string(Path::GetFileName(fname)) +
+							". El juego no va a poder guardar: libera espacio en la PS4 y vuelve a abrirlo");
+#endif
 			}
 		}
 
@@ -360,10 +424,14 @@ void FileMemoryCard::Open()
 													   "or the memory card is stored in a write-protected folder.\n"
 													   "Close any other instances of PCSX2, or restart your computer.\n"),
 					fname));
+#if defined(PCSX2_PS4_VM_BOOT)
+			ForjaNotify("Memory card: no se pudo abrir " + std::string(Path::GetFileName(fname)) + ". El juego no va a poder guardar");
+#endif
 		}
 		else // Load checksum
 		{
 			m_fileSize[slot] = FileSystem::FSize64(m_file[slot]);
+			FormatBlank(slot, fname);
 
 			Console.WriteLnFmt(Color_Green, "McdSlot {} [File]: {} [{} MB, {}]", slot, Path::GetFileName(fname),
 				(m_fileSize[slot] + (MCD_SIZE + 1)) / MC2_MBSIZE,
@@ -382,7 +450,7 @@ void FileMemoryCard::Open()
 
 			// Keep the RAM image for non-PS1 cards. The PS4 build has no OrbisFlag file adapter.
 			#if defined(PCSX2_PS4)
-			m_cache_ok[slot] = !m_ispsx[slot];
+			m_cache_ok[slot] = true; // 536 in the app: a PS1 card too, or its 128-byte writes went to the file one by one
 			#else
 			m_cache_ok[slot] = !m_ispsx[slot] && !OrbisFlag("mcd_nocache");
 			#endif
@@ -395,10 +463,6 @@ void FileMemoryCard::Open()
 		}
 	}
 }
-
-#if defined(PCSX2_PS4_VM_BOOT)
-extern void ProbeLog(const char* format, ...); // ps4/core/ProbeLoggerPS4.cpp
-#endif
 
 // vk-285-31: the whole card image into RAM.
 bool FileMemoryCard::LoadCache(uint slot)
@@ -452,7 +516,9 @@ void FileMemoryCard::MarkDirty(uint slot, u32 adr, u32 size)
 	m_idle_seconds[slot] = 0;
 }
 
-// Writes the dirty erase blocks back: one seek and one write per run of neighbouring blocks.
+// Writes the dirty erase blocks back, in whole pieces of 16 KB of the file (536 in the app: ForjaMcdFormat.h says why), and the checksum with
+// them: it only went to the file when the card closed, eight bytes on their own, so after an app that was killed an older save state didn't know
+// that the card had changed. Then to the disk, and read again.
 void FileMemoryCard::FlushCache(uint slot, const char* why)
 {
 	if (!m_dirty_any[slot] || m_cache[slot].empty() || !m_file[slot])
@@ -460,42 +526,85 @@ void FileMemoryCard::FlushCache(uint slot, const char* why)
 	OrbisMcdTimer timer;
 	const auto c0 = std::chrono::steady_clock::now();
 	std::FILE* f = m_file[slot];
-	std::vector<u8>& dirty = m_dirty[slot];
 	const std::vector<u8>& image = m_cache[slot];
-	u32 blocks = 0, runs = 0;
+	const std::vector<std::pair<size_t, size_t>> runs = ForjaMcdFormat::Tramos(m_dirty[slot], MC2_ERASE_SIZE, image.size());
+	const bool playing = why[0] == 'i' || why[0] == 'b'; // idle, busy: the EE is waiting for this
+	std::vector<u8> piece, back;
 	size_t bytes = 0;
-	bool ok = true;
-	for (size_t b = 0; b < dirty.size();)
+	bool ok = false, same = false;
+	for (int attempt = 0; attempt < 2 && !same; attempt++)
 	{
-		if (!dirty[b])
+		ok = true;
+		same = true;
+		bytes = 0;
+		for (const bool check : {false, true})
 		{
-			b++;
-			continue;
+			for (const auto& [off, len] : runs)
+			{
+				piece.assign(image.begin() + off, image.begin() + off + len);
+				if (off == 0 && !m_ispsx[slot] && len >= m_chkaddr + sizeof(m_chksum[slot]))
+					std::memcpy(&piece[m_chkaddr], &m_chksum[slot], sizeof(m_chksum[slot]));
+				if (!ok || FileSystem::FSeek64(f, static_cast<s64>(off), SEEK_SET) != 0)
+				{
+					ok = false;
+					break;
+				}
+				if (!check)
+				{
+					ok = std::fwrite(piece.data(), len, 1, f) == 1;
+					bytes += len;
+					continue;
+				}
+				back.resize(len);
+				ok = std::fread(back.data(), len, 1, f) == 1;
+				same = same && ok && std::memcmp(back.data(), piece.data(), len) == 0;
+			}
+			if (!check)
+			{
+				ok = ok && std::fflush(f) == 0;
+#if defined(PCSX2_PS4)
+				ok = ok && (playing || fsync(fileno(f)) == 0);
+#endif
+			}
 		}
-		size_t e = b;
-		while (e < dirty.size() && dirty[e])
-			dirty[e++] = 0;
-		const size_t off = b * MC2_ERASE_SIZE;
-		const size_t len = std::min(e * MC2_ERASE_SIZE, image.size()) - off;
-		ok = ok && FileSystem::FSeek64(f, static_cast<s64>(off), SEEK_SET) == 0 && std::fwrite(&image[off], len, 1, f) == 1;
-		blocks += static_cast<u32>(e - b);
-		runs++;
-		bytes += len;
-		b = e;
+		same = same && ok;
 	}
-	ok = ok && std::fflush(f) == 0;
-	m_dirty_any[slot] = false;
+	if (same) // else the blocks stay dirty: again with the next one
+		std::fill(m_dirty[slot].begin(), m_dirty[slot].end(), 0);
+	m_dirty_any[slot] = !same;
+	m_dirty_seconds[slot] = m_idle_seconds[slot] = 0;
 	g_orbis_mcd_flush_kib.fetch_add(static_cast<u32>(bytes >> 10), std::memory_order_relaxed);
-	std::printf("[mcd] slot %u: wrote back %u block(s) (%zu KiB) in %u write(s), %.1f ms (%s)%s\n", slot, blocks,
-		bytes >> 10, runs, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count(), why,
-		ok ? "" : " -- WRITE FAILED");
+	const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - c0).count();
+	const char* const result = same ? "" : ok ? " -- READS BACK DIFFERENT" : " -- WRITE FAILED";
+	std::printf("[mcd] slot %u: wrote back %zu KiB in %zu write(s), %.1f ms (%s)%s\n", slot, bytes >> 10, runs.size(), ms, why, result);
 #if defined(PCSX2_PS4_VM_BOOT)
 	// Compilation 97: into the report's log too. Three reports of 2026-10-27 said a game doesn't save, and their logs can't
 	// tell whether it ever wrote to the card.
-	ProbeLog("Memory card: slot %u wrote back %zu KiB (%s)%s\n", slot, bytes >> 10, why, ok ? "" : " -- WRITE FAILED");
+	ProbeLog("Memory card: slot %u wrote back %zu KiB in %zu pieces, %.1f ms (%s)%s\n", slot, bytes >> 10, runs.size(), ms, why, result);
 #endif
-	if (!ok)
+#if defined(PCSX2_PS4)
+	if (same && playing)
+		SyncLater(RealName(slot));
+#endif
+	if (!same && !m_told[slot])
+	{
 		Host::ReportErrorAsync("Memory Card Write Failed", "Error writing the memory card file.");
+#if defined(PCSX2_PS4_VM_BOOT)
+		ForjaNotify("Memory card: la PS4 no pudo escribir lo que guardó el juego. No lo cierres: Forja lo vuelve a intentar solo");
+#endif
+	}
+#if defined(PCSX2_PS4_VM_BOOT)
+	else if (same && m_told[slot])
+		ForjaNotify("Memory card: lo que guardó el juego ya quedó escrito");
+#endif
+	m_told[slot] = !same;
+}
+
+// 536 in the app: Forja's menu is open and the game stopped: what it saved goes to the file now, the app may be closed from there.
+void FileMemoryCard::FlushAll(const char* why)
+{
+	for (uint slot = 0; slot < 8; ++slot)
+		FlushCache(slot, why);
 }
 
 // vk-285-31: once an emulated second (sioNextFrame). The first call after a write sees the second
@@ -521,13 +630,14 @@ void FileMemoryCard::Close()
 
 		// vk-285-31: the RAM image's changes first.
 		FlushCache(slot, "close");
+		const bool cached = !m_cache[slot].empty();
 		m_cache[slot] = {};
 		m_dirty[slot] = {};
 		m_cache_ok[slot] = false;
 		g_orbis_mcd_cached.fetch_and(~(1 << slot), std::memory_order_relaxed);
 
-		// Store checksum
-		if (!m_ispsx[slot] && FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0)
+		// Store checksum (536 in the app: with the RAM image it goes with each write back)
+		if (!cached && !m_ispsx[slot] && FileSystem::FSeek64(m_file[slot], m_chkaddr, SEEK_SET) == 0)
 			std::fwrite(&m_chksum[slot], sizeof(m_chksum[slot]), 1, m_file[slot]);
 
 		std::fclose(m_file[slot]);
@@ -552,25 +662,52 @@ bool FileMemoryCard::Seek(std::FILE* f, u32 adr)
 }
 
 // returns FALSE if an error occurred (either permission denied or disk full)
-bool FileMemoryCard::Create(const char* mcdFile, uint sizeInMB)
+// 536 in the app: formatted, and a PS1 card if that is its name (ps4/vm/main.cpp: .mcd).
+bool FileMemoryCard::Create(const char* mcdFile)
 {
-	//int enc[16] = {0x77,0x7f,0x7f,0x77,0x7f,0x7f,0x77,0x7f,0x7f,0x77,0x7f,0x7f,0,0,0,0};
+	const std::string_view name(mcdFile);
+	const bool ps1 = name.ends_with(".mcd");
+	Console.WriteLn("(FileMcd) Creating new %s memory card: %s", ps1 ? "PS1" : "8 MB PS2", mcdFile);
 
-	Console.WriteLn("(FileMcd) Creating new %uMB memory card: %s", sizeInMB, mcdFile);
-
-	auto fp = FileSystem::OpenManagedCFile(mcdFile, "wb");
-	if (!fp)
-		return false;
-
-	u8 buf[MC2_ERASE_SIZE];
-	std::memset(buf, 0xff, sizeof(buf));
-
-	for (uint i = 0; i < (MC2_MBSIZE * sizeInMB) / sizeof(buf); i++)
+	std::vector<u8> image = ps1 ? ForjaMcdFormat::Ps1() : ForjaMcdFormat::Ps2();
+	if (name.ends_with(".bin") || name.ends_with(".mc2")) // Open gives it its ECC
+		image = ForjaMcdFormat::SinEcc(image);
+	bool ok = false;
 	{
-		if (std::fwrite(buf, sizeof(buf), 1, fp.get()) != 1)
+		auto fp = FileSystem::OpenManagedCFile(mcdFile, "wb");
+		if (!fp)
 			return false;
+		ok = std::fwrite(image.data(), image.size(), 1, fp.get()) == 1 && std::fflush(fp.get()) == 0;
+#if defined(PCSX2_PS4)
+		ok = ok && fsync(fileno(fp.get())) == 0;
+#endif
 	}
-	return true;
+	if (!ok) // the disk is full: a card cut short would fail for ever, even with room later
+		FileSystem::DeleteFilePath(mcdFile);
+#if defined(PCSX2_PS4_VM_BOOT)
+	ProbeLog("Memory card: new %s card, formatted: %s\n", ps1 ? "PS1" : "PS2", ok ? "ok" : "FAILED");
+#endif
+	return ok;
+}
+
+// 536 in the app: a card that an older version made and no game has written to gets its format too. One with anything in it isn't touched.
+void FileMemoryCard::FormatBlank(uint slot, const std::string& fname)
+{
+	std::FILE* const f = m_file[slot];
+	if (m_fileSize[slot] != static_cast<s64>(ForjaMcdFormat::Tamano8) || !fname.ends_with(".ps2") || FileMcd_IsMemoryCardFormatted(f))
+		return;
+	std::vector<u8> image(ForjaMcdFormat::Tamano8);
+	bool ok = FileSystem::FSeek64(f, 0, SEEK_SET) == 0 && std::fread(image.data(), image.size(), 1, f) == 1;
+	if (!ok || !ForjaMcdFormat::EnBlanco(image))
+		return;
+	image = ForjaMcdFormat::Ps2();
+	ok = FileSystem::FSeek64(f, 0, SEEK_SET) == 0 && std::fwrite(image.data(), image.size(), 1, f) == 1 && std::fflush(f) == 0;
+#if defined(PCSX2_PS4)
+	ok = ok && fsync(fileno(f)) == 0;
+#endif
+#if defined(PCSX2_PS4_VM_BOOT)
+	ProbeLog("Memory card: slot %u was blank, formatted: %s\n", slot, ok ? "ok" : "FAILED");
+#endif
 }
 
 s32 FileMemoryCard::IsPresent(uint slot)
@@ -644,6 +781,12 @@ s32 FileMemoryCard::Save(uint slot, const u8* src, u32 adr, int size)
 			return 0;
 		if (static_cast<int>(m_currentdata.size()) < size)
 			m_currentdata.resize(size);
+		if (m_ispsx[slot]) // 536 in the app: no erase before a write there
+		{
+			std::memcpy(&image[adr], src, size);
+			MarkDirty(slot, adr, static_cast<u32>(size));
+			return 1;
+		}
 		for (int i = 0; i < size; i++)
 		{
 			const u8 cur = image[adr + i];
@@ -760,7 +903,16 @@ u64 FileMemoryCard::GetCRC(uint slot)
 
 	u64 retval = 0;
 
-	if (m_ispsx[slot])
+	if (m_ispsx[slot] && !m_cache[slot].empty()) // 536 in the app
+	{
+		for (size_t i = 0; i + sizeof(u64) <= m_cache[slot].size(); i += sizeof(u64))
+		{
+			u64 word;
+			std::memcpy(&word, &m_cache[slot][i], sizeof(word));
+			retval = (retval << 1 | retval >> 63) ^ word;
+		}
+	}
+	else if (m_ispsx[slot])
 	{
 		if (!Seek(mcfp, 0))
 			return 0;
@@ -850,6 +1002,13 @@ void FileMcd_EmuClose()
 	FileMcd_Open = false;
 	Mcd::implFolder.Close();
 	Mcd::impl.Close();
+}
+
+void FileMcd_FlushNow(const char* why) // 536 in the app; the EE's thread, with the IOP stopped
+{
+	// 537 in the app: not in the middle of a save: half of it over the last good one, and then the app closed, was "corrupt data".
+	if (FileMcd_Open && !MemcardBusy::WritingNow())
+		Mcd::impl.FlushAll(why);
 }
 
 void FileMcd_CancelEject()

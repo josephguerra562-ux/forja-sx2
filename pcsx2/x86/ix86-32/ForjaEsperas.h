@@ -10,8 +10,13 @@
 //    memory and of registers the loop leaves alone, and the second round does what the first did while the memory is the same), and a
 //    way back to `inicio` without a call.
 //  - Repite: before time goes on to the next event, one round more is done here, on a copy of the registers: every load from RAM (or a
-//    register of the DMAC, the GIF or the VIFs: not a timer), back to `inicio` without a call, the registers as they are. If not, the
-//    game does its rounds as on the console.
+//    register of the DMAC, the GIF or the VIFs: not a timer), back to `inicio`, the registers as they are. If not, the game does its
+//    rounds as on the console.
+// 535 in the app, Black (SLES-53886): its wait for the queue to empty calls, every round, a function of its own that writes the same number
+// where it already was. Repite goes into the calls now, and a store is let through when memory already holds what it writes: a round that
+// leaves every register and all memory as they were is a wait too. And Descanso: that wait was looked at 2.7 million times a second to say no
+// each time, ten times what the round itself costs (75,000 a second in Bully, 25,000 in Shadow). A place that says no is looked at again
+// after 1, 3, 7... rounds, 1023 at most, and at once when it says yes.
 // No PCSX2 headers: tools/esperas/prueba.cpp tests it on the PC.
 #pragma once
 
@@ -20,6 +25,21 @@
 namespace ForjaEsperas
 {
 	constexpr uint32_t kMax = 48; // instructions, the delay slot of the jump back included
+	constexpr uint32_t kPasos = 128; // instructions of a round, the ones of the functions it calls included (535)
+
+	// 535: a place that jumps back. The translated code counts `faltan` down and only looks (Repite) when it goes below zero.
+	struct Lugar
+	{
+		int32_t faltan = 0; // rounds left without looking
+		int32_t castigo = 0; // rounds of the last rest
+		uint32_t inicio = 0, salto = 0;
+	};
+	constexpr int32_t kCastigoMax = 1023;
+	inline void Descanso(Lugar& l, bool si)
+	{
+		l.castigo = si ? 0 : l.castigo >= kCastigoMax ? kCastigoMax : l.castigo * 2 + 1;
+		l.faltan = l.castigo;
+	}
 
 	enum class Tipo : uint8_t { No, Normal, Carga, Rama, RamaProbable, Llamada };
 
@@ -209,9 +229,10 @@ namespace ForjaEsperas
 	}
 
 	// One round more from `r` (the 32 GPRs' low 64 bits). `lee` as above; `carga(address, bytes, value)`: false if that address is not memory
-	// that waits for an event. True: it came back to `inicio` with the same registers.
-	template <class Lee, class Carga>
-	inline bool Repite(const Bucle& l, const uint64_t* r, Lee&& lee, Carga&& carga)
+	// that waits for an event; `guarda(address, bytes, value)`: true only if it is RAM that already holds that value (nothing is written here).
+	// True: it came back to `inicio` with the same registers, so the next round is this one again until an event changes the memory.
+	template <class Lee, class Carga, class Guarda>
+	inline bool Repite(const Bucle& l, const uint64_t* r, Lee&& lee, Carga&& carga, Guarda&& guarda)
 	{
 		uint64_t g[32];
 		for (int i = 0; i < 32; i++)
@@ -219,7 +240,7 @@ namespace ForjaEsperas
 		g[0] = 0;
 		uint32_t escritos = 0;
 		const auto sx = [](uint32_t v) { return static_cast<uint64_t>(static_cast<int64_t>(static_cast<int32_t>(v))); };
-		// Without its jump: false if it is a call or a load that can't be.
+		// Without its jump: false if it is a jump, a load that can't be or a store that changes something.
 		const auto haz = [&](uint32_t c) {
 			const uint32_t op = c >> 26, rs = (c >> 21) & 31, rt = (c >> 16) & 31, rd = (c >> 11) & 31, sa = (c >> 6) & 31, fn = c & 63;
 			const int64_t imm = static_cast<int16_t>(c & 0xffff);
@@ -283,6 +304,12 @@ namespace ForjaEsperas
 						v = sx(static_cast<uint32_t>(v));
 					break;
 				}
+				case 0x28: case 0x29: case 0x2b: case 0x3f: // SB SH SW SD
+				{
+					const uint32_t bytes = op == 0x3f ? 8 : op == 0x2b ? 4 : op == 0x29 ? 2 : 1;
+					const uint32_t dir = static_cast<uint32_t>(a) + static_cast<uint32_t>(imm);
+					return !(dir & (bytes - 1)) && guarda(dir, bytes, bytes == 8 ? b : b & ((1ull << (bytes * 8)) - 1));
+				}
 				default:
 					return false;
 			}
@@ -293,53 +320,80 @@ namespace ForjaEsperas
 			}
 			return true;
 		};
-		uint32_t i = 0;
-		for (uint32_t pasos = 0; pasos < kMax && i < l.n; pasos++)
+		const uint32_t fin = l.inicio + l.n * 4;
+		uint32_t pc = l.inicio;
+		uint32_t dentro = 0; // calls not returned from yet
+		for (uint32_t pasos = 0; pasos < kPasos; pasos++)
 		{
-			const uint32_t pc = l.inicio + i * 4, c = lee(pc);
+			const uint32_t c = lee(pc);
+			const uint32_t op = c >> 26, rs = (c >> 21) & 31, rt = (c >> 16) & 31;
+			const bool jr = op == 0 && (c & 63) == 0x08, jalr = op == 0 && (c & 63) == 0x09, jal = op == 0x03;
 			const Ins in = Mira(c);
-			if (in.tipo == Tipo::Normal || in.tipo == Tipo::Carga)
+			const bool rama = in.tipo == Tipo::Rama || in.tipo == Tipo::RamaProbable;
+			if (!rama && !jr && !jalr && !jal)
 			{
 				if (!haz(c))
 					return false;
-				i++;
+				pc += 4;
+				if (!dentro && pc >= fin)
+					return false; // out of the loop: the wait is over
 				continue;
 			}
-			if (in.tipo != Tipo::Rama && in.tipo != Tipo::RamaProbable)
-				return false; // a call, or other code than when it was looked at
-			const uint32_t op = c >> 26, rt = (c >> 16) & 31;
-			const int64_t a = static_cast<int64_t>(g[(c >> 21) & 31]), b = static_cast<int64_t>(g[rt]);
-			bool salta = false;
-			switch (op)
+			bool salta = true;
+			uint32_t d = 0;
+			if (rama)
 			{
-				case 0x01: salta = (rt & 1) ? a >= 0 : a < 0; break;
-				case 0x04: case 0x14: salta = a == b; break;
-				case 0x05: case 0x15: salta = a != b; break;
-				case 0x06: case 0x16: salta = a <= 0; break;
-				default: salta = a > 0; break;
+				const int64_t a = static_cast<int64_t>(g[rs]), b = static_cast<int64_t>(g[rt]);
+				switch (op)
+				{
+					case 0x01: salta = (rt & 1) ? a >= 0 : a < 0; break;
+					case 0x04: case 0x14: salta = a == b; break;
+					case 0x05: case 0x15: salta = a != b; break;
+					case 0x06: case 0x16: salta = a <= 0; break;
+					default: salta = a > 0; break;
+				}
+				d = Destino(pc, c);
 			}
-			if (salta || in.tipo == Tipo::Rama)
+			else
 			{
-				const Ins h = Mira(lee(pc + 4));
-				if ((h.tipo != Tipo::Normal && h.tipo != Tipo::Carga) || !haz(lee(pc + 4)))
+				d = jal ? ((pc + 4) & 0xf0000000u) | ((c & 0x03ffffffu) << 2) : static_cast<uint32_t>(g[rs]);
+				if (d & 3)
+					return false;
+				if (jr)
+				{
+					if (!dentro || rs != 31)
+						return false; // not the return of a call of this round
+					dentro--;
+				}
+				else
+				{
+					const uint32_t ra = jal ? 31 : (c >> 11) & 31;
+					if (ra != 31 || ++dentro > 4)
+						return false;
+					g[31] = pc + 8; // before the delay slot, as the EE does it
+					escritos |= 1u << 31;
+				}
+			}
+			if (salta || in.tipo != Tipo::RamaProbable)
+			{
+				const uint32_t h = lee(pc + 4);
+				const Ins m = Mira(h);
+				const uint32_t hop = h >> 26;
+				if ((m.tipo != Tipo::Normal && m.tipo != Tipo::Carga && hop != 0x28 && hop != 0x29 && hop != 0x2b && hop != 0x3f) || !haz(h))
 					return false;
 			}
-			if (!salta)
-			{
-				i += 2;
+			pc = salta ? d : pc + 8;
+			if (dentro)
 				continue;
-			}
-			const uint32_t d = Destino(pc, c);
-			if (d == l.inicio)
+			if (rama && salta && d == l.inicio)
 			{
 				for (uint32_t k = 1; k < 32; k++)
 					if ((escritos & (1u << k)) && g[k] != r[k])
 						return false; // something changed since the game's own round
 				return true;
 			}
-			if (d <= pc || d >= l.inicio + l.n * 4)
+			if (pc < l.inicio || pc >= fin || (rama && salta && d <= pc - 4 && d < l.inicio))
 				return false; // out of the loop: the wait is over
-			i = (d - l.inicio) / 4;
 		}
 		return false;
 	}

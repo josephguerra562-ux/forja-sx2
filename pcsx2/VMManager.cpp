@@ -82,11 +82,6 @@
 #include <sstream>
 #include <common/RedtapeWilCom.h>
 extern "C" void orbis_stage(const char* stage) __attribute__((weak));
-#if defined(PCSX2_PS4_VM_BOOT)
-// Forja SX2 (compilation 59): ps4/vm/main.cpp measures the console's CPU; LoadCoreSettings reads it. Declared here, at file
-// scope: inside VMManager::LoadCoreSettings it would name VMManager::g_forja_console_fast_cpu, which nothing defines.
-extern bool g_forja_console_fast_cpu;
-#endif
 
 #ifdef _WIN32
 #include "common/RedtapeWindows.h"
@@ -709,11 +704,8 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 		EmuConfig.Speedhacks.vuThread = false;
 
 #if defined(PCSX2_PS4_VM_BOOT)
-	// Forja SX2 (compilation 59): a slow console (a PS4 or a Slim, or a Pro without Boost Mode: ps4/vm/main.cpp measures the
-	// CPU) keeps the internal resolution at 3x at most, whatever a profile says; 4x is for a PS4 Pro with Boost Mode.
-	// 511 in the app: 2x until then. Its memory is the Pro's (the package doesn't ask for the Pro mode); its GPU, less than half.
-	if (!g_forja_console_fast_cpu && EmuConfig.GS.UpscaleMultiplier > 3.0f)
-		EmuConfig.GS.UpscaleMultiplier = 3.0f;
+	// 538 in the app: up to 4x in every console, as in the menu (ps4/vm/main.cpp, ReadGameResolution). A PS4, a Slim or a Pro without Boost
+	// Mode were kept at 2x since the compilation 59 and at 3x since the 511; "the resolution gives way" (464) lowers it where the GPU is full.
 	// Forja SX2 (compilation 59): HD textures only when this game has a pack (textures/<serial>/replacements). Turned on, PCSX2
 	// starts its loader thread and its lookups even with nothing to load: God of War II's profile had it on with an empty
 	// textures folder when it closed four times on 2026-10-19.

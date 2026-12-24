@@ -1,4 +1,4 @@
-> **Documento histórico (octubre de 2026).** Habla de la compilación 19 y ya no vale para la versión actual. Lo nuevo está en [CAMBIOS_1.11.md](CAMBIOS_1.11.md).
+> **Documento histórico (octubre de 2026).** Habla de la compilación 19 y ya no vale para la versión actual. Lo nuevo está en [CAMBIOS_1.12.md](CAMBIOS_1.12.md).
 
 # Forja SX2: lo que se hizo y lo que hay que probar
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "Common.h"
+#include "ForjaIopThread.h" // 539 in the app
 #include "Host.h"
 #include "IopDma.h"
 #include "Recording/InputRecording.h"
@@ -64,7 +65,7 @@ bool Sio2::Initialize()
 			mcds[i][j].term = 0x55;
 			mcds[i][j].port = i;
 			mcds[i][j].slot = j;
-			mcds[i][j].FLAG = 0x08;
+			mcds[i][j].FLAG = 0x00; // 537 in the app: what Sio0 always sent; 0x08 after a state with another card
 			mcds[i][j].autoEjectTicks = 0;
 		}
 	}
@@ -271,6 +272,8 @@ void Sio2::Memcard()
 
 	const u8 commandByte = g_Sio2FifoIn.front();
 	g_Sio2FifoIn.pop_front();
+	if (mcd->IsPresent())
+		ForjaIop::Tarjeta(commandByte != MemcardCommand::PROBE && commandByte != MemcardCommand::GET_TERMINATOR); // 539 in the app
 	const u8 responseByte = mcd->IsPresent() ? 0x00 : 0xff;
 	g_Sio2FifoOut.push_back(responseByte);
 	g_Sio2FifoOut.push_back(responseByte);
@@ -532,18 +535,22 @@ bool Sio2::DoState(StateWrapper& sw)
 	if (sw.IsReading())
 	{
 		bool ejected = false;
-		for (u32 port = 0; port < SIO::PORTS && !ejected; port++)
+		for (u32 port = 0; port < SIO::PORTS; port++)
 		{
 			for (u32 slot = 0; slot < SIO::SLOTS; slot++)
 			{
 				if (mcdCrcs[port][slot] != mcds[port][slot].GetChecksum())
 				{
-					AutoEject::SetAll();
+					// 537 in the app: only the card that changed (it was all of them: slot 2's took slot 1's away for a second), and a PS1
+					// game reads its directory again with this flag, which Sio0 sends now.
+					AutoEject::Set(port, slot);
+					mcds[port][slot].FLAG |= 0x08;
 					ejected = true;
-					break;
 				}
 			}
 		}
+		if (ejected)
+			Console.WriteLn("Memory card: not the same as when this state was saved: ejected for a second");
 	}
 
 	sw.Do(&sioLastFrameMcdBusy);

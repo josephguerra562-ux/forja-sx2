@@ -51,6 +51,7 @@ namespace ForjaIop
 		kAvisoDma10 = 2,
 		kAvisoSbus = 4,
 		kAvisoPausa = 8, // its code went to an address without memory (iR3000A.cpp, iopRecError): stop the game
+		kAvisoTarjeta = 16, // 539 in the app: the game uses a memory card: the IOP back to the EE's thread
 	};
 
 	enum Activo : u8
@@ -123,6 +124,11 @@ namespace ForjaIop
 	void Avisar(Aviso aviso); // from the IOP's thread
 	void Pausar(); // ditto: stop the game (it ends its turn there)
 	void Tocado(); // from the EE: the IOP has something to look at now (an interrupt, an event)
+	// 539 in the app: a command to a memory card (Sio2.cpp, in whichever thread the IOP runs). Guitar Hero III stopped for good at "checking
+	// the memory card" in about half of the tries with the IOP in its own thread, and in none without it. While a game uses the card, and 3 s
+	// more, the IOP runs in the EE's thread, as in PCSX2: no game needs the speed there. `datos`: more than asking whether there is a card;
+	// games that only ask, all the time, keep the thread (the first question in 5 s counts as a use).
+	void Tarjeta(bool datos);
 
 	// A scanline's start or end (~31.000 a second): true when nothing in the IOP looks at it.
 	__forceinline_odr bool Linea()

@@ -41,6 +41,7 @@ void FileMcd_SetType();
 void FileMcd_EmuOpen();
 void FileMcd_EmuClose();
 void FileMcd_CancelEject();
+void FileMcd_FlushNow(const char* why); // 536 in the app
 void FileMcd_Reopen(std::string new_serial);
 void FileMcd_Swap();
 s32 FileMcd_IsPresent(uint port, uint slot);

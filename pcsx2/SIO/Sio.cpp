@@ -150,6 +150,11 @@ bool MemcardBusy::IsBusy()
 	return (currentBusyTicks.load(std::memory_order_acquire) > 0);
 }
 
+bool MemcardBusy::WritingNow()
+{
+	return currentBusyTicks.load(std::memory_order_acquire) > 270;
+}
+
 void MemcardBusy::ClearBusy()
 {
 	currentBusyTicks.store(0, std::memory_order_release);
