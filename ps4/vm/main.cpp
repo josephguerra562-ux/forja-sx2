@@ -58,6 +58,7 @@
 #include "GameMenu.h"
 #include "ForjaLang.h"
 #include "ForjaSettings.h"
+#include "ForjaTrucos.h" // 556 in the app
 #include "ForjaAutoprueba.h" // 2026-12-22: the automatic test
 #include "ForjaLaboratorio.h" // 2026-12-22: the lab channel, only in a build made on the PC
 #include "SessionLogs.h"
@@ -583,6 +584,7 @@ extern std::atomic<int> g_forja_vif_una_pasada; // pcsx2/Vif1_Dma.cpp (239 in th
 extern u64 g_forja_up_inplace_used, g_forja_up_inplace_checked, g_forja_up_inplace_bad; // ditto: passes in place
 extern u64 g_forja_up_tag_used, g_forja_up_tag_checked, g_forja_up_tag_bad; // ditto: DMA tags of two NOPs
 extern std::atomic<bool> g_forja_ee_lzcnt; // pcsx2/x86/iMMI.cpp (173 in the app, "PLZCW rápido")
+extern int g_orbis_ps2_language; // pcsx2/CDVD/CDVD.cpp (557 in the app, "Idioma del juego")
 extern int g_forja_iop_inline_mode; // pcsx2/x86/iR3000A.cpp (296 in the app, "Escrituras del IOP en línea")
 extern u8 g_forja_iop_inline_on;
 extern int g_forja_ev_long_mode; // pcsx2/R5900.cpp (303 in the app, "Eventos a la larga")
@@ -2380,9 +2382,50 @@ static void TogglePatch()
 // Forja SX2 (compilation 58): "Trucos" (L3+R3 > Extras), an idea from M33's quick menu: the game's cheat groups (PCSX2's cheats
 // folder, /data/ForjaSX2/cheats/<SERIAL>_<CRC>.pnach, written as a patch file), one at a time like the patches; X turns one on
 // or off in the player's profile ([Cheats] Enable, with [EmuCore] EnableCheats while any is on).
+// 556 in the app: and first the button codes the game itself has (ForjaTrucos.h, trucos.ini), by groups, so a player needs no file:
+// X closes the menu and VMHostPoll presses the code's buttons (TypeCheat). The .pnach ones, if any, are the last group.
+static std::vector<ForjaTrucos::Group> s_code_groups;
+static unsigned s_cheat_group = 0; // s_code_groups.size() is the .pnach's
+static std::vector<const char*> s_typed_buttons; // the code being pressed; empty: none
+static int s_typed_step = -1; // -1 before the first button, then two a button: down, up
+static u32 s_typed_since = 0; // g_FrameCount at the step's start
 static std::vector<Patch::PatchInfo> s_cheat_infos;
 static std::vector<std::string> s_cheats_enabled;
 static unsigned s_cheat_index = 0;
+
+// 557 in the app (Joseph, 2026-12-28: "se puede descargar para todos los juegos y que puedan poner sus propios trucos"): the memory cheats
+// (.pnach) come by pages, since a collection has up to a thousand for a game: the player's own, then all of them by 40, and the ones that are
+// on, last, so the other pages stay where they were when one is turned on.
+struct CheatPage
+{
+	std::string name;
+	std::vector<unsigned> items; // in s_cheat_infos
+};
+static std::vector<CheatPage> s_cheat_pages;
+static std::vector<std::string> s_own_cheats; // the names in the player's own .pnach
+static std::string s_own_name, s_own_code; // what the keyboard wrote: kept to write it again when the code isn't understood
+static bool s_own_bad = false;
+static double s_own_code_at = 0.0; // when the keyboard opens for the code, after the name's closed; 0: not waiting
+constexpr const char* OwnButtonsPath = "/data/ForjaSX2/cheats/mis-trucos.ini";
+
+static std::string OwnMemoryPath()
+{
+	char name[160];
+	std::snprintf(name, sizeof(name), "/data/ForjaSX2/cheats/%s_%08X_mios.pnach", VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC());
+	return name;
+}
+
+static size_t CheatGroupCount() { return s_code_groups.size() + s_cheat_pages.size(); }
+static bool CheatGroupIsCodes() { return s_cheat_group < s_code_groups.size(); }
+static bool CheatGroupIsMemory() { return !CheatGroupIsCodes() && s_cheat_group < CheatGroupCount(); }
+static const CheatPage& CurrentCheatPage() { return s_cheat_pages[s_cheat_group - s_code_groups.size()]; }
+static size_t CheatCount() { return CheatGroupIsCodes() ? s_code_groups[s_cheat_group].cheats.size() : CheatGroupIsMemory() ? CurrentCheatPage().items.size() : 0; }
+static const Patch::PatchInfo& CurrentMemoryCheat() { return s_cheat_infos[CurrentCheatPage().items[s_cheat_index]]; }
+static bool CheatIsOwn()
+{
+	return CheatGroupIsCodes() ? s_code_groups[s_cheat_group].name == "Míos, de botones" :
+		CheatGroupIsMemory() && std::find(s_own_cheats.begin(), s_own_cheats.end(), CurrentMemoryCheat().name) != s_own_cheats.end();
+}
 
 static bool CheatIsOn(const std::string& name)
 {
@@ -2393,24 +2436,65 @@ static void PublishCheatText()
 {
 	using ForjaLang::T;
 	using ForjaLang::TF;
-	if (s_cheat_infos.empty())
+	// The codes' names are in Spanish and in English (trucos.ini); the other languages take the English ones.
+	const bool spanish = std::strcmp(ForjaLang::CurrentCode(), "es") == 0;
+	PS4GameMenu::g_cheat_groups_offered.store(CheatGroupCount() > 1, std::memory_order_relaxed);
+	if (CheatGroupCount() > 0)
+	{
+		const std::string group = !CheatGroupIsCodes() ? CurrentCheatPage().name :
+			spanish ? s_code_groups[s_cheat_group].name : s_code_groups[s_cheat_group].english;
+		PS4GameMenu::SetRowText(PS4GameMenu::ROW_CHEAT_GROUP, ForjaLang::F(TF("Trucos:  < %s >"), group.c_str()),
+			T("Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco"));
+	}
+	{
+		unsigned cheats = 0;
+		const ForjaPatches::CheatsStatus status = ForjaPatches::GetCheatsStatus(cheats);
+		using Status = ForjaPatches::CheatsStatus;
+		PS4GameMenu::SetRowText(PS4GameMenu::ROW_CHEAT_FETCH,
+			status == Status::Downloading ? std::string(T("Bajando los trucos de este juego...")) :
+			status == Status::Done ? ForjaLang::F(TF("Trucos bajados para este juego:  %u"), cheats) :
+			status == Status::NotThere ? std::string(T("Bajar trucos:  no hay de este juego en la colección")) :
+			status == Status::Failed ? std::string(T("Bajar trucos:  no se pudo, revisa el internet de la PS4")) :
+			std::string(T("Bajar los trucos de este juego")),
+			T("X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura."));
+		PS4GameMenu::SetRowText(PS4GameMenu::ROW_CHEAT_WRITE,
+			s_own_bad ? T("Escribir un truco tuyo:  ese código no se entiende") : T("Escribir un truco tuyo"),
+			T("X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra."));
+	}
+	if (CheatGroupIsCodes())
+	{
+		const ForjaTrucos::Cheat& cheat = s_code_groups[s_cheat_group].cheats[s_cheat_index];
+		std::string description = T("X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).");
+		description += std::string(" ") + T("Si el truco se queda puesto, elígelo otra vez para quitarlo.");
+		if (cheat.stays)
+			description += std::string(" ") + T("Este puede quedarse en tu partida guardada: guarda antes en otra ranura.");
+		if (CheatIsOwn())
+			description += T("  ·  Cuadrado: borrar");
+		PS4GameMenu::SetRowText(PS4GameMenu::ROW_CHEATS,
+			ForjaLang::F(TF("Truco %u de %u:  < %s >"), s_cheat_index + 1, static_cast<unsigned>(CheatCount()), (spanish ? cheat.name : cheat.english).c_str()),
+			description);
+		return;
+	}
+	if (!CheatGroupIsMemory())
 	{
 		char description[512];
 		std::snprintf(description, sizeof(description),
-			TF("Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú"),
+			TF("Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach"),
 			VMManager::GetDiscSerial().c_str(), VMManager::GetDiscCRC());
 		PS4GameMenu::SetRowText(PS4GameMenu::ROW_CHEATS, T("Trucos:  ninguno para este juego"), description);
 		return;
 	}
-	const Patch::PatchInfo& cheat = s_cheat_infos[s_cheat_index];
+	const Patch::PatchInfo& cheat = CurrentMemoryCheat();
 	const bool on = CheatIsOn(cheat.name);
 	char label[512];
-	std::snprintf(label, sizeof(label), TF("Truco %u de %zu:  < %s >  %s"), s_cheat_index + 1, s_cheat_infos.size(), cheat.name.c_str(),
+	std::snprintf(label, sizeof(label), TF("Truco %u de %zu:  < %s >  %s"), s_cheat_index + 1, CheatCount(), cheat.name.c_str(),
 		on ? T("Sí") : T("No"));
 	std::string description = cheat.description.empty() ? std::string(T("Sin descripción")) : cheat.description;
 	if (!cheat.author.empty())
 		description += "  ·  " + cheat.author;
 	description += on ? T("  ·  X: quitar") : T("  ·  X: poner");
+	if (CheatIsOwn())
+		description += T("  ·  Cuadrado: borrar");
 	PS4GameMenu::SetRowText(PS4GameMenu::ROW_CHEATS, label, ForjaLang::Cut(description, 600));
 }
 
@@ -2420,16 +2504,68 @@ static void ReloadCheats()
 	const u32 crc = VMManager::GetDiscCRC();
 	s_cheat_infos = crc != 0 ? Patch::GetPatchInfo(serial, crc, true, false, nullptr) : std::vector<Patch::PatchInfo>{};
 	s_cheats_enabled = Host::GetStringListSetting(Patch::CHEATS_CONFIG_SECTION, Patch::PATCH_ENABLE_CONFIG_KEY);
-	if (s_cheat_index >= s_cheat_infos.size())
+	static std::string s_serial;
+	if (s_serial != serial)
+	{
+		s_cheat_group = s_cheat_index = 0;
+		s_own_name.clear();
+		s_own_code.clear();
+		s_own_bad = false;
+		ForjaPatches::ForgetCheatsStatus();
+	}
+	s_serial = serial;
+	s_typed_buttons.clear(); // the menu opened with a code half pressed: it is left there
+	s_own_code_at = 0.0;
+	const std::string center = Path::Combine(EmuFolders::DataRoot, "centro/trucos.ini");
+	s_code_groups = ForjaTrucos::Read((!g_forja_build_casa && FileSystem::FileExists(center.c_str()) ? center :
+		Path::Combine(EmuFolders::Resources, "trucos.ini")).c_str(), serial);
+	for (ForjaTrucos::Group& group : ForjaTrucos::Read(OwnButtonsPath, serial))
+		s_code_groups.push_back(std::move(group));
+	s_own_cheats = ForjaTrucos::GroupNames(ForjaTrucos::ReadFile(OwnMemoryPath()));
+	s_cheat_pages.clear();
+	CheatPage own{ForjaLang::T("Míos, de memoria"), {}}, on{ForjaLang::T("Puestos ahora"), {}};
+	std::vector<unsigned> rest;
+	for (unsigned i = 0; i < s_cheat_infos.size(); i++)
+	{
+		const bool is_own = std::find(s_own_cheats.begin(), s_own_cheats.end(), s_cheat_infos[i].name) != s_own_cheats.end();
+		(is_own ? own.items : rest).push_back(i);
+		if (CheatIsOn(s_cheat_infos[i].name))
+			on.items.push_back(i);
+	}
+	if (!own.items.empty())
+		s_cheat_pages.push_back(std::move(own));
+	constexpr size_t page_size = 40;
+	const unsigned pages = static_cast<unsigned>((rest.size() + page_size - 1) / page_size);
+	for (unsigned page = 0; page < pages; page++)
+		s_cheat_pages.push_back({pages == 1 ? std::string(ForjaLang::T("De memoria")) : ForjaLang::F(ForjaLang::TF("De memoria, parte %u de %u"), page + 1, pages),
+			std::vector<unsigned>(rest.begin() + page * page_size, rest.begin() + std::min(rest.size(), (page + 1) * page_size))});
+	if (!on.items.empty())
+		s_cheat_pages.push_back(std::move(on));
+	if (s_cheat_group >= CheatGroupCount())
+		s_cheat_group = 0;
+	if (s_cheat_index >= CheatCount())
 		s_cheat_index = 0;
 	PublishCheatText();
 }
 
+// X on one of the game's own codes: true, and its buttons are pressed once the game goes on (TypeCheat).
+static bool StartTypingCheat()
+{
+	if (!CheatGroupIsCodes())
+		return false;
+	const ForjaTrucos::Cheat& cheat = s_code_groups[s_cheat_group].cheats[s_cheat_index];
+	s_typed_buttons = cheat.buttons;
+	s_typed_step = -1;
+	s_typed_since = g_FrameCount;
+	ProbeLog("Cheats: pressing \"%s\" (%zu buttons)\n", cheat.english.c_str(), cheat.buttons.size());
+	return true;
+}
+
 static void ToggleCheat()
 {
-	if (s_cheat_infos.empty())
+	if (!CheatGroupIsMemory())
 		return;
-	const std::string name = s_cheat_infos[s_cheat_index].name;
+	const std::string name = CurrentMemoryCheat().name;
 	const bool turning_on = !CheatIsOn(name);
 	std::vector<std::string> enabled = s_cheats_enabled;
 	enabled.erase(std::remove(enabled.begin(), enabled.end(), name), enabled.end());
@@ -2442,6 +2578,74 @@ static void ToggleCheat()
 	}, true);
 	VMManager::ReloadPatches(false, true, false, true);
 	ProbeLog("Cheats: \"%s\" %s (%zu on)\n", name.c_str(), turning_on ? "on" : "off", enabled.size());
+	ReloadCheats();
+}
+
+// 557 in the app: what the player wrote (ROW_CHEAT_WRITE) saved with the game's other cheats, and chosen in the row. False if it can't be read
+// as a code: the row says so, and X writes it again from what it was.
+static bool SaveOwnCheat()
+{
+	std::vector<const char*> buttons;
+	std::vector<ForjaTrucos::Line> lines;
+	const std::string serial = VMManager::GetDiscSerial();
+	std::string name = ForjaTrucos::CleanName(s_own_name);
+	s_own_bad = name.empty() || serial.empty() || !ForjaTrucos::ParseOwn(s_own_code, buttons, lines);
+	mkdir("/data/ForjaSX2/cheats", 0777);
+	if (!s_own_bad && !lines.empty())
+	{
+		const auto taken = [](const std::string& text) {
+			return std::any_of(s_cheat_infos.begin(), s_cheat_infos.end(), [&text](const Patch::PatchInfo& info) { return info.name == text; });
+		};
+		const std::string base = name;
+		for (unsigned n = 2; taken(name); n++)
+			name = base + " (" + std::to_string(n) + ")";
+		s_own_bad = !ForjaTrucos::WriteFile(OwnMemoryPath(), ForjaTrucos::ReadFile(OwnMemoryPath()) + "[" + name + "]\n" + ForjaTrucos::PatchLines(lines) + "\n");
+	}
+	else if (!s_own_bad)
+		s_own_bad = !ForjaTrucos::AddOwnButtons(OwnButtonsPath, serial, name, buttons);
+	ProbeLog("Cheats: the player's own, %zu buttons and %zu memory lines, %s\n", buttons.size(), lines.size(), s_own_bad ? "not understood or not saved" : "saved");
+	if (s_own_bad)
+	{
+		PublishCheatText();
+		return false;
+	}
+	s_own_name.clear();
+	s_own_code.clear();
+	if (!lines.empty())
+		VMManager::ReloadPatches(true, true, false, true);
+	ReloadCheats();
+	for (s_cheat_group = 0; s_cheat_group < CheatGroupCount(); s_cheat_group++)
+	{
+		for (s_cheat_index = 0; s_cheat_index < CheatCount(); s_cheat_index++)
+			if (CheatIsOwn() && CheatGroupIsCodes() == lines.empty() &&
+				(CheatGroupIsCodes() ? s_code_groups[s_cheat_group].cheats[s_cheat_index].name : CurrentMemoryCheat().name) == name)
+			{
+				PublishCheatText();
+				return true;
+			}
+	}
+	s_cheat_group = s_cheat_index = 0;
+	PublishCheatText();
+	return true;
+}
+
+// Cuadrado on one of the player's own cheats: off if it was on, and out of its file.
+static void DeleteOwnCheat()
+{
+	if (CheatCount() == 0 || !CheatIsOwn())
+		return;
+	bool removed;
+	if (CheatGroupIsCodes())
+		removed = ForjaTrucos::RemoveOwnButtons(OwnButtonsPath, VMManager::GetDiscSerial(), s_code_groups[s_cheat_group].cheats[s_cheat_index].name);
+	else
+	{
+		const std::string name = CurrentMemoryCheat().name;
+		if (CheatIsOn(name))
+			ToggleCheat();
+		removed = ForjaTrucos::RemoveOwnMemory(OwnMemoryPath(), name);
+		VMManager::ReloadPatches(true, true, false, true);
+	}
+	ProbeLog("Cheats: one of the player's own deleted=%d\n", removed ? 1 : 0);
 	ReloadCheats();
 }
 
@@ -2556,6 +2760,7 @@ static void ForjaCenterFreshForBuild()
 	if (seen == FORJA_BUILD_NUMBER)
 		return;
 	unsigned removed = 0;
+	unlink("/data/ForjaSX2/centro/trucos.ini"); // 556 in the app: the package's until it is fetched again
 	FileSystem::FindResultsArray files;
 	if (FileSystem::FindFiles("/data/ForjaSX2/centro/perfiles", "*.ini", FILESYSTEM_FIND_FILES, &files))
 	{
@@ -8222,11 +8427,22 @@ static void ChangeGameMenuRow(unsigned row, int delta)
 			}
 			break;
 		}
+		case PS4GameMenu::ROW_CHEAT_GROUP: // 556 in the app
+		{
+			if (CheatGroupCount() > 1)
+			{
+				const int count = static_cast<int>(CheatGroupCount());
+				s_cheat_group = static_cast<unsigned>((static_cast<int>(s_cheat_group) + delta % count + count) % count);
+				s_cheat_index = 0;
+				PublishCheatText();
+			}
+			break;
+		}
 		case PS4GameMenu::ROW_CHEATS: // compilation 58
 		{
-			if (!s_cheat_infos.empty())
+			if (CheatCount() > 0)
 			{
-				const int count = static_cast<int>(s_cheat_infos.size());
+				const int count = static_cast<int>(CheatCount());
 				s_cheat_index = static_cast<unsigned>((static_cast<int>(s_cheat_index) + delta % count + count) % count);
 				PublishCheatText();
 			}
@@ -8866,6 +9082,34 @@ static void AutotestSetButton(OrbisPadData& pad, const std::string& name)
 	for (const Named& button : buttons)
 		if (name == button.name)
 			pad.buttons |= button.mask;
+}
+
+// 556 in the app: while a game's button code is being pressed (StartTypingCheat), what the pad gives the game: the code's button in place of
+// the player's, whose sticks go on. Each button is down for 5 of the PS2's vsyncs and up for 5 more, counted from when the poll gave it, so a
+// game at 15 frames a second or more sees every one of them; half a second first, for the picture to come back from the menu.
+static bool TypeCheat(OrbisPadData& pad, bool pad_read)
+{
+	if (s_typed_buttons.empty())
+		return false;
+	if (g_FrameCount - s_typed_since >= (s_typed_step < 0 ? 30u : 5u))
+	{
+		s_typed_step++;
+		s_typed_since = g_FrameCount;
+	}
+	const size_t button = static_cast<size_t>(std::max(s_typed_step, 0)) / 2;
+	if (button >= s_typed_buttons.size())
+	{
+		ProbeLog("Cheats: the %zu buttons were pressed\n", s_typed_buttons.size());
+		s_typed_buttons.clear();
+		return false;
+	}
+	pad.buttons = 0;
+	pad.analogButtons.l2 = pad.analogButtons.r2 = 0;
+	if (!pad_read)
+		pad.leftStick.x = pad.leftStick.y = pad.rightStick.x = pad.rightStick.y = 128;
+	if (s_typed_step >= 0 && s_typed_step % 2 == 0)
+		AutotestSetButton(pad, s_typed_buttons[button]);
+	return true;
 }
 
 static const ForjaAutotest::Step* AutotestCurrentStep()
@@ -11142,6 +11386,10 @@ void VMHostPoll()
 	}
 	if (autotest_pad && !s_game_menu_open && vm_state != VMState::Paused)
 		buttons = s_autotest_pad;
+	else if (!s_game_menu_open && vm_state == VMState::Running && TypeCheat(buttons, pad_read))
+	{
+		// 556 in the app: buttons are the cheat's
+	}
 	else if (!pad_read || s_game_menu_open || vm_state == VMState::Paused)
 	{
 		buttons = {};
@@ -11251,12 +11499,55 @@ void VMHostPoll()
 			{
 				if (s_keyboard_target == 0)
 					s_report_comment = written.substr(0, 600); // 200 characters at most, up to 3 bytes each
+				else if (s_keyboard_target == 4) // 557: a cheat's name, and now its code
+				{
+					s_own_name = written;
+					s_own_code_at = ForjaTrucos::CleanName(written).empty() ? 0.0 : elapsed + 0.5;
+				}
+				else if (s_keyboard_target == 5)
+				{
+					s_own_code = written;
+					SaveOwnCheat();
+				}
 				else
 					SaveNetText(s_keyboard_target, written); // compilation 144
 				s_keyboard_target = 0;
 				PublishGameMenu();
 			}
 			return;
+		}
+		if (s_own_code_at > 0.0) // 557: the keyboard again, for the cheat's code
+		{
+			if (elapsed < s_own_code_at)
+				return;
+			s_own_code_at = 0.0;
+			OrbisUserServiceUserId user = s_pad1_user;
+			if (user == ORBIS_USER_SERVICE_USER_ID_INVALID)
+				sceUserServiceGetInitialUser(&user);
+			s_keyboard_target = 5;
+			if (!ForjaKeyboard::Open(user, ForjaLang::T("Código: botones o memoria"), s_own_code))
+			{
+				s_keyboard_target = 0;
+				ProbeLog("Keyboard: could not open it\n");
+			}
+			return;
+		}
+	}
+	// 557 in the app: the game's cheats arrived, or not.
+	{
+		static ForjaPatches::CheatsStatus s_shown = ForjaPatches::CheatsStatus::None;
+		unsigned cheats = 0;
+		const ForjaPatches::CheatsStatus status = ForjaPatches::GetCheatsStatus(cheats);
+		if (status != s_shown)
+		{
+			s_shown = status;
+			if (status == ForjaPatches::CheatsStatus::Done)
+			{
+				VMManager::ReloadPatches(true, true, false, true);
+				ReloadCheats();
+			}
+			PublishCheatText();
+			PublishGameMenu();
 		}
 	}
 
@@ -11299,7 +11590,7 @@ void VMHostPoll()
 						   row == PS4GameMenu::ROW_CORES || row == PS4GameMenu::ROW_CPU_AUTO || row == PS4GameMenu::ROW_CYCLE_SKIP || row == PS4GameMenu::ROW_SPEED_LIMIT || row == PS4GameMenu::ROW_RESET_PROFILE ||
 						   row == PS4GameMenu::ROW_GS_SKIP || row == PS4GameMenu::ROW_SAFE_MODE || row == PS4GameMenu::ROW_CROWD ||
 						   row == PS4GameMenu::ROW_SAVE_STATE || row == PS4GameMenu::ROW_LOAD_STATE || row == PS4GameMenu::ROW_RESTART ||
-						   row == PS4GameMenu::ROW_CHEATS ||
+						   row == PS4GameMenu::ROW_CHEATS || row == PS4GameMenu::ROW_CHEAT_FETCH || row == PS4GameMenu::ROW_CHEAT_WRITE ||
 						   row == PS4GameMenu::ROW_PATCH || row == PS4GameMenu::ROW_VU1_FILTER || row == PS4GameMenu::ROW_GS_FILTER ||
 						   row == PS4GameMenu::ROW_TEXTURES || row == PS4GameMenu::ROW_DRAW_THREAD || row == PS4GameMenu::ROW_SW_JIT ||
 						   row == PS4GameMenu::ROW_FPU_EXACT || row == PS4GameMenu::ROW_IOP_FAST || row == PS4GameMenu::ROW_IOP_SLEEP ||
@@ -11329,11 +11620,26 @@ void VMHostPoll()
 					ProbeLog("Keyboard: could not open it\n");
 				}
 			}
+			else if (row == PS4GameMenu::ROW_CHEAT_FETCH) // 557 in the app
+				ForjaPatches::FetchCheats(VMManager::GetDiscSerial(), VMManager::GetDiscCRC());
+			else if (row == PS4GameMenu::ROW_CHEAT_WRITE)
+			{
+				OrbisUserServiceUserId user = s_pad1_user;
+				if (user == ORBIS_USER_SERVICE_USER_ID_INVALID)
+					sceUserServiceGetInitialUser(&user);
+				s_keyboard_target = 4;
+				if (!ForjaKeyboard::Open(user, ForjaLang::T("Nombre del truco"), s_own_name))
+				{
+					s_keyboard_target = 0;
+					ProbeLog("Keyboard: could not open it\n");
+				}
+			}
 			else if (row == PS4GameMenu::ROW_REPORT_COMMENT) // compilation 86: the PS4's keyboard
 			{
 				OrbisUserServiceUserId user = s_pad1_user;
 				if (user == ORBIS_USER_SERVICE_USER_ID_INVALID)
 					sceUserServiceGetInitialUser(&user);
+				s_keyboard_target = 0; // 557: one of the other rows' keyboards may have been closed without writing
 				if (!ForjaKeyboard::Open(user, ForjaLang::T("Comentario para el reporte"), s_report_comment))
 					ProbeLog("Keyboard: could not open it\n");
 			}
@@ -11363,7 +11669,14 @@ void VMHostPoll()
 			else if (row == PS4GameMenu::ROW_PATCH)
 				TogglePatch();
 			else if (row == PS4GameMenu::ROW_CHEATS) // compilation 58
+			{
+				if (StartTypingCheat()) // 556 in the app
+				{
+					ResumeFromGameMenu(raw);
+					return;
+				}
 				ToggleCheat();
+			}
 			else if (row == PS4GameMenu::ROW_VU1_FILTER)
 				ToggleVu1Program();
 			else if (row == PS4GameMenu::ROW_GS_FILTER)
@@ -11391,10 +11704,12 @@ void VMHostPoll()
 		if ((pressed & ORBIS_PAD_BUTTON_SQUARE) != 0 &&
 			(row == PS4GameMenu::ROW_GS_FILTER || row == PS4GameMenu::ROW_VU1_FILTER || row == PS4GameMenu::ROW_REPORT_COMMENT ||
 				row == PS4GameMenu::ROW_REPORT_WHERE || row == PS4GameMenu::ROW_NET_DNS || row == PS4GameMenu::ROW_NET_HOST ||
-				row == PS4GameMenu::ROW_NET_KEY))
+				row == PS4GameMenu::ROW_NET_KEY || row == PS4GameMenu::ROW_CHEATS))
 		{
 			if (row == PS4GameMenu::ROW_GS_FILTER)
 				BringBackGsGroups();
+			else if (row == PS4GameMenu::ROW_CHEATS) // 557 in the app
+				DeleteOwnCheat();
 			else if (row == PS4GameMenu::ROW_NET_DNS || row == PS4GameMenu::ROW_NET_HOST || row == PS4GameMenu::ROW_NET_KEY) // compilation 144
 				SaveNetText(row == PS4GameMenu::ROW_NET_DNS ? 1 : row == PS4GameMenu::ROW_NET_HOST ? 2 : 3, std::string());
 			else if (row == PS4GameMenu::ROW_REPORT_COMMENT)
@@ -11954,6 +12269,23 @@ static void* RunVM(void*)
 			g_forja_iop_sleep = false; // compilation 67
 			ResetGsFilterList(); // compilation 54: a new game's list starts empty
 			LoadRules(); // compilation 55: huellas.ini, before the profile turns its rules on
+			s_typed_buttons.clear(); // 556 in the app: no cheat from the last game
+			// 557 in the app: the PS2's language, as the player wants it for this game or for all of them (GameMenu.cpp, GameLanguages).
+			g_orbis_ps2_language = -1;
+			if (platform == GamePlatform::PS2 && !ForjaParejo::On())
+			{
+				int language = chosen.game_language;
+				if (!serial.empty())
+				{
+					INISettingsInterface player(ForjaGameProfile::PlayerPath(serial, crc)), factory(ForjaGameProfile::FactoryPath(serial));
+					player.Load();
+					factory.Load();
+					if (!player.GetIntValue("Forja", "IdiomaJuego", &language))
+						factory.GetIntValue("Forja", "IdiomaJuego", &language);
+				}
+				g_orbis_ps2_language = std::clamp(language, -1, 7);
+			}
+			ProbeLog("Game language: the PS2 says %d (-1 the BIOS's own; 1 English, 2 French, 3 Spanish, 4 German, 5 Italian)\n", g_orbis_ps2_language);
 			StartHangWatch();
 			s_ps1_game = platform == GamePlatform::PS1; // compilation 131
 			ForjaGuardStart(serial, crc); // compilation 131: before the profile is read

@@ -67,6 +67,9 @@ tr: Kütüphane tasarımı
 es: Color de la biblioteca
 tr: Kütüphane rengi
 
+es: Idioma de los juegos
+tr: Oyunların dili
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: Tüm emülatörün dili. X dil listesini açar
 
@@ -129,6 +132,12 @@ tr: Forja orijinal: her satırda beş kapak, altında adları. Atlıkarınca: se
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: Her iki tasarımda bölümlerin ve seçili oyunun rengi
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: Birden çok dili olan oyunlar (neredeyse tüm PAL'ler) dili PS2'den alır. Burada her BIOS ile seçersin
+
+es: El de la BIOS
+tr: BIOS'unki
 
 es: 100 % (PS2 real)
 tr: %100 (gerçek PS2)
@@ -226,17 +235,29 @@ tr: 3'te 2
 es: Fluido
 tr: Akıcı
 
+es: 30 fijos
+tr: Sabit 30
+
+es: Idioma del juego
+tr: Oyunun dili
+
 es: Saltar cuadros
 tr: Kare atlama
 
 es: Volver a lo de fábrica
 tr: Fabrikaya dön
 
+es: El general (%s)
+tr: Genel (%s)
+
 es: tienes cambios: X los borra
 tr: değişiklikleriniz var: X siler
 
 es: ya está de fábrica
 tr: zaten fabrika ayarında
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: Birden çok dili olan oyunlar için. Değişmezse oyunda tek dil vardır ya da kendi menüsünde sorar
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Bu oyunun ağır sahnelerinde PS2 CPU'sunun ne kadar düşebileceği
@@ -592,9 +613,6 @@ tr: Akıcı
 es: Generación de cuadros:  < %s >
 tr: Kare üretimi:  < %s >
 
-es: 30 fijos
-tr: Sabit 30
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: Oyunu düzenli 30'da tutar ve diğer 30'u üretir (50 Hz Avrupa oyunlarında 25 ve 25). 35 ile 55 arasında çalışan oyunlar için; zaten 60 ise Hayır daha iyi görünür.
 
@@ -880,8 +898,56 @@ tr:   ·  X: etkinleştir
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  burada: GS'nin %.0f %%'si
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: Hilelerini /data/ForjaSX2/cheats/%s_%08X.pnach içine koy (yama gibi yazılmış) ve bu menüyü yeniden aç
+es: Trucos:  < %s >
+tr: Hileler:  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: Bu oyunun hileleri: burada grubu, alttaki satırda hileyi seç
+
+es: Bajando los trucos de este juego...
+tr: Bu oyunun hileleri indiriliyor...
+
+es: Trucos bajados para este juego:  %u
+tr: Bu oyun için indirilen hileler:  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: Hileleri indir:  bu oyun için yok
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: Hileleri indir:  olmadı, PS4'ün internetini kontrol et
+
+es: Bajar los trucos de este juego
+tr: Bu oyunun hilelerini indir
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X: GitHub'daki xs1l3n7x koleksiyonunda arar (500'den fazla oyun, adları İngilizce) ve hepsi kapalı olarak yukarıya koyar. Hayranlar yapmıştır ve oyunun belleğini değiştirir: önce başka bir yuvaya kaydet.
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: Kendi hileni yaz:  bu kod anlaşılmadı
+
+es: Escribir un truco tuyo
+tr: Kendi hileni yaz
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X: önce ad, sonra kod. R1 R2 L1 X U D L R gibi tuşlar ya da 2034ABCD 0000270F gibi şifresiz bellek kodu. Kendi hilenin üzerinde Kare onu siler.
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X: menü kapanır ve Forja hilenin düğmelerine senin yerine basar (yaklaşık 2 saniye; düğmelere dokunma).
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: Hile açık kalırsa kapatmak için onu yeniden seç.
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: Bu, kayıtlı oyununda kalabilir: önce başka bir yuvaya kaydet.
+
+es:   ·  Cuadrado: borrar
+tr:   ·  Kare: sil
+
+es: Truco %u de %u:  < %s >
+tr: Hile %u/%u:  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: İndir ya da alttaki iki satırda kendin yaz. /data/ForjaSX2/cheats/%s_%08X.pnach içindeki bir PCSX2 dosyası da olur
 
 es: Trucos:  ninguno para este juego
 tr: Hileler:  bu oyun için yok
@@ -891,6 +957,18 @@ tr: Hile %u/%zu:  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X: kaldır
+
+es: Míos, de memoria
+tr: Benim, bellek
+
+es: Puestos ahora
+tr: Şu an açık
+
+es: De memoria
+tr: Bellek
+
+es: De memoria, parte %u de %u
+tr: Bellek, bölüm %u / %u
 
 es: Filtro VU1:  sin datos todavía
 tr: VU1 filtresi:  henüz veri yok
@@ -1195,6 +1273,12 @@ tr: Hafif grafik:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Test: dokular uzak seviyeleri (mipmap) olmadan ve renk karışımı en düşükte, GS'nin işi azalsın diye. Uzaktakiler daha grenli görünür ve suyun rengi değişebilir. Bu oyun için kaydedilir
 
+es: 60 FPS donde quepa:  < %s >
+tr: Mümkün olan yerde 60 FPS:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Oyun saniyede en fazla 30 kare yapar. Evet ile, konsolun yettiği yerlerde aynı hızda 30 üzerine, 60 kareye kadar çıkar. Oyunda bir şey garip davranırsa veya sabit 30 istersen Hayır yap. Bu oyun için kaydedilir
+
 es: Medir
 tr: Ölç
 
@@ -1411,6 +1495,9 @@ tr: X: PS4 klavyesiyle ne olduğunu yaz (R2 kaydeder). Sol/Sağ: hazır bir cüm
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X: değiştir  ·  Sol/Sağ: başka bir cümle  ·  Kare: sil. Bir sonraki raporla gönderilir
 
+es: Código: botones o memoria
+tr: Kod: tuşlar ya da bellek
+
 es: DNS del servidor del juego
 tr: Oyun sunucusunun DNS'i
 
@@ -1419,6 +1506,9 @@ tr: Oda sahibinin IP'si veya alan adı
 
 es: Clave de la sala
 tr: Oda şifresi
+
+es: Nombre del truco
+tr: Hilenin adı
 
 es: Comentario para el reporte
 tr: Rapor için yorum
@@ -1644,9 +1734,3 @@ tr: Daha az efekt: ekran geçişleri (deneysel)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Oyunun ayrı görüntülerde çizdiği efektleri kaldırır (parlama, bulanıklık, yansıma). Önemli bir şey eksilirse kapat
-
-es: 60 FPS donde quepa:  < %s >
-tr: Mümkün olan yerde 60 FPS:  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: Oyun saniyede en fazla 30 kare yapar. Evet ile, konsolun yettiği yerlerde aynı hızda 30 üzerine, 60 kareye kadar çıkar. Oyunda bir şey garip davranırsa veya sabit 30 istersen Hayır yap. Bu oyun için kaydedilir

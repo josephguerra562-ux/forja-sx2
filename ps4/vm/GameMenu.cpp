@@ -225,6 +225,7 @@ namespace PS4GameMenu
 			SET_USB_DRIVES,
 			SET_STYLE, // compilation 143
 			SET_COLOR,
+			SET_GAME_LANGUAGE, // 557 in the app
 			SettingsRows
 		};
 
@@ -233,7 +234,7 @@ namespace PS4GameMenu
 		constexpr SettingRow StorageRows[] = {SET_GAMES_SOURCE, SET_GAMES_FOLDER, SET_INTERNAL_GAMES, SET_FOLDER_GAMES, SET_USB_DRIVES};
 		// Compilation 146: fast disc loads, the GPU's readbacks without waiting and the video mode are fixed for every game, and frame
 		// generation is each game's (Options on the library, or L3+R3): off this page.
-		constexpr SettingRow GameSettingsRows[] = {SET_EE_RATE, SET_CPU_AUTO, SET_UPSCALE, SET_ASPECT};
+		constexpr SettingRow GameSettingsRows[] = {SET_EE_RATE, SET_CPU_AUTO, SET_UPSCALE, SET_ASPECT, SET_GAME_LANGUAGE};
 		constexpr SettingRow EmulatorSettingsRows[] = {SET_LANGUAGE, SET_ASK_LANGUAGE, SET_FAST_BOOT, SET_MENU_BUTTON, SET_OVERLAY, SET_STICK};
 		constexpr SettingRow StylesRows[] = {SET_STYLE, SET_COLOR}; // compilation 143
 
@@ -262,7 +263,7 @@ namespace PS4GameMenu
 				N_("Contador de FPS al jugar"), N_("Sensibilidad de la palanca"), N_("Cargas rápidas del disco"),
 				N_("Saltar el logo de la PS2"), N_("Lecturas de la gráfica (readbacks)"), N_("Modo video automático"),
 				N_("Generación de cuadros (30 a 60 FPS)"), N_("Botón del menú del emulador"), N_("Qué juegos mostrar"), N_("Juegos en la memoria interna"), N_("Juegos en la carpeta elegida"),
-				N_("Memorias USB conectadas"), N_("Diseño de la biblioteca"), N_("Color de la biblioteca")};
+				N_("Memorias USB conectadas"), N_("Diseño de la biblioteca"), N_("Color de la biblioteca"), N_("Idioma de los juegos")};
 			return T(labels[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -289,8 +290,23 @@ namespace PS4GameMenu
 				N_("Se leen desde ahí mismo, sin copiarlos a la PS4. No saques la memoria mientras juegas"),
 				N_("Si no sale la tuya, conéctala de nuevo. Para juegos de más de 4 GB la memoria debe estar en exFAT"),
 				N_("Original de Forja: cinco portadas por fila con su nombre debajo. Carrusel: el juego elegido grande en el centro y los demás girando a los lados"),
-				N_("El color de las secciones y del juego elegido, en los dos diseños")};
+				N_("El color de las secciones y del juego elegido, en los dos diseños"),
+				N_("Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS")};
 			return T(help[std::min(row, SettingsRows - 1)]);
+		}
+
+		// 557 in the app (Joseph, 2026-12-28: "según la BIOS ... que se pueda seleccionar el idioma antes de entrar al juego"): what a game with
+		// several languages is told the PS2's is (CDVD.cpp, g_orbis_ps2_language), in the order the rows go through them; -1 is the BIOS's own.
+		constexpr int GameLanguages[] = {-1, 3, 1, 2, 4, 5, 7, 6, 0};
+		std::string GameLanguageName(int language)
+		{
+			static constexpr const char* names[] = {"日本語", "English", "Français", "Español", "Deutsch", "Italiano", "Nederlands", "Português"};
+			return language >= 0 && language <= 7 ? names[language] : T("El de la BIOS");
+		}
+		int GameLanguageIndex(int language)
+		{
+			const int* const found = std::find(std::begin(GameLanguages), std::end(GameLanguages), language);
+			return found == std::end(GameLanguages) ? 0 : static_cast<int>(found - std::begin(GameLanguages));
 		}
 
 		void SettingValue(const ForjaSettings::Values& v, unsigned row, char* out, size_t size)
@@ -336,6 +352,7 @@ namespace PS4GameMenu
 						std::snprintf(out, size, "%s", T("Ninguna"));
 					break;
 				case SET_USB_DRIVES: std::snprintf(out, size, "%u", s_storage_usb_gs); break;
+				case SET_GAME_LANGUAGE: std::snprintf(out, size, "%s", GameLanguageName(v.game_language).c_str()); break;
 				case SET_STYLE: // compilation 143
 				{
 					static constexpr const char* style_names[] = {N_("Original de Forja"), N_("Carrusel")}; // compilation 145
@@ -394,6 +411,9 @@ namespace PS4GameMenu
 				case SET_READBACK: v.readback = step(v.readback, 0, 2); break;
 				case SET_VIDEO_MODE: v.video_mode = !v.video_mode; break;
 				case SET_FRAME_GEN: v.frame_gen = !v.frame_gen; break;
+				case SET_GAME_LANGUAGE:
+					v.game_language = GameLanguages[step(GameLanguageIndex(v.game_language), 0, static_cast<int>(std::size(GameLanguages)) - 1)];
+					break;
 				case SET_STYLE: v.style = step(v.style, 0, 1); break; // compilation 143
 				case SET_COLOR: v.color = step(v.color, 0, 4); break;
 				default: v.menu_button = step(v.menu_button, 0, 2); break;
@@ -411,7 +431,7 @@ namespace PS4GameMenu
 		// Compilation 146 (Joseph, 2026-11-18: "si yo aplasto el botón de opciones, por juego puedo configurarlo antes de siquiera entrar
 		// al mismo"): Options on a game opens its own settings, read from and written to its player profile (gamesettings/
 		// <serial>_<crc>.ini, the same file L3+R3 writes), over its factory profile and the base. The GS thread draws this copy.
-		constexpr unsigned GameDialogRows = 6;
+		constexpr unsigned GameDialogRows = 7; // 557: the language, first
 		bool s_game_dialog_visible = false;
 		unsigned s_game_dialog_focus = 0;
 		std::string s_game_dialog_title, s_game_dialog_subtitle;
@@ -423,6 +443,7 @@ namespace PS4GameMenu
 			u32 crc = 0;
 			bool own = false; // the player has a profile of their own for it
 			int ee_rate = 0, cpu_auto = -5, gs_skip = 5, upscale = 1, frame_gen = 0; // 149 in the app: native with the automático as fallback
+			int language = -2, language_general = -1; // 557: -2 is Settings', which is the other
 			int cpu_auto_own_rate = 1; // 442: the automático once the player sets the PS2 CPU here (ForjaGameProfile.h, 440); 1: no change
 		};
 		constexpr int GameSkipChoices[] = {0, 5, 3, 4}; // No, Al vuelo, 1 de 2 rápido, 2 de 3
@@ -434,6 +455,7 @@ namespace PS4GameMenu
 			g.ee_rate = base.ee_rate;
 			g.cpu_auto = base.cpu_auto;
 			g.upscale = base.upscale;
+			g.language_general = base.game_language;
 			GameList::Entry entry;
 			if (path.empty() || !GameList::PopulateEntryFromPath(path, &entry) || entry.serial.empty())
 				return g;
@@ -467,6 +489,8 @@ namespace PS4GameMenu
 			if (player.GetFloatValue("EmuCore/GS", "upscale_multiplier", &upscale) || factory.GetFloatValue("EmuCore/GS", "upscale_multiplier", &upscale))
 				g.upscale = static_cast<int>(upscale + 0.5f);
 			get_int("Forja", "FrameGen", &g.frame_gen);
+			if (get_int("Forja", "IdiomaJuego", &g.language))
+				g.language = std::clamp(g.language, -1, 7);
 			g.ee_rate = std::clamp(g.ee_rate, -6, 1); // 219 in the app: 130 % too
 			g.cpu_auto = std::clamp(g.cpu_auto, -6, 0);
 			g.upscale = std::clamp(g.upscale, 1, 4);
@@ -483,14 +507,16 @@ namespace PS4GameMenu
 				N_("Hasta 31 %"), N_("Hasta 27 %")};
 			static constexpr const char* skip_names[] = {N_("No"), N_("Al vuelo"), N_("1 de 2 rápido"), N_("2 de 3")};
 			static constexpr const char* frame_gen_names[] = {N_("No"), N_("Sí"), N_("Fluido"), N_("30 fijos")};
-			std::string labels[GameDialogRows] = {T("Velocidad del CPU de la PS2"), T("CPU automático"), T("Saltar cuadros"),
+			std::string labels[GameDialogRows] = {T("Idioma del juego"), T("Velocidad del CPU de la PS2"), T("CPU automático"), T("Saltar cuadros"),
 				T("Resolución interna"), T("Generación de cuadros (30 a 60 FPS)"), T("Volver a lo de fábrica")};
 			char upscale[32];
 			std::snprintf(upscale, sizeof(upscale), g.upscale == 1 ? TF("%dx (nativa)") : "%dx", g.upscale);
 			const int skip_index = static_cast<int>(std::find(std::begin(GameSkipChoices), std::end(GameSkipChoices), g.gs_skip) - std::begin(GameSkipChoices));
-			std::string values[GameDialogRows] = {T(ee_names[g.ee_rate + 6]), T(cpu_auto_names[-g.cpu_auto]), T(skip_names[std::clamp(skip_index, 0, 3)]),
+			std::string values[GameDialogRows] = {g.language >= -1 ? GameLanguageName(g.language) :
+				ForjaLang::F(TF("El general (%s)"), GameLanguageName(g.language_general).c_str()), T(ee_names[g.ee_rate + 6]), T(cpu_auto_names[-g.cpu_auto]), T(skip_names[std::clamp(skip_index, 0, 3)]),
 				upscale, T(frame_gen_names[g.frame_gen]), g.own ? T("tienes cambios: X los borra") : T("ya está de fábrica")};
 			std::string helps[GameDialogRows] = {
+				T("Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú"),
 				T("100 % es la PS2 real y lo mejor para casi todos los juegos: el CPU automático lo baja solo en las escenas pesadas"),
 				T("Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego"),
 				T("Al vuelo deja fuera cuadros solo cuando la parte gráfica no da abasto. Si algo parpadea, ponlo en No"),
@@ -521,9 +547,17 @@ namespace PS4GameMenu
 				return;
 			switch (row)
 			{
-				case 0: g.ee_rate = std::clamp(g.ee_rate + delta, -6, 1); break; // 219: 130 % too
-				case 1: g.cpu_auto = -std::clamp(-g.cpu_auto + delta, 0, 6); break; // right: a lower floor
-				case 2:
+				case 0:
+				{
+					// Settings' one, then the BIOS's own and the languages.
+					const int count = static_cast<int>(std::size(GameLanguages)) + 1;
+					const int index = ((g.language < -1 ? 0 : GameLanguageIndex(g.language) + 1) + delta % count + count) % count;
+					g.language = index == 0 ? -2 : GameLanguages[index - 1];
+					break;
+				}
+				case 1: g.ee_rate = std::clamp(g.ee_rate + delta, -6, 1); break; // 219: 130 % too
+				case 2: g.cpu_auto = -std::clamp(-g.cpu_auto + delta, 0, 6); break; // right: a lower floor
+				case 3:
 				{
 					const int count = static_cast<int>(std::size(GameSkipChoices));
 					int index = static_cast<int>(std::find(std::begin(GameSkipChoices), std::end(GameSkipChoices), g.gs_skip) - std::begin(GameSkipChoices));
@@ -531,25 +565,31 @@ namespace PS4GameMenu
 					g.gs_skip = GameSkipChoices[index];
 					break;
 				}
-				case 3: g.upscale = std::clamp(g.upscale + delta, 1, 4); break;
-				case 4: g.frame_gen = ((g.frame_gen + delta) % 4 + 4) % 4; break;
+				case 4: g.upscale = std::clamp(g.upscale + delta, 1, 4); break;
+				case 5: g.frame_gen = ((g.frame_gen + delta) % 4 + 4) % 4; break;
 				default: return;
 			}
 			const GameSetup copy = g;
 			const bool saved = ForjaGameProfile::EditPlayer(g.serial, g.crc, [copy, row](INISettingsInterface& ini) {
 				switch (row)
 				{
-					case 0: ini.SetIntValue("EmuCore/Speedhacks", "EECycleRate", copy.ee_rate); break;
-					case 1: ini.SetIntValue("Forja", "CpuAuto", copy.cpu_auto); break;
-					case 2: ini.SetIntValue("Forja", "SaltarCuadros", copy.gs_skip); break;
-					case 3: ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", static_cast<float>(copy.upscale)); break;
+					case 0:
+						if (copy.language < -1)
+							ini.DeleteValue("Forja", "IdiomaJuego");
+						else
+							ini.SetIntValue("Forja", "IdiomaJuego", copy.language);
+						break;
+					case 1: ini.SetIntValue("EmuCore/Speedhacks", "EECycleRate", copy.ee_rate); break;
+					case 2: ini.SetIntValue("Forja", "CpuAuto", copy.cpu_auto); break;
+					case 3: ini.SetIntValue("Forja", "SaltarCuadros", copy.gs_skip); break;
+					case 4: ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", static_cast<float>(copy.upscale)); break;
 					default: ini.SetIntValue("Forja", "FrameGen", copy.frame_gen); break;
 				}
 			});
 			g.own = g.own || saved;
-			if (saved && row == 0 && g.cpu_auto_own_rate <= 0)
+			if (saved && row == 1 && g.cpu_auto_own_rate <= 0)
 				g.cpu_auto = g.cpu_auto_own_rate;
-			if (saved && row <= 1)
+			if (saved && (row == 1 || row == 2))
 				g.cpu_auto_own_rate = 1; // the row is the player's own now, or already right
 			ProbeLog("Game menu: %s %08X row %u changed from the library, saved=%d\n", g.serial.c_str(), g.crc, row, saved ? 1 : 0);
 		}
@@ -2948,6 +2988,9 @@ namespace PS4GameMenu
 						draw->AddLine(ip(-3, 2), ip(-3, 14), icon_line, lw);
 						draw->AddLine(ip(3, 2), ip(3, 14), icon_line, lw);
 						break;
+					case ROW_CHEAT_GROUP:
+					case ROW_CHEAT_FETCH:
+					case ROW_CHEAT_WRITE:
 					case ROW_CHEATS: // a lightning bolt (compilation 58)
 						draw->AddLine(ip(4, -15), ip(-8, 2), icon_line, lw);
 						draw->AddLine(ip(-8, 2), ip(4, 2), icon_line, lw);
@@ -3194,7 +3237,7 @@ namespace PS4GameMenu
 					return T("AJUSTAR");
 				if (row == ROW_ASPECT || row == ROW_VIDEO_MODE || row == ROW_CORES || row == ROW_CPU_AUTO || row == ROW_FRAME_GEN || row == ROW_FG_PASS ||
 				    row == ROW_SHARPNESS || row == ROW_DEINTERLACE || row == ROW_TEXTURE_FILTER || row == ROW_GS_SKIP || row == ROW_CROWD || row == ROW_CYCLE_SKIP ||
-				    row == ROW_SPEED_LIMIT || row == ROW_FREE_FRAME || row == ROW_SAFE_MODE)
+				    row == ROW_SPEED_LIMIT || row == ROW_FREE_FRAME || row == ROW_SAFE_MODE || row == ROW_CHEAT_GROUP)
 					return T("ELEGIR");
 				if (row == ROW_REPORT_ISSUE || row == ROW_REPORT_WHERE) // compilation 82: X sends the report from here too; 98: and the last
 					return T("ELEGIR  ·  X");
@@ -3211,7 +3254,7 @@ namespace PS4GameMenu
 					return T("ELEGIR");
 				if (row == ROW_NET_DNS || row == ROW_NET_HOST || row == ROW_NET_KEY)
 					return T("ESCRIBIR  ·  X  ·  CUADRADO");
-				if (row == ROW_RECOMMENDED)
+				if (row == ROW_RECOMMENDED || row == ROW_CHEAT_FETCH || row == ROW_CHEAT_WRITE) // 557: the last two
 					return "X";
 				if (row == ROW_OVERLAY)
 					return T("CAMBIAR");

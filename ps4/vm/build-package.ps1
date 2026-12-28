@@ -137,6 +137,11 @@ $rulesFile = Join-Path $PSScriptRoot 'assets/huellas.ini'
 if (-not (Test-Path -LiteralPath $rulesFile)) { throw 'Forja SX2 draw fingerprints (assets/huellas.ini) are missing.' }
 Copy-Item -LiteralPath $rulesFile -Destination (Join-Path $packageDir 'resources/huellas.ini')
 $packageFiles += 'resources/huellas.ini'
+# Forja SX2 (556 in the app): the games' button codes (resources/trucos.ini), read when the menu opens (ps4/vm/ForjaTrucos.h).
+$cheatsFile = Join-Path $PSScriptRoot 'assets/trucos.ini'
+if (-not (Test-Path -LiteralPath $cheatsFile)) { throw 'Forja SX2 cheats (assets/trucos.ini) are missing.' }
+Copy-Item -LiteralPath $cheatsFile -Destination (Join-Path $packageDir 'resources/trucos.ini')
+$packageFiles += 'resources/trucos.ini'
 # Forja SX2 (2026-10-19): the 12 languages besides Spanish (resources/lang/<code>.lng, ps4/vm/ForjaLang.h) and the fonts with
 # their letters (Cyrillic, Arabic, Chinese, Japanese, Korean; UIVM.cpp merges them into Gontserrat), from assets/fonts/fuentes.py.
 $langRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'assets/lang'))

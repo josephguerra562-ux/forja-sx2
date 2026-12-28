@@ -67,6 +67,9 @@ tr: 游戏库设计
 es: Color de la biblioteca
 tr: 游戏库颜色
 
+es: Idioma de los juegos
+tr: 游戏语言
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: 整个模拟器的语言。按 X 打开语言列表
 
@@ -129,6 +132,12 @@ tr: Forja 原创:每行五个封面,名称在下方。转盘:所选游戏大图�
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: 两种设计中分区和所选游戏的颜色
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: 多语言游戏（几乎所有 PAL 版）使用 PS2 的语言。使用任何 BIOS 都可以在这里选择
+
+es: El de la BIOS
+tr: BIOS 的语言
 
 es: 100 % (PS2 real)
 tr: 100 %（真实 PS2）
@@ -226,17 +235,29 @@ tr: 3 取 2
 es: Fluido
 tr: 流畅
 
+es: 30 fijos
+tr: 锁定30
+
+es: Idioma del juego
+tr: 此游戏的语言
+
 es: Saltar cuadros
 tr: 跳帧
 
 es: Volver a lo de fábrica
 tr: 恢复出厂
 
+es: El general (%s)
+tr: 与设置相同 (%s)
+
 es: tienes cambios: X los borra
 tr: 你有更改:X 清除
 
 es: ya está de fábrica
 tr: 已是出厂设置
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: 适用于多语言游戏。如果没有变化，说明游戏只有一种语言，或在游戏菜单中选择
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: 此游戏繁重场景中 PS2 CPU 最多可降到多少
@@ -592,9 +613,6 @@ tr: 流畅
 es: Generación de cuadros:  < %s >
 tr: 帧生成：  < %s >
 
-es: 30 fijos
-tr: 锁定30
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: 让游戏稳定在30帧，再生成另外30帧（欧版50 Hz游戏为25加25）。适合35到55帧的游戏；如果已经有60帧，选否更好看。
 
@@ -880,8 +898,56 @@ tr:   ·  X：开启
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  此处：GS 的 %.0f %%
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: 把金手指放进 /data/ForjaSX2/cheats/%s_%08X.pnach（按补丁格式编写），然后重新打开此菜单
+es: Trucos:  < %s >
+tr: 金手指：  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: 此游戏的金手指，按组显示：在这里选择组，在下一行选择金手指
+
+es: Bajando los trucos de este juego...
+tr: 正在下载此游戏的作弊码...
+
+es: Trucos bajados para este juego:  %u
+tr: 此游戏已下载的作弊码：  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: 下载作弊码：  没有此游戏的
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: 下载失败，请检查 PS4 的网络
+
+es: Bajar los trucos de este juego
+tr: 下载此游戏的作弊码
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X：从 GitHub 上 xs1l3n7x 的作弊码中下载（500 多个游戏，名称为英文），全部默认关闭。会更改游戏的内存：请先保存到其他存档位。
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: 输入自己的作弊码：  无法识别
+
+es: Escribir un truco tuyo
+tr: 输入自己的作弊码
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X：先输入名称，再输入作弊码。按键如 R1 R2 L1 X U D L R，或内存如 2034ABCD 0000270F。在自己的作弊码上按方块可删除。
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X：菜单关闭，Forja 会替你按下金手指的按键（约 2 秒；请不要按键）。
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: 如果金手指一直开启，再选一次即可关闭。
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: 这个可能会留在你的存档里：请先保存到另一个存档位。
+
+es:   ·  Cuadrado: borrar
+tr:   ·  方块：删除
+
+es: Truco %u de %u:  < %s >
+tr: 金手指 %u/%u：  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: 可以下载，或输入自己的作弊码。也可以使用 PCSX2 的文件 /data/ForjaSX2/cheats/%s_%08X.pnach
 
 es: Trucos:  ninguno para este juego
 tr: 金手指：  此游戏没有
@@ -891,6 +957,18 @@ tr: 金手指 %u/%zu：  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X：关闭
+
+es: Míos, de memoria
+tr: 自己的，内存
+
+es: Puestos ahora
+tr: 已开启
+
+es: De memoria
+tr: 内存
+
+es: De memoria, parte %u de %u
+tr: 内存 %u / %u
 
 es: Filtro VU1:  sin datos todavía
 tr: VU1 过滤：  暂无数据
@@ -1195,6 +1273,12 @@ tr: 轻量画面:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: 测试：纹理不用远处的层级（mipmaps），颜色混合降到最低，让 GS 的工作更少。远处会显得更粗糙，水的颜色可能改变。仅为此游戏保存
 
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS（能达到时）：  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: 游戏每秒最多 30 帧。选择“是”时，在主机能力足够的地方会超过 30，最高 60，速度不变。如果游戏出现异常，或你更喜欢稳定的 30，请选择“否”。为此游戏保存
+
 es: Medir
 tr: 测量
 
@@ -1411,6 +1495,9 @@ tr: X：用 PS4 键盘写下发生了什么（R2 保存）。左/右：现成的
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X：修改  ·  左/右：换一句  ·  方块键：删除。随下一份报告发送
 
+es: Código: botones o memoria
+tr: 作弊码：按键或内存
+
 es: DNS del servidor del juego
 tr: 游戏服务器的 DNS
 
@@ -1419,6 +1506,9 @@ tr: 房主的 IP 或域名
 
 es: Clave de la sala
 tr: 房间密码
+
+es: Nombre del truco
+tr: 作弊码名称
 
 es: Comentario para el reporte
 tr: 报告的评论
@@ -1644,9 +1734,3 @@ tr: 减少特效：屏幕后处理（实验）
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: 去掉游戏在单独图像中绘制的特效（光晕、模糊、反射）。如果缺了重要内容，请关闭
-
-es: 60 FPS donde quepa:  < %s >
-tr: 60 FPS（能达到时）：  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: 游戏每秒最多 30 帧。选择“是”时，在主机能力足够的地方会超过 30，最高 60，速度不变。如果游戏出现异常，或你更喜欢稳定的 30，请选择“否”。为此游戏保存

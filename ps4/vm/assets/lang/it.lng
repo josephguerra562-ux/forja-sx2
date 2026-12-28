@@ -67,6 +67,9 @@ tr: Design della libreria
 es: Color de la biblioteca
 tr: Colore della libreria
 
+es: Idioma de los juegos
+tr: Lingua dei giochi
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: La lingua di tutto l'emulatore. X apre l'elenco delle lingue
 
@@ -129,6 +132,12 @@ tr: Originale di Forja: cinque copertine per riga con il nome sotto. Carosello: 
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: Il colore delle sezioni e del gioco scelto, in entrambi i design
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: I giochi con più lingue (quasi tutti i PAL) la prendono dalla PS2. Qui la scegli con qualsiasi BIOS
+
+es: El de la BIOS
+tr: Quella del BIOS
 
 es: 100 % (PS2 real)
 tr: 100 % (PS2 reale)
@@ -226,17 +235,29 @@ tr: 2 su 3
 es: Fluido
 tr: Fluido
 
+es: 30 fijos
+tr: 30 fissi
+
+es: Idioma del juego
+tr: Lingua del gioco
+
 es: Saltar cuadros
 tr: Salto fotogrammi
 
 es: Volver a lo de fábrica
 tr: Tornare alla fabbrica
 
+es: El general (%s)
+tr: Quella generale (%s)
+
 es: tienes cambios: X los borra
 tr: hai modifiche: X le cancella
 
 es: ya está de fábrica
 tr: già di fabbrica
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: Per i giochi con più lingue. Se non cambia, il gioco ne ha una sola o la chiede nel suo menu
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Fin dove può scendere la CPU della PS2 nelle scene pesanti di questo gioco
@@ -592,9 +613,6 @@ tr: Fluida
 es: Generación de cuadros:  < %s >
 tr: Generazione fotogrammi:  < %s >
 
-es: 30 fijos
-tr: 30 fissi
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: Tiene il gioco a 30 costanti e genera gli altri 30 (25 e 25 nei giochi europei a 50 Hz). Per giochi tra 35 e 55; se va già a 60, si vede meglio con No.
 
@@ -880,8 +898,56 @@ tr:   ·  X: attiva
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  qui: %.0f %% del GS
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: Metti i tuoi trucchi in /data/ForjaSX2/cheats/%s_%08X.pnach (scritti come una patch) e riapri questo menu
+es: Trucos:  < %s >
+tr: Trucchi:  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: I trucchi di questo gioco, per gruppi: scegli qui il gruppo e nella riga sotto il trucco
+
+es: Bajando los trucos de este juego...
+tr: Scaricamento dei trucchi di questo gioco...
+
+es: Trucos bajados para este juego:  %u
+tr: Trucchi scaricati per questo gioco:  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: Scarica trucchi:  la raccolta non ne ha per questo gioco
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: Scarica trucchi:  non riuscito, controlla internet della PS4
+
+es: Bajar los trucos de este juego
+tr: Scarica i trucchi di questo gioco
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X: li cerca nella raccolta di xs1l3n7x su GitHub (oltre 500 giochi, nomi in inglese) e li mette sopra, tutti su No. Sono di appassionati e cambiano la memoria del gioco: salva prima in un altro slot.
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: Scrivi un tuo trucco:  quel codice non si capisce
+
+es: Escribir un truco tuyo
+tr: Scrivi un tuo trucco
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X: prima il nome e poi il codice. Di pulsanti, come R1 R2 L1 X U D L R, o di memoria non cifrati, come 2034ABCD 0000270F. Quadrato su un tuo trucco lo cancella.
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X: il menu si chiude e Forja preme i pulsanti del trucco per te (circa 2 secondi; non toccare i pulsanti).
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: Se il trucco resta attivo, sceglilo di nuovo per toglierlo.
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: Questo può restare nel tuo salvataggio: salva prima in un altro slot.
+
+es:   ·  Cuadrado: borrar
+tr:   ·  Quadrato: cancella
+
+es: Truco %u de %u:  < %s >
+tr: Trucco %u di %u:  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: Scaricali o scrivi il tuo nelle due righe sotto. Va bene anche un file di PCSX2 in /data/ForjaSX2/cheats/%s_%08X.pnach
 
 es: Trucos:  ninguno para este juego
 tr: Trucchi:  nessuno per questo gioco
@@ -891,6 +957,18 @@ tr: Trucco %u di %zu:  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X: togli
+
+es: Míos, de memoria
+tr: Miei, di memoria
+
+es: Puestos ahora
+tr: Attivi ora
+
+es: De memoria
+tr: Di memoria
+
+es: De memoria, parte %u de %u
+tr: Di memoria, parte %u di %u
 
 es: Filtro VU1:  sin datos todavía
 tr: Filtro VU1:  ancora nessun dato
@@ -1195,6 +1273,12 @@ tr: Grafica leggera:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Prova: le texture senza i livelli per la distanza (mipmap) e la miscelazione dei colori minima, perché il GS abbia meno lavoro. Ciò che è lontano appare più granuloso e l'acqua può cambiare colore. Salvato per questo gioco
 
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS dove possibile:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Il gioco fa al massimo 30 fotogrammi al secondo. Con Sì, dove la console ce la fa supera i 30, fino a 60, alla stessa velocità. Se qualcosa nel gioco si comporta in modo strano, o preferisci 30 costanti, metti No. Salvato per questo gioco
+
 es: Medir
 tr: Misura
 
@@ -1411,6 +1495,9 @@ tr: X: scrivi con la tastiera della PS4 cosa è successo (R2 lo salva). Sinistra
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X: cambiarlo  ·  Sinistra/Destra: un'altra frase  ·  Quadrato: cancellarlo. Viene inviato con la prossima segnalazione
 
+es: Código: botones o memoria
+tr: Codice: pulsanti o memoria
+
 es: DNS del servidor del juego
 tr: DNS del server del gioco
 
@@ -1419,6 +1506,9 @@ tr: IP o dominio di chi ospita la stanza
 
 es: Clave de la sala
 tr: Password della stanza
+
+es: Nombre del truco
+tr: Nome del trucco
 
 es: Comentario para el reporte
 tr: Commento per la segnalazione
@@ -1644,9 +1734,3 @@ tr: Meno effetti: passate a schermo (sperimentale)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Toglie effetti che il gioco disegna in immagini a parte (bagliori, sfocature, riflessi). Se manca qualcosa di importante, disattivalo
-
-es: 60 FPS donde quepa:  < %s >
-tr: 60 FPS dove possibile:  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: Il gioco fa al massimo 30 fotogrammi al secondo. Con Sì, dove la console ce la fa supera i 30, fino a 60, alla stessa velocità. Se qualcosa nel gioco si comporta in modo strano, o preferisci 30 costanti, metti No. Salvato per questo gioco

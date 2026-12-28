@@ -74,12 +74,29 @@ hasta 10 segundos en volver a engancharse. En Shadow a 50 Hz se aparta sola.
 
 Además, en Black, en Shadow of the Colossus y con «30 fijos», el juego espera menos a la gráfica al generar cuadros («un aviso por cuadro»). La mejora solo la hemos comprobado en Black.
 
-## 5. Los demás juegos
+## 5. Trucos
+
+Vuelven al menú: L3+R3 > Extras > Trucos.
+
+- **GTA San Andreas: 84 trucos listos**, los códigos de botones del propio juego. Eliges uno y Forja aprieta los botones por ti. Los 84 están comprobados con la tabla de trucos que
+  trae el juego (`SLUS-20946`), y cuatro, probados en la consola.
+- **Bajar los trucos de este juego:** más de 500 juegos, de la [colección de xs1l3n7x](https://github.com/xs1l3n7x/pcsx2_cheats_collection). Los baja tu consola cuando lo pides; Forja no los
+  trae dentro. En esa colección cada truco de varias líneas viene partido y PCSX2 solo se queda con la primera: Forja los une al bajarlos y deja fuera los cifrados
+  y los incompletos (`ps4/vm/ForjaTrucos.h`). **Los trucos son de aficionados y no los hemos probado uno por uno.**
+- **Escribir un truco tuyo:** con el teclado de la PS4, de botones o de memoria sin cifrar.
+
+## 6. Idioma del juego
+
+Un juego con varios idiomas toma el de la PS2, y Forja le contestaba lo que dice la BIOS: con una americana, los PAL salían en inglés. Ahora lo eliges tú con cualquier BIOS: **OPTIONS** sobre
+el juego, antes de abrirlo, o el general en Ajustes de juegos (`pcsx2/CDVD/CDVD.cpp`). Es para los juegos que
+traen varios idiomas: uno que trae uno solo, o que lo pregunta en su propio menú, sigue igual. Una partida rápida guardada antes puede quedarse en el idioma anterior.
+
+## 7. Los demás juegos
 
 Vueltos a medir en los mismos puntos, siguen como en la 1.12: Shadow of the Colossus 59 y 50 FPS, GTA San Andreas 60, Resident Evil 4 60, Need for Speed, Mortal Kombat, God of War II
 y Guitar Hero III 50, Dragon Ball 30, Bully entre 46 y 52, todos al 100 % de velocidad.
 
-## 6. Lo que falta
+## 8. Lo que falta
 
 - **No lo hemos probado en una PS4 normal, en una Slim ni en una Pro sin el Modo Boost.** Lo que nos cuentes de esas consolas nos sirve mucho.
 - Siguen pendientes, de los reportes de la 1.12: Call of Duty 3, Driv3r y Vecinos invasores lentos en la Slim, y Rise to Honour, que a veces no termina una carga.

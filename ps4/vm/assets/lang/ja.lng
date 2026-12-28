@@ -67,6 +67,9 @@ tr: ライブラリのデザイン
 es: Color de la biblioteca
 tr: ライブラリの色
 
+es: Idioma de los juegos
+tr: ゲームの言語
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: エミュレーター全体の言語。Xで言語の一覧を開きます
 
@@ -129,6 +132,12 @@ tr: Forja オリジナル:1行に5つのカバー、その下に名前。カル�
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: 両方のデザインでのセクションと選んだゲームの色
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: 複数の言語があるゲーム（ほとんどの PAL 版）は PS2 の言語を使います。どの BIOS でもここで選べます
+
+es: El de la BIOS
+tr: BIOS の言語
 
 es: 100 % (PS2 real)
 tr: 100 %（実機PS2）
@@ -226,17 +235,29 @@ tr: 3回に2回
 es: Fluido
 tr: なめらか
 
+es: 30 fijos
+tr: 30固定
+
+es: Idioma del juego
+tr: このゲームの言語
+
 es: Saltar cuadros
 tr: フレームスキップ
 
 es: Volver a lo de fábrica
 tr: 工場出荷時に戻す
 
+es: El general (%s)
+tr: 設定と同じ (%s)
+
 es: tienes cambios: X los borra
 tr: 変更あり:X で消去
 
 es: ya está de fábrica
 tr: すでに工場出荷時
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: 複数の言語があるゲーム用です。変わらない場合は、言語が 1 つだけか、ゲームのメニューで選びます
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: このゲームの重い場面で PS2 の CPU をどこまで下げてよいか
@@ -592,9 +613,6 @@ tr: スムーズ
 es: Generación de cuadros:  < %s >
 tr: フレーム生成：  < %s >
 
-es: 30 fijos
-tr: 30固定
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: ゲームを安定した30に保ち、残りの30を生成します（欧州版50 Hzは25と25）。35〜55で動くゲーム向け。すでに60で動くなら「いいえ」の方がきれいです。
 
@@ -880,8 +898,56 @@ tr:   ·  X：オン
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  ここ：GSの %.0f %%
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: チートを /data/ForjaSX2/cheats/%s_%08X.pnach に置き（パッチと同じ書き方）、このメニューを開き直してください
+es: Trucos:  < %s >
+tr: チート：  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: このゲームのチート（グループ別）：ここでグループを、下の行でチートを選びます
+
+es: Bajando los trucos de este juego...
+tr: このゲームのチートをダウンロード中...
+
+es: Trucos bajados para este juego:  %u
+tr: このゲームのダウンロード済みチート：  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: チートのダウンロード：  このゲームにはありません
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: ダウンロードできません。PS4 のインターネットを確認してください
+
+es: Bajar los trucos de este juego
+tr: このゲームのチートをダウンロード
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X：GitHub の xs1l3n7x のチートから探します（500 以上のゲーム、名前は英語）。すべてオフで上に出ます。ゲームのメモリを変えるので、先に別のスロットにセーブしてください。
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: 自分のチートを入力：  このコードは使えません
+
+es: Escribir un truco tuyo
+tr: 自分のチートを入力
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X：先に名前、次にコードを入力します。ボタンは R1 R2 L1 X U D L R、メモリは 2034ABCD 0000270F のように書きます。自分のチートの上で□を押すと消えます。
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X：メニューが閉じ、Forja がチートのボタンを押します（約 2 秒。ボタンに触れないでください）。
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: チートがオンのままなら、もう一度選ぶとオフになります。
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: これはセーブデータに残ることがあります：先に別のスロットに保存してください。
+
+es:   ·  Cuadrado: borrar
+tr:   ·  □：消す
+
+es: Truco %u de %u:  < %s >
+tr: チート %u/%u：  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: 下の 2 つの行でダウンロードするか、自分で入力してください。PCSX2 のファイル /data/ForjaSX2/cheats/%s_%08X.pnach も使えます
 
 es: Trucos:  ninguno para este juego
 tr: チート：  このゲームにはありません
@@ -891,6 +957,18 @@ tr: チート %u/%zu：  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X：オフ
+
+es: Míos, de memoria
+tr: 自分用、メモリ
+
+es: Puestos ahora
+tr: 現在オン
+
+es: De memoria
+tr: メモリ
+
+es: De memoria, parte %u de %u
+tr: メモリ %u / %u
 
 es: Filtro VU1:  sin datos todavía
 tr: VU1フィルター：  まだデータがありません
@@ -1195,6 +1273,12 @@ tr: 軽いグラフィック:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: テスト：テクスチャの遠く用の段階（ミップマップ）をなくし、色の合成を最小にして、GSの処理を減らします。遠くが粗く見え、水の色が変わることがあります。このゲーム用に保存
 
+es: 60 FPS donde quepa:  < %s >
+tr: 可能な場所で60 FPS：  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: ゲームは毎秒最大30フレームです。「はい」にすると、本体に余裕がある場所では同じ速度のまま30を超え、最大60になります。ゲームの動きがおかしい場合や、安定した30が良い場合は「いいえ」にしてください。このゲームに保存されます
+
 es: Medir
 tr: 計測
 
@@ -1411,6 +1495,9 @@ tr: X：PS4 のキーボードで何が起きたかを書く（R2 で保存）�
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X：変更  ·  左/右：別の文  ·  □：削除。次のレポートと一緒に送られます
 
+es: Código: botones o memoria
+tr: コード：ボタンかメモリ
+
 es: DNS del servidor del juego
 tr: ゲームサーバーの DNS
 
@@ -1419,6 +1506,9 @@ tr: ルームのホストの IP またはドメイン
 
 es: Clave de la sala
 tr: ルームのパスワード
+
+es: Nombre del truco
+tr: チートの名前
 
 es: Comentario para el reporte
 tr: レポートへのコメント
@@ -1644,9 +1734,3 @@ tr: エフェクト削減：画面のパス処理（実験的）
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: ゲームが別の画像に描く効果（光、ぼかし、反射）を消します。大事なものが消えたらオフに
-
-es: 60 FPS donde quepa:  < %s >
-tr: 可能な場所で60 FPS：  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: ゲームは毎秒最大30フレームです。「はい」にすると、本体に余裕がある場所では同じ速度のまま30を超え、最大60になります。ゲームの動きがおかしい場合や、安定した30が良い場合は「いいえ」にしてください。このゲームに保存されます

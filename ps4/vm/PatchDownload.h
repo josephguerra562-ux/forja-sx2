@@ -14,6 +14,12 @@ namespace ForjaPatches
 	void FetchCommunity(const std::string& serial, uint32_t crc, bool force = false);
 	// True once after a new file arrived: the CPU thread reloads the patches.
 	bool TakeArrived();
+	// 557 in the app (L3+R3 > Extras > Bajar los trucos de este juego): this game's memory cheats from xs1l3n7x's collection, asked to its
+	// GitHub from the player's console, into cheats/<SERIAL>_<CRC>_coleccion.pnach. Nothing of it comes in the package.
+	enum class CheatsStatus { None, Downloading, Done, NotThere, Failed };
+	void FetchCheats(const std::string& serial, uint32_t crc);
+	CheatsStatus GetCheatsStatus(unsigned& cheats);
+	void ForgetCheatsStatus(); // another game started
 	// Compilation 61: true while a download runs (main.cpp waits for it before using the recommended settings).
 	bool Busy();
 } // namespace ForjaPatches

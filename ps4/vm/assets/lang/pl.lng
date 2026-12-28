@@ -67,6 +67,9 @@ tr: Wygląd biblioteki
 es: Color de la biblioteca
 tr: Kolor biblioteki
 
+es: Idioma de los juegos
+tr: Język gier
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: Język całego emulatora. X otwiera listę języków
 
@@ -129,6 +132,12 @@ tr: Oryginalny Forja: pięć okładek w rzędzie z nazwą pod spodem. Karuzela: 
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: Kolor sekcji i wybranej gry w obu wyglądach
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: Gry w wielu językach (prawie wszystkie PAL) biorą go z PS2. Tu wybierasz go z każdym BIOS-em
+
+es: El de la BIOS
+tr: Z BIOS-u
 
 es: 100 % (PS2 real)
 tr: 100 % (prawdziwe PS2)
@@ -226,17 +235,29 @@ tr: 2 z 3
 es: Fluido
 tr: Płynnie
 
+es: 30 fijos
+tr: Stałe 30
+
+es: Idioma del juego
+tr: Język gry
+
 es: Saltar cuadros
 tr: Pomijanie klatek
 
 es: Volver a lo de fábrica
 tr: Przywróć fabryczne
 
+es: El general (%s)
+tr: Ogólny (%s)
+
 es: tienes cambios: X los borra
 tr: masz zmiany: X je usuwa
 
 es: ya está de fábrica
 tr: już fabryczne
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: Do gier w wielu językach. Jeśli się nie zmienia, gra ma tylko jeden albo pyta w swoim menu
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Jak nisko może zejść CPU PS2 w ciężkich scenach tej gry
@@ -592,9 +613,6 @@ tr: Płynna
 es: Generación de cuadros:  < %s >
 tr: Generowanie klatek:  < %s >
 
-es: 30 fijos
-tr: Stałe 30
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: Utrzymuje grę na równych 30 i generuje pozostałe 30 (25 i 25 w europejskich grach 50 Hz). Dla gier między 35 a 55; jeśli gra już działa w 60, lepiej wygląda Nie.
 
@@ -880,8 +898,56 @@ tr:   ·  X: włącz
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  tutaj: %.0f %% GS
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: Wrzuć kody do /data/ForjaSX2/cheats/%s_%08X.pnach (zapisane jak łatka) i otwórz to menu ponownie
+es: Trucos:  < %s >
+tr: Kody:  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: Kody tej gry w grupach: tutaj wybierz grupę, a w wierszu poniżej kod
+
+es: Bajando los trucos de este juego...
+tr: Pobieranie kodów do tej gry...
+
+es: Trucos bajados para este juego:  %u
+tr: Pobrane kody do tej gry:  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: Pobierz kody:  w kolekcji nie ma ich do tej gry
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: Pobierz kody:  nie udało się, sprawdź internet PS4
+
+es: Bajar los trucos de este juego
+tr: Pobierz kody do tej gry
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X: szuka ich w kolekcji xs1l3n7x na GitHubie (ponad 500 gier, nazwy po angielsku) i dodaje powyżej, wszystkie wyłączone. Są od fanów i zmieniają pamięć gry: najpierw zapisz w innym slocie.
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: Wpisz własny kod:  tego kodu nie rozpoznano
+
+es: Escribir un truco tuyo
+tr: Wpisz własny kod
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X: najpierw nazwa, potem kod. Przyciski, np. R1 R2 L1 X U D L R, albo nieszyfrowany kod pamięci, np. 2034ABCD 0000270F. Kwadrat na własnym kodzie go usuwa.
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X: menu się zamyka, a Forja naciska przyciski kodu za ciebie (około 2 sekund; nie dotykaj przycisków).
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: Jeśli kod pozostaje włączony, wybierz go ponownie, aby go wyłączyć.
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: Ten może zostać w zapisanej grze: najpierw zapisz w innym slocie.
+
+es:   ·  Cuadrado: borrar
+tr:   ·  Kwadrat: usuń
+
+es: Truco %u de %u:  < %s >
+tr: Kod %u z %u:  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: Pobierz je albo wpisz własny w dwóch wierszach poniżej. Działa też plik PCSX2 w /data/ForjaSX2/cheats/%s_%08X.pnach
 
 es: Trucos:  ninguno para este juego
 tr: Kody:  brak dla tej gry
@@ -891,6 +957,18 @@ tr: Kod %u z %zu:  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X: wyłącz
+
+es: Míos, de memoria
+tr: Moje, pamięć
+
+es: Puestos ahora
+tr: Teraz włączone
+
+es: De memoria
+tr: Pamięć
+
+es: De memoria, parte %u de %u
+tr: Pamięć, część %u z %u
 
 es: Filtro VU1:  sin datos todavía
 tr: Filtr VU1:  brak danych
@@ -1195,6 +1273,12 @@ tr: Lekka grafika:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Test: tekstury bez poziomów dla dali (mipmapy) i minimalne mieszanie kolorów, żeby GS miał mniej pracy. To, co daleko, wygląda bardziej ziarniście, a woda może zmienić kolor. Zapisane dla tej gry
 
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS gdzie się da:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Gra robi najwyżej 30 klatek na sekundę. Z opcją Tak, tam gdzie konsola daje radę, przekracza 30, do 60, z tą samą prędkością. Jeśli coś w grze działa dziwnie albo wolisz równe 30, ustaw Nie. Zapisuje się dla tej gry
+
 es: Medir
 tr: Mierz
 
@@ -1411,6 +1495,9 @@ tr: X: napisz na klawiaturze PS4, co się stało (R2 zapisuje). Lewo/Prawo: goto
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X: zmień  ·  Lewo/Prawo: inne zdanie  ·  Kwadrat: usuń. Zostanie wysłany z następnym zgłoszeniem
 
+es: Código: botones o memoria
+tr: Kod: przyciski lub pamięć
+
 es: DNS del servidor del juego
 tr: DNS serwera gry
 
@@ -1419,6 +1506,9 @@ tr: IP lub domena gospodarza pokoju
 
 es: Clave de la sala
 tr: Hasło pokoju
+
+es: Nombre del truco
+tr: Nazwa kodu
 
 es: Comentario para el reporte
 tr: Komentarz do zgłoszenia
@@ -1644,9 +1734,3 @@ tr: Mniej efektów: przebiegi ekranu (eksperyment)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Usuwa efekty, które gra rysuje w osobnych obrazach (poświaty, rozmycia, odbicia). Jeśli zniknie coś ważnego, wyłącz
-
-es: 60 FPS donde quepa:  < %s >
-tr: 60 FPS gdzie się da:  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: Gra robi najwyżej 30 klatek na sekundę. Z opcją Tak, tam gdzie konsola daje radę, przekracza 30, do 60, z tą samą prędkością. Jeśli coś w grze działa dziwnie albo wolisz równe 30, ustaw Nie. Zapisuje się dla tej gry

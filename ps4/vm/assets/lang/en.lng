@@ -67,6 +67,9 @@ tr: Library design
 es: Color de la biblioteca
 tr: Library color
 
+es: Idioma de los juegos
+tr: Games' language
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: The language of the whole emulator. X opens the list of languages
 
@@ -129,6 +132,12 @@ tr: Forja original: five covers per row with their name below. Carousel: the sel
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: The color of the sections and of the selected game, in both designs
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: Games with several languages (almost every PAL one) take it from the PS2. Choose it here with any BIOS
+
+es: El de la BIOS
+tr: The BIOS's
 
 es: 100 % (PS2 real)
 tr: 100 % (real PS2)
@@ -226,17 +235,29 @@ tr: 2 of 3
 es: Fluido
 tr: Smooth
 
+es: 30 fijos
+tr: Locked 30
+
+es: Idioma del juego
+tr: Game language
+
 es: Saltar cuadros
 tr: Frame skip
 
 es: Volver a lo de fábrica
 tr: Back to factory
 
+es: El general (%s)
+tr: The general one (%s)
+
 es: tienes cambios: X los borra
 tr: you have changes: X clears them
 
 es: ya está de fábrica
 tr: already factory
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: For games with several languages. If it doesn't change, the game has only one or asks in its own menu
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: How low the PS2's CPU may go in this game's heavy scenes
@@ -592,9 +613,6 @@ tr: Smooth
 es: Generación de cuadros:  < %s >
 tr: Frame generation:  < %s >
 
-es: 30 fijos
-tr: Locked 30
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: Keeps the game at an even 30 and generates the other 30 (25 and 25 in European 50 Hz games). For games that run between 35 and 55; if it already runs at 60, No looks better.
 
@@ -880,8 +898,56 @@ tr:   ·  X: turn on
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  here: %.0f %% of the GS
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: Put your cheats in /data/ForjaSX2/cheats/%s_%08X.pnach (written like a patch) and open this menu again
+es: Trucos:  < %s >
+tr: Cheats:  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: This game's cheats, by groups: pick the group here and the cheat in the row below
+
+es: Bajando los trucos de este juego...
+tr: Downloading this game's cheats...
+
+es: Trucos bajados para este juego:  %u
+tr: Cheats downloaded for this game:  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: Download cheats:  the collection has none for this game
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: Download cheats:  it failed, check the PS4's internet
+
+es: Bajar los trucos de este juego
+tr: Download this game's cheats
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X: looks for them in xs1l3n7x's collection on GitHub (over 500 games, names in English) and puts them above, all off. They are made by fans and change the game's memory: save in another slot first.
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: Write a cheat of your own:  that code isn't understood
+
+es: Escribir un truco tuyo
+tr: Write a cheat of your own
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X: first the name, then the code. Buttons, such as R1 R2 L1 X U D L R, or unencrypted memory codes, such as 2034ABCD 0000270F. Square on a cheat of yours deletes it.
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X: the menu closes and Forja presses the cheat's buttons for you (about 2 seconds; don't touch the buttons).
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: If the cheat stays on, pick it again to turn it off.
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: This one may stay in your saved game: save in another slot first.
+
+es:   ·  Cuadrado: borrar
+tr:   ·  Square: delete
+
+es: Truco %u de %u:  < %s >
+tr: Cheat %u of %u:  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: Download them or write your own in the two rows below. A PCSX2 file in /data/ForjaSX2/cheats/%s_%08X.pnach works too
 
 es: Trucos:  ninguno para este juego
 tr: Cheats:  none for this game
@@ -891,6 +957,18 @@ tr: Cheat %u of %zu:  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X: turn off
+
+es: Míos, de memoria
+tr: Mine, memory
+
+es: Puestos ahora
+tr: On now
+
+es: De memoria
+tr: Memory
+
+es: De memoria, parte %u de %u
+tr: Memory, part %u of %u
 
 es: Filtro VU1:  sin datos todavía
 tr: VU1 filter:  no data yet
@@ -1195,6 +1273,12 @@ tr: Light graphics:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Test: textures without their distance levels (mipmaps) and the minimum colour blending, so the GS has less work. Far things look grainier and the water may change colour. Saved for this game
 
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS where possible:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: The game makes at most 30 frames per second. With Yes, where the console can manage it goes above 30, up to 60, at the same speed. If something in the game acts strangely, or you prefer an even 30, set it to No. Saved for this game
+
 es: Medir
 tr: Measure
 
@@ -1411,6 +1495,9 @@ tr: X: write with the PS4 keyboard what happened (R2 saves it). Left/Right: a re
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X: change it  ·  Left/Right: another phrase  ·  Square: delete it. It's sent with the next report
 
+es: Código: botones o memoria
+tr: Code: buttons or memory
+
 es: DNS del servidor del juego
 tr: The game server's DNS
 
@@ -1419,6 +1506,9 @@ tr: IP or domain of the room's host
 
 es: Clave de la sala
 tr: Room password
+
+es: Nombre del truco
+tr: Cheat name
 
 es: Comentario para el reporte
 tr: Comment for the report
@@ -1644,9 +1734,3 @@ tr: Fewer effects: screen passes (experimental)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Removes effects the game draws in separate images (glow, blur, reflections). If something important is missing, turn it off
-
-es: 60 FPS donde quepa:  < %s >
-tr: 60 FPS where possible:  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: The game makes at most 30 frames per second. With Yes, where the console can manage it goes above 30, up to 60, at the same speed. If something in the game acts strangely, or you prefer an even 30, set it to No. Saved for this game

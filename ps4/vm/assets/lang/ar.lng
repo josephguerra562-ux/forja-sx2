@@ -67,6 +67,9 @@ tr: تصميم المكتبة
 es: Color de la biblioteca
 tr: لون المكتبة
 
+es: Idioma de los juegos
+tr: لغة الألعاب
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: لغة المحاكي كله. X يفتح قائمة اللغات
 
@@ -129,6 +132,12 @@ tr: Forja الأصلي: خمسة أغلفة في كل صف واسمها تحته
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: لون الأقسام واللعبة المختارة في التصميمين
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: الألعاب متعددة اللغات تستخدم لغة PS2. اختر اللغة هنا مع أي BIOS
+
+es: El de la BIOS
+tr: لغة BIOS
 
 es: 100 % (PS2 real)
 tr: 100 % (PS2 الحقيقي)
@@ -226,17 +235,29 @@ tr: 2 من 3
 es: Fluido
 tr: سلس
 
+es: 30 fijos
+tr: 30 ثابتة
+
+es: Idioma del juego
+tr: لغة اللعبة
+
 es: Saltar cuadros
 tr: تخطي الإطارات
 
 es: Volver a lo de fábrica
 tr: العودة إلى المصنع
 
+es: El general (%s)
+tr: من الإعدادات (%s)
+
 es: tienes cambios: X los borra
 tr: لديك تغييرات: X يمسحها
 
 es: ya está de fábrica
 tr: على إعدادات المصنع بالفعل
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: للألعاب متعددة اللغات. إذا لم تتغير فاللعبة بلغة واحدة أو تختار من قائمة اللعبة
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: إلى أي حد يمكن أن ينخفض معالج PS2 في المشاهد الثقيلة لهذه اللعبة
@@ -592,9 +613,6 @@ tr: سلسة
 es: Generación de cuadros:  < %s >
 tr: توليد الإطارات:  < %s >
 
-es: 30 fijos
-tr: 30 ثابتة
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: يبقي اللعبة على 30 منتظمة ويولّد الـ30 الأخرى (25 و25 في الألعاب الأوروبية بتردد 50 هرتز). للألعاب بين 35 و55؛ وإن كانت تعمل على 60 فالخيار لا أفضل.
 
@@ -880,8 +898,56 @@ tr:   ·  X: تفعيل
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  هنا: %.0f %% من GS
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: ضع شفرات الغش في /data/ForjaSX2/cheats/%s_%08X.pnach (مكتوبة مثل تصحيح) ثم افتح هذه القائمة من جديد
+es: Trucos:  < %s >
+tr: شفرات الغش:  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: شفرات هذه اللعبة: اختر من هذه القائمة ثم افتح شفرات الغش
+
+es: Bajando los trucos de este juego...
+tr: جاري تنزيل شفرات هذه اللعبة...
+
+es: Trucos bajados para este juego:  %u
+tr: شفرات هذه اللعبة:  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: شفرات الغش:  لا توجد لهذه اللعبة
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: تعذر التنزيل: تحقق من اتصال PS4 بالإنترنت
+
+es: Bajar los trucos de este juego
+tr: تنزيل شفرات هذه اللعبة
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X: تنزيل الشفرات من xs1l3n7x على GitHub (أكثر من 500 لعبة، بالإنجليزية). تظهر في القائمة وهي متوقفة. احفظ أولا في خانة أخرى.
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: كتابة شفرة خاصة بك:  الشفرة غير صحيحة
+
+es: Escribir un truco tuyo
+tr: كتابة شفرة خاصة بك
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X: الاسم أولا ثم الشفرة. الأزرار مثل R1 R2 L1 X U D L R أو الذاكرة مثل 2034ABCD 0000270F. المربع على شفرة خاصة بك: حذف.
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X: تفعيل هذه الشفرة. لا تستخدم الأزرار بعد إغلاق القائمة.
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: اختر الشفرة من جديد لإيقاف تفعيلها.
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: قد تبقى هذه الشفرة في اللعبة المحفوظة: احفظ أولا في خانة أخرى.
+
+es:   ·  Cuadrado: borrar
+tr:   ·  المربع: حذف
+
+es: Truco %u de %u:  < %s >
+tr: الشفرة %u من %u:  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: يمكن التنزيل أو الكتابة من هذه القائمة. أو ملف PCSX2 في /data/ForjaSX2/cheats/%s_%08X.pnach
 
 es: Trucos:  ninguno para este juego
 tr: شفرات الغش:  لا شيء لهذه اللعبة
@@ -891,6 +957,18 @@ tr: الشفرة %u من %zu:  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X: إزالة
+
+es: Míos, de memoria
+tr: خاصة بك، الذاكرة
+
+es: Puestos ahora
+tr: مفعلة الآن
+
+es: De memoria
+tr: الذاكرة
+
+es: De memoria, parte %u de %u
+tr: الذاكرة %u من %u
 
 es: Filtro VU1:  sin datos todavía
 tr: مرشّح VU1:  لا بيانات بعد
@@ -1195,6 +1273,12 @@ tr: رسوم خفيفة:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: تجربة: الأنسجة بلا مستويات البعيد (mipmaps) ومزج الألوان في حده الأدنى، ليقل عمل الـ GS. يبدو البعيد أخشن وقد يتغير لون الماء. تُحفظ لهذه اللعبة
 
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS حيث يمكن:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: اللعبة تعرض 30 إطارًا في الثانية على الأكثر. مع نعم، حيث يستطيع الجهاز تتجاوز 30 حتى 60 بنفس السرعة. إذا حدث شيء غريب في اللعبة أو كنت تفضل 30 ثابتة، اختر لا. يُحفظ لهذه اللعبة
+
 es: Medir
 tr: قياس
 
@@ -1411,6 +1495,9 @@ tr: X: اكتب بلوحة مفاتيح PS4 ما حدث (R2 يحفظه). يسا�
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X: تغييره  ·  يسار/يمين: عبارة أخرى  ·  المربع: حذفه. يُرسل مع التقرير القادم
 
+es: Código: botones o memoria
+tr: الشفرة: الأزرار أو الذاكرة
+
 es: DNS del servidor del juego
 tr: DNS خادم اللعبة
 
@@ -1419,6 +1506,9 @@ tr: عنوان IP أو نطاق مضيف الغرفة
 
 es: Clave de la sala
 tr: كلمة سر الغرفة
+
+es: Nombre del truco
+tr: اسم الشفرة
 
 es: Comentario para el reporte
 tr: تعليق للتقرير
@@ -1644,9 +1734,3 @@ tr: مؤثرات أقل: معالجات الشاشة (تجريبي)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: يزيل مؤثرات ترسمها اللعبة في صور منفصلة (توهج، تمويه، انعكاسات). إذا اختفى شيء مهم فأطفئه
-
-es: 60 FPS donde quepa:  < %s >
-tr: 60 FPS حيث يمكن:  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: اللعبة تعرض 30 إطارًا في الثانية على الأكثر. مع نعم، حيث يستطيع الجهاز تتجاوز 30 حتى 60 بنفس السرعة. إذا حدث شيء غريب في اللعبة أو كنت تفضل 30 ثابتة، اختر لا. يُحفظ لهذه اللعبة

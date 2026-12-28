@@ -90,8 +90,21 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
       Desde la 56 hay otra, **"Menos efectos: pasadas de pantalla (experimental)"**: brillos y desenfoques que un juego
       dibuja en imágenes aparte; solo aparece donde pesa mucho. Y el parche automático del **motor Alchemy** (el de Crash
       Nitro Kart) sirve también con los juegos de ese motor que ya fijan su propio límite: 30 a 60 FPS (25 a 50 en PAL).
-    - **Trucos** (desde la 58): como los parches, pero tuyos: pon un archivo de trucos de PCSX2 en
-      `/data/ForjaSX2/cheats/<SERIAL>_<CRC>.pnach` (el menú te dice el nombre exacto) y aquí los prendes uno por uno con X.
+    - **Trucos:** en "Trucos" eliges el grupo y en la fila de abajo el truco. Hay tres clases:
+      - **De botones, los que ya trae el juego.** Por ahora, **GTA San Andreas** (84 trucos en 8 grupos). Con X se cierra el menú y Forja
+        aprieta los botones por ti en unos 2 segundos: no los toques hasta que salga el aviso del juego. Si el truco se queda puesto,
+        elígelo otra vez para quitarlo. Mejor a pie y sin moverte: los botones del código también mueven al personaje.
+      - **De memoria, para más de 500 juegos:** "Bajar los trucos de este juego" los busca en la
+        [colección de xs1l3n7x](https://github.com/xs1l3n7x/pcsx2_cheats_collection) y los deja en la lista, todos en No y con sus nombres en
+        inglés. Forja no los trae dentro: los baja tu consola cuando lo pides. Con X se prende o se apaga cada uno. Van por partes de 40, y en
+        "Puestos ahora" están los prendidos. Casi todos son de ediciones americanas, y cada truco es de una edición exacta del juego. Son de aficionados y no
+        los hemos probado: si uno cuelga el juego, apágalo.
+      - **Los tuyos:** "Escribir un truco tuyo" abre el teclado dos veces, para el nombre y para el código. De botones, `R1 R2 L1 X U D L R`
+        (U D L R son arriba, abajo, izquierda y derecha; X O S T, equis, círculo, cuadrado y triángulo). De memoria, sin cifrar (RAW), `2034ABCD 0000270F`, hasta 11
+        líneas seguidas. En el teclado termina con R2. Cuadrado sobre un truco tuyo lo borra.
+
+      Algunos se quedan en tu partida: guarda antes en otra ranura. También sirve un archivo como los de PCSX2 en
+      `/data/ForjaSX2/cheats/<SERIAL>_<CRC>.pnach` (el menú te dice el nombre exacto).
     - **Texturas HD:** No / Sí / Sí, precargadas. El pack va por FTP en `/data/ForjaSX2/textures/<SERIAL>/replacements`
       (como en PCSX2). Precargar evita tirones pero usa más memoria: con packs enormes, mejor "Sí".
     - **Ajustes recomendados:** de dónde vienen los ajustes de fábrica de ese juego: del centro de ajustes (GitHub, con
@@ -305,6 +318,9 @@ En la biblioteca, menú lateral > **Ajustes**. Arriba/Abajo eligen, Izq./Der. ca
 Se guarda al momento en `/data/ForjaSX2/ajustes.ini` y se aplica al iniciar el siguiente juego:
 - **Ajustes de juegos:** velocidad del CPU de la PS2 (de fábrica 100 %), **CPU automático** (de fábrica "Hasta 31 %"), resolución (de fábrica la nativa,
   1x) y relación de aspecto.
+- **Idioma del juego:** los juegos con varios idiomas (casi todos los PAL) toman el de la PS2, y con una BIOS americana salían en inglés. Pon el cursor sobre el juego,
+  aprieta **OPTIONS** y elige **Idioma del juego** antes de abrirlo. En Ajustes de juegos está el general, para todos. Funciona con cualquier BIOS. Si no
+  cambia, el juego trae un solo idioma o lo pregunta en su propio menú. Una partida rápida guardada antes puede seguir en el idioma anterior.
 - **Ajustes del emulador:** idioma, saltar el logo, **botón del menú del emulador** (L3+R3, panel táctil derecho o los dos), contador de FPS y
   **sensibilidad de la palanca** (133 % por defecto, como el PCSX2 de PC; arregla que X caminara con la palanca a tope).
 

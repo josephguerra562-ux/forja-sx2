@@ -344,7 +344,14 @@ void cdvdReadLanguageParams(u8* config)
 	cdvdReadNVM(config, getNvmLayout()->config1 + 0xF, 16);
 	// config[2] is config1 + 0x11: the OSD version (top 3 bits) and the language (low 5 bits).
 	if (g_orbis_ps2_language >= 0 && g_orbis_ps2_language <= 7)
+	{
 		config[2] = static_cast<u8>((config[2] & 0xE0) | g_orbis_ps2_language);
+		// Forja SX2 (557): a game reads the language only from a console that isn't an early Japanese one (version 0), where it looks at the
+		// Japanese/English switch (config[1], bit 4) instead: a Japanese BIOS's says Japanese.
+		if ((config[2] & 0xE0) == 0)
+			config[2] |= 0x20;
+		config[1] = static_cast<u8>((config[1] & ~0x10) | (g_orbis_ps2_language != 0 ? 0x10 : 0));
+	}
 }
 
 s32 cdvdReadConfig(u8* config)
@@ -388,7 +395,12 @@ s32 cdvdReadConfig(u8* config)
 			}
 			// PS5 port (vk-285-110): the same language byte (config1 + 0x11) for a full BIOS boot's own read.
 			if (cdvd.CBlockIndex == 1 && g_orbis_ps2_language >= 0 && g_orbis_ps2_language <= 7)
+			{
 				config[1] = static_cast<u8>((config[1] & 0xE0) | g_orbis_ps2_language);
+				if ((config[1] & 0xE0) == 0) // Forja SX2 (557): as cdvdReadLanguageParams
+					config[1] |= 0x20;
+				config[0] = static_cast<u8>((config[0] & ~0x10) | (g_orbis_ps2_language != 0 ? 0x10 : 0));
+			}
 
 			cdvd.CBlockIndex++;
 		}

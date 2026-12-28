@@ -301,13 +301,16 @@ namespace ForjaStyle
 		const ImU32 accent = AccentColor(color), accent_soft = AccentColor(color, 72);
 		const ImU32 white = IM_COL32(236, 239, 244, 255), muted = IM_COL32(152, 158, 168, 255);
 		c.draw->AddRectFilled(ImVec2(0.0f, 0.0f), c.size, IM_COL32(0, 0, 0, 170));
-		constexpr float x = 330, y = 130, w = 1260, h = 820;
+		const float taller = count > 6 ? static_cast<float>(count - 6) * 92.0f : 0.0f; // 557: seven rows
+		constexpr float x = 330, w = 1260;
+		const float y = 130.0f - taller * 0.5f, h = 820.0f + taller;
 		c.Fill(x, y, w, h, IM_COL32(30, 33, 38, 252), 18);
 		c.Frame(x, y, w, h, AccentColor(color, 170), 18, 2);
 		c.Fill(x, y, w, 6, accent, 3);
 		c.Text(x + 44, y + 70, 32, white, title, w - 88);
 		c.Text(x + 44, y + 104, 18, muted, subtitle, w - 88);
-		constexpr float top = y + 136, pitch = 92, height = 82;
+		constexpr float pitch = 92, height = 82;
+		const float top = y + 136;
 		for (unsigned i = 0; i < count; i++)
 		{
 			const DialogRow& r = rows[i];

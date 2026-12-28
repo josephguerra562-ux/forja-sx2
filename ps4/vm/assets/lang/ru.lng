@@ -67,6 +67,9 @@ tr: Оформление библиотеки
 es: Color de la biblioteca
 tr: Цвет библиотеки
 
+es: Idioma de los juegos
+tr: Язык игр
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: Язык всего эмулятора. X открывает список языков
 
@@ -129,6 +132,12 @@ tr: Оригинальный Forja: пять обложек в ряд с наз�
 
 es: El color de las secciones y del juego elegido, en los dos diseños
 tr: Цвет разделов и выбранной игры в обоих оформлениях
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: Игры с несколькими языками (почти все PAL) берут его из PS2. Здесь он выбирается с любым BIOS
+
+es: El de la BIOS
+tr: Как в BIOS
 
 es: 100 % (PS2 real)
 tr: 100 % (как PS2)
@@ -226,17 +235,29 @@ tr: 2 из 3
 es: Fluido
 tr: Плавно
 
+es: 30 fijos
+tr: Ровно 30
+
+es: Idioma del juego
+tr: Язык игры
+
 es: Saltar cuadros
 tr: Пропуск кадров
 
 es: Volver a lo de fábrica
 tr: Вернуть заводские
 
+es: El general (%s)
+tr: Общий (%s)
+
 es: tienes cambios: X los borra
 tr: есть изменения: X удаляет их
 
 es: ya está de fábrica
 tr: уже заводские
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: Для игр с несколькими языками. Если не меняется, в игре только один или она спрашивает в своём меню
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Насколько может снизиться CPU PS2 в тяжёлых сценах этой игры
@@ -592,9 +613,6 @@ tr: Плавная
 es: Generación de cuadros:  < %s >
 tr: Генерация кадров:  < %s >
 
-es: 30 fijos
-tr: Ровно 30
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: Держит игру на ровных 30 и создаёт остальные 30 (25 и 25 в европейских играх на 50 Гц). Для игр от 35 до 55; если игра уже идёт на 60, лучше выбрать «Нет».
 
@@ -880,8 +898,56 @@ tr:   ·  X: включить
 es:   ·  aquí: %.0f %% del GS
 tr:   ·  здесь: %.0f %% GS
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
-tr: Положите читы в /data/ForjaSX2/cheats/%s_%08X.pnach (в формате патча) и снова откройте это меню
+es: Trucos:  < %s >
+tr: Читы:  < %s >
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: Читы этой игры по группам: здесь выберите группу, а строкой ниже чит
+
+es: Bajando los trucos de este juego...
+tr: Скачиваются читы для этой игры...
+
+es: Trucos bajados para este juego:  %u
+tr: Скачано читов для этой игры:  %u
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: Скачать читы:  в коллекции нет для этой игры
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: Скачать читы:  не удалось, проверьте интернет PS4
+
+es: Bajar los trucos de este juego
+tr: Скачать читы для этой игры
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: X: ищет их в коллекции xs1l3n7x на GitHub (более 500 игр, названия на английском) и ставит выше, все выключены. Они сделаны фанатами и меняют память игры: сначала сохранитесь в другой слот.
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: Ввести свой чит:  этот код непонятен
+
+es: Escribir un truco tuyo
+tr: Ввести свой чит
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: X: сначала название, потом код. Кнопки, например R1 R2 L1 X U D L R, или незашифрованный код памяти, например 2034ABCD 0000270F. Квадрат на своём чите удаляет его.
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: X: меню закроется, и Forja нажмёт кнопки чита за вас (около 2 секунд; не трогайте кнопки).
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: Если чит остаётся включённым, выберите его ещё раз, чтобы выключить.
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: Этот чит может остаться в сохранении: сначала сохранитесь в другой слот.
+
+es:   ·  Cuadrado: borrar
+tr:   ·  Квадрат: удалить
+
+es: Truco %u de %u:  < %s >
+tr: Чит %u из %u:  < %s >
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
+tr: Скачайте их или введите свой в двух строках ниже. Подойдёт и файл PCSX2 в /data/ForjaSX2/cheats/%s_%08X.pnach
 
 es: Trucos:  ninguno para este juego
 tr: Читы:  для этой игры нет
@@ -891,6 +957,18 @@ tr: Чит %u из %zu:  < %s >  %s
 
 es:   ·  X: quitar
 tr:   ·  X: убрать
+
+es: Míos, de memoria
+tr: Мои, память
+
+es: Puestos ahora
+tr: Включены сейчас
+
+es: De memoria
+tr: Память
+
+es: De memoria, parte %u de %u
+tr: Память, часть %u из %u
 
 es: Filtro VU1:  sin datos todavía
 tr: Фильтр VU1:  данных пока нет
@@ -1195,6 +1273,12 @@ tr: Облегчённая графика:  < %s >
 es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
 tr: Тест: текстуры без уровней для дальних планов (mipmaps) и минимальное смешивание цветов, чтобы у GS было меньше работы. Дальнее выглядит зернистее, а вода может сменить цвет. Сохраняется для этой игры
 
+es: 60 FPS donde quepa:  < %s >
+tr: 60 FPS где возможно:  < %s >
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: Игра делает не больше 30 кадров в секунду. Если выбрать Да, там, где консоль справляется, будет больше 30, до 60, с той же скоростью. Если что-то в игре ведёт себя странно или вам нужны ровные 30, выберите Нет. Сохраняется для этой игры
+
 es: Medir
 tr: Измерять
 
@@ -1411,6 +1495,9 @@ tr: X: напишите на клавиатуре PS4, что случилось
 es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
 tr: X: изменить  ·  Влево/Вправо: другая фраза  ·  Квадрат: удалить. Отправится со следующим отчётом
 
+es: Código: botones o memoria
+tr: Код: кнопки или память
+
 es: DNS del servidor del juego
 tr: DNS сервера игры
 
@@ -1419,6 +1506,9 @@ tr: IP или домен хозяина комнаты
 
 es: Clave de la sala
 tr: Пароль комнаты
+
+es: Nombre del truco
+tr: Название чита
 
 es: Comentario para el reporte
 tr: Комментарий к отчёту
@@ -1644,9 +1734,3 @@ tr: Меньше эффектов: экранные проходы (экспер
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Убирает эффекты, которые игра рисует в отдельных изображениях (свечение, размытие, отражения). Если пропало важное — выключите
-
-es: 60 FPS donde quepa:  < %s >
-tr: 60 FPS где возможно:  < %s >
-
-es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
-tr: Игра делает не больше 30 кадров в секунду. Если выбрать Да, там, где консоль справляется, будет больше 30, до 60, с той же скоростью. Если что-то в игре ведёт себя странно или вам нужны ровные 30, выберите Нет. Сохраняется для этой игры

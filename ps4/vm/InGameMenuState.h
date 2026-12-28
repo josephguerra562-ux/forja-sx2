@@ -51,6 +51,14 @@ namespace PS4GameMenu
 		// Extras (compilation 42 "Parches", 44 "Extras"): the game's patch groups one at a time (main.cpp, PublishPatchMenuText)
 		// and where the recommended settings come from
 		ROW_PATCH,
+		// Compilation 58, in No tocar from 59; 556 in the app (Joseph, 2026-12-28: "vuelvas a agregar el tema de los trucos"): back in Extras,
+		// with the game's own button codes by groups (ForjaTrucos.h) and the player's .pnach ones as the last group.
+		ROW_CHEAT_GROUP,
+		ROW_CHEATS,
+		// 557 in the app (Joseph, 2026-12-28: "se puede descargar para todos los juegos y que puedan poner sus propios trucos"): this game's
+		// memory cheats from a collection on GitHub (PatchDownload.cpp, FetchCheats), and one of the player's own, with the console's keyboard.
+		ROW_CHEAT_FETCH,
+		ROW_CHEAT_WRITE,
 		ROW_RECOMMENDED,
 		// Compilation 82: the Guitar Hero games' crowd, drawn in software once every N of its passes (main.cpp, PublishCrowdText).
 		// Compilation 83 (Joseph, 2026-10-24: "solo es para Guitar Hero, no es para todos los juegos"): in Extras, not Rendimiento.
@@ -64,14 +72,13 @@ namespace PS4GameMenu
 		ROW_NET_KEY,
 		ROW_NET_UPNP,
 		// No tocar (compilation 53, Joseph's name): the labs the games are measured with, apart so nobody takes them for settings.
-		// Compilation 59 (Joseph, 2026-10-19: "eso es por no tocar hasta no haber pulido"): frame skip, HD textures and cheats
+		// Compilation 59 (Joseph, 2026-10-19: "eso es por no tocar hasta no haber pulido"): frame skip and HD textures
 		// too, until they are tested and polished; God of War II closed four times that day with them on. (Frame generation
 		// was here in 59 and 60.) Compilation 62: frame skip stays here with its new skip (Joseph: "es una opción de no tocar").
 		// (Frame skip was here from 59 to 74.)
 		ROW_VU1_FILTER,
 		ROW_GS_FILTER, // compilation 51
 		ROW_TEXTURES,
-		ROW_CHEATS, // compilation 58
 		// Compilation 116: "Grabar dibujos en otro hilo", the GS recorder (GS/Renderers/Vulkan/ForjaVkRecorder.h), here until it is
 		// measured in the six test games ([Forja] GrabarEnOtroHilo).
 		ROW_DRAW_THREAD,
@@ -157,6 +164,7 @@ namespace PS4GameMenu
 	// "FPU exacto" is in Rendimiento since the 439: it is the GameDB's accuracy fix, not one of these.
 	inline std::atomic<bool> g_lab_rows_shown{false};
 	inline std::atomic<bool> g_free_frame_offered{false}; // 404 in the app: this game's profile has it
+	inline std::atomic<bool> g_cheat_groups_offered{false}; // 556 in the app: this game has more than one group of cheats
 	inline std::atomic<bool> g_fpu_exact_offered{false}; // 439 in the app: the GameDB asks for it in this game, or it is on
 
 	constexpr bool RowIsHiddenLab(unsigned row)
@@ -168,6 +176,8 @@ namespace PS4GameMenu
 	{
 		if (row == ROW_FREE_FRAME)
 			return !g_free_frame_offered.load(std::memory_order_relaxed);
+		if (row == ROW_CHEAT_GROUP)
+			return !g_cheat_groups_offered.load(std::memory_order_relaxed);
 		if (row == ROW_FPU_EXACT)
 			return !g_fpu_exact_offered.load(std::memory_order_relaxed);
 		// 405 in the app (Joseph, 2026-12-22: people left filters on there and asked why some characters weren't drawn): all of "No tocar" is

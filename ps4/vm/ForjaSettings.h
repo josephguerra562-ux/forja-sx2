@@ -72,6 +72,7 @@ namespace ForjaSettings
 		// or 1 "Carrusel" (the drum), and its color (0 Azul, 1 Morado, 2 Rojo, 3 Verde, 4 Naranja).
 		int style = 0;
 		int color = 0;
+		int game_language = -1; // 557 in the app: the PS2's language the games are told (0 Japanese .. 7 Portuguese); -1 the BIOS's own
 		bool from_file = false;
 	};
 
@@ -87,6 +88,7 @@ namespace ForjaSettings
 		v.games_source = std::clamp(v.games_source, 0, 2);
 		v.style = std::clamp(v.style, 0, 1);
 		v.color = std::clamp(v.color, 0, 4);
+		v.game_language = std::clamp(v.game_language, -1, 7);
 		// Compilation 146 (Joseph: "cargar rápido los discos ... lectura de la gráfica, que siempre es sin esperar, el más rápido, modo
 		// video automático ... una mejora permanente, no quiero que se muestre"): fixed for every game and off the Settings page;
 		// frame generation is a game's own choice (L3+R3, or Options on the library), never a default for all.
@@ -157,6 +159,8 @@ namespace ForjaSettings
 				v.style = value;
 			else if (!std::strcmp(key, "color"))
 				v.color = value;
+			else if (!std::strcmp(key, "idioma_juegos"))
+				v.game_language = value;
 			else if (!std::strcmp(key, "version"))
 				v.version = value;
 		}
@@ -188,10 +192,10 @@ namespace ForjaSettings
 			"; Forja SX2: ajustes para todos los juegos (pestaña Ajustes de la biblioteca)\n"
 			"ee_rate=%d\nupscale=%d\naspect=%d\noverlay=%d\nstick=%d\nfast_cdvd=%d\nfast_boot=%d\nreadback=%d\nvideo_mode=%d\n"
 			"frame_gen=%d\ncpu_auto=%d\nmenu_boton=%d\nidioma=%s\npreguntar_idioma=%d\ncarpeta_juegos=%s\norigen_juegos=%d\n"
-			"estilo=%d\ncolor=%d\nversion=%d\n",
+			"estilo=%d\ncolor=%d\nidioma_juegos=%d\nversion=%d\n",
 			v.ee_rate, v.upscale, v.aspect, v.overlay ? 1 : 0, v.stick, v.fast_cdvd ? 1 : 0, v.fast_boot ? 1 : 0,
 			v.readback, v.video_mode ? 1 : 0, v.frame_gen ? 1 : 0, v.cpu_auto, v.menu_button, v.language, v.ask_language ? 1 : 0,
-			v.games_folder, v.games_source, v.style, v.color, BaseVersion);
+			v.games_folder, v.games_source, v.style, v.color, v.game_language, BaseVersion);
 		const bool written = std::fclose(file) == 0;
 		return written && std::rename(temporary, Path) == 0;
 	}

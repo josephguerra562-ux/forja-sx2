@@ -27,6 +27,7 @@
 // The testing channel (/data/ForjaSX2/canal-pruebas, as ReleaseCheck.cpp's) and local builds keep main.
 #include "PatchDownload.h"
 #include "CoverDownload.h"
+#include "ForjaTrucos.h"
 
 #include <atomic>
 #include <cstdint>
@@ -77,6 +78,7 @@ namespace
 		CenterProfile,
 		CenterPatches,
 		CenterRules, // compilation 55: huellas.ini, the draw fingerprints for every game
+		CenterCheats, // 556 in the app: trucos.ini, the games' button codes (ForjaTrucos.h)
 		CenterEffects, // compilation 129: efectos/<SERIAL>.bin, the game's list for "Efectos listos al arrancar" (binary)
 	};
 
@@ -87,6 +89,11 @@ namespace
 		std::string path;
 	};
 
+	// 557 in the app: the memory cheats' collection (FetchCheats). A game's file is <SERIAL>_<CRC>.pnach, and some only <CRC>.pnach.
+	constexpr const char* CheatsSource = "https://raw.githubusercontent.com/xs1l3n7x/pcsx2_cheats_collection/main/";
+	std::atomic<int> s_cheats_status{0};
+	std::atomic<unsigned> s_cheats_count{0};
+
 	std::atomic<bool> s_busy{false};
 	std::atomic<bool> s_arrived{false};
 	std::mutex s_mutex;
@@ -95,7 +102,8 @@ namespace
 	const char* KindName(Kind kind)
 	{
 		return kind == Kind::CommunityPatches ? "Community patches" : kind == Kind::CenterProfile ? "Settings center profile" :
-		       kind == Kind::CenterRules ? "Settings center fingerprints" : kind == Kind::CenterEffects ? "Settings center effects" :
+		       kind == Kind::CenterRules ? "Settings center fingerprints" : kind == Kind::CenterCheats ? "Settings center cheats" :
+		       kind == Kind::CenterEffects ? "Settings center effects" :
 		                                                                                        "Settings center patches";
 	}
 
@@ -127,6 +135,8 @@ namespace
 			else if (job.kind == Kind::CenterRules)
 				header = "; Forja SX2's draw fingerprints (huellas), from its settings center (the project's GitHub), fetched on " +
 				         Today() + ".\n\n";
+			else if (job.kind == Kind::CenterCheats)
+				header = "; Forja SX2's cheats (trucos), from its settings center (the project's GitHub), fetched on " + Today() + ".\n\n";
 			else if (job.kind == Kind::CenterPatches)
 				header = "// Forja SX2's patches for this game, from its settings center (the project's GitHub), fetched on " +
 				         Today() + ".\n\n";
@@ -213,7 +223,7 @@ namespace
 				looks_right = magic == 0x46454A46u && count <= 2048 && bytes.size() == 24 + static_cast<size_t>(count) * 32;
 			}
 			else
-				looks_right = job.kind == Kind::CenterProfile || job.kind == Kind::CenterRules ? text.find('[') != std::string::npos :
+				looks_right = job.kind == Kind::CenterProfile || job.kind == Kind::CenterRules || job.kind == Kind::CenterCheats ? text.find('[') != std::string::npos :
 				                                                                     text.find("patch=") != std::string::npos;
 			if (!got || !looks_right)
 			{
@@ -227,11 +237,65 @@ namespace
 			}
 			ProbeLog("%s: %s saved (%zu bytes)%s\n", KindName(job.kind), job.path.c_str(), text.size(),
 				job.kind == Kind::CenterRules || job.kind == Kind::CenterEffects ? "; used from the game's next start" :
+				job.kind == Kind::CenterCheats ? "; used from the menu's next opening" :
 				job.kind == Kind::CenterProfile ? "; used from the game's next start, or at once by Ajustes recomendados" : "");
-			if (job.kind != Kind::CenterProfile && job.kind != Kind::CenterRules && job.kind != Kind::CenterEffects)
+			if (job.kind != Kind::CenterProfile && job.kind != Kind::CenterRules && job.kind != Kind::CenterCheats && job.kind != Kind::CenterEffects)
 				s_arrived.store(true, std::memory_order_release);
 		}
 		s_busy.store(false, std::memory_order_release);
+		return nullptr;
+	}
+
+	// Compilation 59: a stack of its own size, as the app's other threads. With the default one it could not start once a game
+	// had started (every God of War II session of 2026-10-19 said "the thread could not start").
+	int StartThread(void* (*function)(void*), void* argument)
+	{
+		pthread_t thread{};
+		pthread_attr_t attr;
+		int result = pthread_attr_init(&attr);
+		if (result == 0)
+		{
+			pthread_attr_setstacksize(&attr, 256 * 1024);
+			pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+			result = pthread_create(&thread, &attr, function, argument);
+			pthread_attr_destroy(&attr);
+		}
+		return result;
+	}
+
+	void* FetchCheatsThread(void* argument)
+	{
+		pthread_setname_np(pthread_self(), "Forja cheats");
+		const std::unique_ptr<std::string> name(static_cast<std::string*>(argument)); // <SERIAL>_<CRC>
+		using ForjaPatches::CheatsStatus;
+		CheatsStatus status = CheatsStatus::Failed;
+		std::vector<unsigned char> bytes;
+		bool got = PS4CoverHttp::Get(std::string(CheatsSource) + "cheats/" + *name + ".pnach", "ForjaSX2 downloads", bytes, MaxBytes);
+		if (!got)
+			got = PS4CoverHttp::Get(std::string(CheatsSource) + "cheats/" + name->substr(name->find('_') + 1) + ".pnach", "ForjaSX2 downloads", bytes, MaxBytes);
+		unsigned cheats = 0;
+		if (got)
+		{
+			const std::string text = ForjaTrucos::CleanCollection(std::string(bytes.begin(), bytes.end()), cheats);
+			const std::string folder = std::string(Root) + "/cheats";
+			mkdir(folder.c_str(), 0777);
+			const std::string path = folder + "/" + *name + "_coleccion.pnach";
+			if (cheats == 0)
+				status = CheatsStatus::NotThere;
+			else if (ForjaTrucos::WriteFile(path, "// From xs1l3n7x's collection (github.com/xs1l3n7x/pcsx2_cheats_collection), fetched by Forja SX2 on " + Today() +
+			                                          ".\n// Turn them on in L3+R3 > Extras > Trucos.\n\n" + text))
+				status = CheatsStatus::Done;
+			ProbeLog("Cheats: %s has %zu bytes, %u cheats%s\n", name->c_str(), bytes.size(), cheats, status == CheatsStatus::Failed ? "; could not save them" : "");
+		}
+		else
+		{
+			// Not there, or no network: the collection's own page says which.
+			const bool online = PS4CoverHttp::Get(std::string(CheatsSource) + "README.md", "ForjaSX2 downloads", bytes, MaxBytes);
+			status = online ? CheatsStatus::NotThere : CheatsStatus::Failed;
+			ProbeLog("Cheats: %s %s\n", name->c_str(), online ? "is not in the collection" : "could not be asked for (offline?)");
+		}
+		s_cheats_count.store(cheats, std::memory_order_relaxed);
+		s_cheats_status.store(static_cast<int>(status), std::memory_order_release);
 		return nullptr;
 	}
 } // namespace
@@ -278,6 +342,9 @@ namespace ForjaPatches
 			const std::string rules = root + "/centro/huellas.ini"; // compilation 55
 			if (force || !Fresh(rules, center_age))
 				jobs->push_back({Kind::CenterRules, "huellas.ini", rules});
+			const std::string cheats = root + "/centro/trucos.ini"; // 556 in the app
+			if (force || !Fresh(cheats, center_age))
+				jobs->push_back({Kind::CenterCheats, "trucos.ini", cheats});
 			// Compilation 129: the game's list of effects measured on the console (GSDeviceVK.cpp reads it after the player's own).
 			const std::string effects = root + "/centro/efectos/" + serial + ".bin";
 			if (force || !Fresh(effects, center_age))
@@ -291,18 +358,7 @@ namespace ForjaPatches
 		mkdir((root + "/centro/parches").c_str(), 0777);
 		mkdir((root + "/centro/efectos").c_str(), 0777); // compilation 129
 		std::vector<Job>* argument = jobs.release();
-		// Compilation 59: a stack of its own size, as the app's other threads. With the default one it could not start once a game
-		// had started (every God of War II session of 2026-10-19 said "the thread could not start").
-		pthread_t thread{};
-		pthread_attr_t attr;
-		int result = pthread_attr_init(&attr);
-		if (result == 0)
-		{
-			pthread_attr_setstacksize(&attr, 256 * 1024);
-			pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-			result = pthread_create(&thread, &attr, Fetch, argument);
-			pthread_attr_destroy(&attr);
-		}
+		const int result = StartThread(Fetch, argument);
 		if (result != 0)
 		{
 			delete argument;
@@ -310,6 +366,37 @@ namespace ForjaPatches
 			ProbeLog("Downloads: the thread could not start (error %d)\n", result);
 			return;
 		}
+	}
+
+	void FetchCheats(const std::string& serial, uint32_t crc)
+	{
+		int status = s_cheats_status.load(std::memory_order_acquire);
+		if (serial.empty() || crc == 0 || status == static_cast<int>(CheatsStatus::Downloading) ||
+			!s_cheats_status.compare_exchange_strong(status, static_cast<int>(CheatsStatus::Downloading)))
+			return;
+		char name[96];
+		std::snprintf(name, sizeof(name), "%s_%08X", serial.c_str(), crc);
+		std::string* argument = new std::string(name);
+		if (const int result = StartThread(FetchCheatsThread, argument))
+		{
+			delete argument;
+			ProbeLog("Cheats: the thread could not start (error %d)\n", result);
+			s_cheats_status.store(static_cast<int>(CheatsStatus::Failed), std::memory_order_release);
+		}
+	}
+
+	CheatsStatus GetCheatsStatus(unsigned& cheats)
+	{
+		const CheatsStatus status = static_cast<CheatsStatus>(s_cheats_status.load(std::memory_order_acquire));
+		cheats = s_cheats_count.load(std::memory_order_relaxed);
+		return status;
+	}
+
+	void ForgetCheatsStatus()
+	{
+		int status = s_cheats_status.load(std::memory_order_acquire);
+		if (status != static_cast<int>(CheatsStatus::Downloading))
+			s_cheats_status.compare_exchange_strong(status, static_cast<int>(CheatsStatus::None));
 	}
 
 	bool TakeArrived()
