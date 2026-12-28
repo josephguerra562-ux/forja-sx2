@@ -70,6 +70,9 @@ tr: 라이브러리 색상
 es: Idioma de los juegos
 tr: 게임 언어
 
+es: Importar una partida
+tr: 세이브 가져오기
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: 에뮬레이터 전체의 언어. X로 언어 목록을 엽니다
 
@@ -136,6 +139,9 @@ tr: 두 디자인 모두에서 섹션과 선택한 게임의 색상
 es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
 tr: 여러 언어가 있는 게임(대부분의 PAL)은 PS2의 언어를 사용합니다. 어떤 BIOS든 여기서 선택하세요
 
+es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
+tr: 다운로드했거나 다른 콘솔에서 가져온 세이브를 USB 메모리에서 메모리 카드로 옮깁니다. X로 선택
+
 es: El de la BIOS
 tr: BIOS 언어
 
@@ -195,6 +201,9 @@ tr: 기다리지 않음 (더 빠름)
 
 es: Desactivadas
 tr: 끄기
+
+es: Elegir
+tr: 선택
 
 es: Original de Forja
 tr: Forja 오리지널
@@ -291,6 +300,96 @@ tr: 확인
 
 es: Atrás
 tr: 뒤로
+
+es: No es una partida de PS2 que Forja conozca.
+tr: Forja가 아는 PS2 세이브가 아닙니다.
+
+es: Es una partida de PS1: por ahora solo se importan las de PS2.
+tr: PS1 세이브입니다. 지금은 PS2 세이브만 가져올 수 있습니다.
+
+es: El archivo está dañado o incompleto. Bájalo otra vez.
+tr: 파일이 손상되었거나 불완전합니다. 다시 다운로드하세요.
+
+es: Está vacío: no trae ninguna partida.
+tr: 비어 있습니다. 세이브가 없습니다.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: 이 메모리 카드에 끝나지 않은 저장이 있습니다. 게임을 실행해 완료한 뒤 다시 시도하세요.
+
+es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
+tr: 이 메모리 카드는 손상되어 건드리지 않았습니다. 다른 카드를 사용해 보세요.
+
+es: No cabe en esa memory card. Borra algo en ella o usa la otra.
+tr: 이 메모리 카드에 공간이 부족합니다. 무언가를 삭제하거나 다른 카드를 사용하세요.
+
+es: No se pudo leer. Conecta de nuevo la memoria.
+tr: 읽을 수 없습니다. 메모리를 다시 연결하세요.
+
+es: No se pudo guardar: la memory card quedó como estaba. Revisa el espacio de la PS4.
+tr: 저장할 수 없습니다. 메모리 카드는 그대로입니다. PS4의 공간을 확인하세요.
+
+es: La comprobación falló: la memory card quedó como estaba.
+tr: 확인에 실패했습니다. 메모리 카드는 그대로입니다.
+
+es: Memoria USB %u
+tr: USB 메모리 %u
+
+es: Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2
+tr: 형식: .max .psu .cbs .sps .xps .psv 및 .ps2 메모리 카드
+
+es: Conecta una memoria USB con la partida y vuelve a entrar
+tr: 세이브가 있는 USB 메모리를 연결하고 다시 들어오세요
+
+es: Carpeta de la PS4
+tr: PS4의 폴더
+
+es: Para las que copias por FTP
+tr: FTP로 복사한 세이브용
+
+es: Carpeta
+tr: 폴더
+
+es: %u archivos de partidas en esta carpeta
+tr: 이 폴더의 세이브 파일: %u개
+
+es: Aquí no hay archivos de partidas
+tr: 여기에는 세이브 파일이 없습니다
+
+es: Memory card con %u partidas
+tr: 메모리 카드 (세이브 %u개)
+
+es: Es de %s, que está en tu biblioteca
+tr: %s용이며 라이브러리에 있습니다
+
+es: Es de %s: solo la ve el juego de esa misma región
+tr: %s용: 같은 지역판 게임에서만 보입니다
+
+es: Memory card
+tr: 메모리 카드
+
+es: Ranura %d
+tr: 슬롯 %d
+
+es: %u KB libres
+tr: %u KB 남음
+
+es: Reemplazar la partida que ya hay
+tr: 기존 세이브 교체
+
+es: Importar
+tr: 가져오기
+
+es: Antes se guarda una copia de la memory card, por si la quieres de vuelta
+tr: 되돌릴 수 있도록 먼저 메모리 카드의 사본을 저장합니다
+
+es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
+tr: 압축 파일입니다. PC에서 열어 안에 있는 세이브를 복사하세요.
+
+es: Partida importada en la memory card %d. Abre el juego y cárgala.
+tr: 메모리 카드 %d에 세이브를 가져왔습니다. 게임을 열고 불러오세요.
+
+es: Entrar
+tr: 열기
 
 es: No se detectó ningún disco
 tr: 디스크가 감지되지 않았습니다
@@ -871,11 +970,11 @@ tr: 여기에 다른 폴더가 없습니다
 es: Quitar la carpeta
 tr: 폴더 해제
 
-es: Entrar
-tr: 열기
-
 es: Usar esta carpeta
 tr: 이 폴더 사용
+
+es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
+tr: 컨트롤러가 3개 이상 있습니다. 모두 하려면 게임을 다시 시작하세요 (메뉴 > 게임)
 
 es: Parches:  ninguno para este juego
 tr: 패치:  이 게임에는 없음
@@ -1155,6 +1254,24 @@ tr: 소프트웨어 관중:  < %u 프레임마다 1번 >
 
 es: Este juego dibuja su público con la CPU, lo que más lo frena. Menos veces = más velocidad; el público se mueve menos fluido. Se guarda para este juego
 tr: 이 게임은 관중을 CPU로 그리며, 이것이 가장 느리게 만듭니다. 횟수를 줄이면 = 더 빠름; 관중의 움직임은 덜 부드러워집니다. 이 게임에 저장됩니다
+
+es: Auto (hasta 4)
+tr: 자동 (최대 4명)
+
+es: Auto (hasta 2)
+tr: 자동 (최대 2명)
+
+es: Hasta 2
+tr: 최대 2명
+
+es: Hasta 4
+tr: 최대 4명
+
+es: Jugadores en esta PS4:  < %s >
+tr: 이 PS4의 플레이어:  < %s >
+
+es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
+tr: 지원하는 게임을 여기서 3명이나 4명이 하려면 각자 자신의 컨트롤러와 사용자, 또는 게스트로 로그인합니다. 자동은 게임을 열 때 컨트롤러가 3개 있으면 켜집니다. 게임을 다시 시작해야 적용됩니다
 
 es: Internet
 tr: 인터넷

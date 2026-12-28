@@ -5,6 +5,7 @@
 #include "ForjaSettings.h"
 #include "ForjaLibraryStyle.h" // compilation 143
 #include "ForjaGameProfile.h" // compilation 146: a game's settings from the library
+#include "ForjaImportar.h" // 565 in the app
 #include "InGameMenuState.h"
 #include "PhysicalDisc.h"
 #include "DiscCopy.h"
@@ -226,12 +227,14 @@ namespace PS4GameMenu
 			SET_STYLE, // compilation 143
 			SET_COLOR,
 			SET_GAME_LANGUAGE, // 557 in the app
+			SET_IMPORT_SAVE, // 565 in the app
 			SettingsRows
 		};
 
 		// Compilation 97: which settings each of the three pages has, in their order on the page. The ones that apply to the games
 		// have a page of their own; a page's cursor (settings_row) is an index into these.
-		constexpr SettingRow StorageRows[] = {SET_GAMES_SOURCE, SET_GAMES_FOLDER, SET_INTERNAL_GAMES, SET_FOLDER_GAMES, SET_USB_DRIVES};
+		constexpr SettingRow StorageRows[] = {SET_GAMES_SOURCE, SET_GAMES_FOLDER, SET_INTERNAL_GAMES, SET_FOLDER_GAMES, SET_USB_DRIVES,
+			SET_IMPORT_SAVE};
 		// Compilation 146: fast disc loads, the GPU's readbacks without waiting and the video mode are fixed for every game, and frame
 		// generation is each game's (Options on the library, or L3+R3): off this page.
 		constexpr SettingRow GameSettingsRows[] = {SET_EE_RATE, SET_CPU_AUTO, SET_UPSCALE, SET_ASPECT, SET_GAME_LANGUAGE};
@@ -263,7 +266,8 @@ namespace PS4GameMenu
 				N_("Contador de FPS al jugar"), N_("Sensibilidad de la palanca"), N_("Cargas rápidas del disco"),
 				N_("Saltar el logo de la PS2"), N_("Lecturas de la gráfica (readbacks)"), N_("Modo video automático"),
 				N_("Generación de cuadros (30 a 60 FPS)"), N_("Botón del menú del emulador"), N_("Qué juegos mostrar"), N_("Juegos en la memoria interna"), N_("Juegos en la carpeta elegida"),
-				N_("Memorias USB conectadas"), N_("Diseño de la biblioteca"), N_("Color de la biblioteca"), N_("Idioma de los juegos")};
+				N_("Memorias USB conectadas"), N_("Diseño de la biblioteca"), N_("Color de la biblioteca"), N_("Idioma de los juegos"),
+				N_("Importar una partida")};
 			return T(labels[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -291,7 +295,8 @@ namespace PS4GameMenu
 				N_("Si no sale la tuya, conéctala de nuevo. Para juegos de más de 4 GB la memoria debe estar en exFAT"),
 				N_("Original de Forja: cinco portadas por fila con su nombre debajo. Carrusel: el juego elegido grande en el centro y los demás girando a los lados"),
 				N_("El color de las secciones y del juego elegido, en los dos diseños"),
-				N_("Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS")};
+				N_("Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS"),
+				N_("Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla")};
 			return T(help[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -352,6 +357,7 @@ namespace PS4GameMenu
 						std::snprintf(out, size, "%s", T("Ninguna"));
 					break;
 				case SET_USB_DRIVES: std::snprintf(out, size, "%u", s_storage_usb_gs); break;
+				case SET_IMPORT_SAVE: std::snprintf(out, size, "%s", T("Elegir")); break;
 				case SET_GAME_LANGUAGE: std::snprintf(out, size, "%s", GameLanguageName(v.game_language).c_str()); break;
 				case SET_STYLE: // compilation 143
 				{
@@ -391,7 +397,8 @@ namespace PS4GameMenu
 				case SET_GAMES_FOLDER:
 				case SET_INTERNAL_GAMES:
 				case SET_FOLDER_GAMES:
-				case SET_USB_DRIVES: break;
+				case SET_USB_DRIVES:
+				case SET_IMPORT_SAVE: break;
 				case SET_ASK_LANGUAGE: v.ask_language = !v.ask_language; break;
 				case SET_EE_RATE: v.ee_rate = step(v.ee_rate, -6, 1); break; // 219 in the app: up to 130 % (what PCSX2's database asks for some games)
 				case SET_CPU_AUTO: v.cpu_auto = -step(-v.cpu_auto, 0, 6); break; // right: a lower floor
@@ -698,6 +705,310 @@ namespace PS4GameMenu
 				s_folder_games = games;
 			});
 		}
+
+		// 565 in the app (players: "¿se pueden poner save data?"): Memoria o USB > Importar una partida. Where it is, the folders, the saves of
+		// a whole card, and the last page: into which card. ForjaImportar.h does the work; no game is open here, so nobody has the cards.
+		struct ImportRow
+		{
+			std::string label, value, help;
+			bool arrows = false;
+		};
+		constexpr size_t ImportRowsVisible = 6;
+		bool s_import_visible = false; // these six, the GS thread's copy: only the rows on the page
+		std::string s_import_title, s_import_subtitle, s_import_action;
+		std::vector<ImportRow> s_import_rows;
+		unsigned s_import_focus = 0;
+
+		class SaveImport
+		{
+		public:
+			bool Visible() const { return m_page != Page::Closed; }
+
+			void Open()
+			{
+				mkdir(ForjaImportar::DropFolder, 0777);
+				m_message.clear();
+				ShowPlaces();
+				Publish();
+			}
+
+			// direction: Up, Down, Left or Right, or 0. serials: the games of the library. status: what the menu says once it closes.
+			void Press(u32 direction, u32 pressed, const std::vector<std::string>& serials, std::string& status)
+			{
+				if (direction)
+					m_message.clear();
+				if (direction == ORBIS_PAD_BUTTON_UP && m_focus > 0)
+					m_focus--;
+				else if (direction == ORBIS_PAD_BUTTON_DOWN && m_focus + 1 < m_rows.size())
+					m_focus++;
+				else if (m_page == Page::Confirm && m_focus == 0 && (direction == ORBIS_PAD_BUTTON_LEFT || direction == ORBIS_PAD_BUTTON_RIGHT))
+				{
+					m_slot = direction == ORBIS_PAD_BUTTON_LEFT ? 0 : 1;
+					ShowConfirm();
+				}
+				if (pressed & ORBIS_PAD_BUTTON_CIRCLE)
+					Back();
+				else if (pressed & ORBIS_PAD_BUTTON_CROSS)
+					Accept(serials, status);
+				if (direction || pressed)
+					Publish();
+			}
+
+		private:
+			enum class Page
+			{
+				Closed,
+				Places,
+				Folder,
+				Saves,
+				Confirm,
+			};
+
+			static const char* Why(ForjaPartidas::Fallo result)
+			{
+				using ForjaPartidas::Fallo;
+				switch (result)
+				{
+					case Fallo::NoEsPartida: return T("No es una partida de PS2 que Forja conozca.");
+					case Fallo::EsDePs1: return T("Es una partida de PS1: por ahora solo se importan las de PS2.");
+					case Fallo::Danada: return T("El archivo está dañado o incompleto. Bájalo otra vez.");
+					case Fallo::SinArchivos: return T("Está vacío: no trae ninguna partida.");
+					case Fallo::TarjetaRara: return T("Esa memory card tiene daños y no se tocó. Prueba con la otra.");
+					case Fallo::AMedias: return T("Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez."); // 566
+					case Fallo::SinSitio: return T("No cabe en esa memory card. Borra algo en ella o usa la otra.");
+					case Fallo::NoSeLee: return T("No se pudo leer. Conecta de nuevo la memoria.");
+					case Fallo::NoSeEscribe: return T("No se pudo guardar: la memory card quedó como estaba. Revisa el espacio de la PS4.");
+					default: return T("La comprobación falló: la memory card quedó como estaba.");
+				}
+			}
+
+			static std::string Kilobytes(size_t bytes) { return std::to_string((bytes + 1023) / 1024) + " KB"; }
+			static std::string CardName(int slot) { return slot == 0 ? "Mcd001.ps2" : "Mcd002.ps2"; }
+			static std::string Name(const ForjaPartidas::Partida& save)
+			{
+				const std::string title = ForjaPartidas::Titulo(save);
+				return title.empty() ? save.carpeta : title;
+			}
+
+			void ShowPlaces()
+			{
+				m_page = Page::Places;
+				m_path.clear();
+				m_rows.clear();
+				m_focus = 0;
+				m_title = T("Importar una partida");
+				const std::vector<std::string> roots = ListFolderRoots(); // the first two aren't drives
+				for (size_t i = 2; i < roots.size(); i++)
+					m_rows.push_back({ForjaLang::F(TF("Memoria USB %u"), static_cast<unsigned>(i - 1)), roots[i], {}});
+				m_subtitle = roots.size() > 2 ? T("Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2") :
+				                                T("Conecta una memoria USB con la partida y vuelve a entrar");
+				m_rows.push_back({T("Carpeta de la PS4"), ForjaImportar::DropFolder, T("Para las que copias por FTP")});
+				m_places.clear();
+				for (const ImportRow& row : m_rows)
+					m_places.push_back(row.value);
+			}
+
+			void ShowFolder(const std::string& path)
+			{
+				m_page = Page::Folder;
+				m_path = path;
+				m_rows.clear();
+				m_names.clear();
+				m_focus = 0;
+				m_title = path;
+				unsigned games = 0, saves = 0;
+				for (const std::string& folder : ListFolders(path, games))
+				{
+					m_rows.push_back({folder, T("Carpeta"), {}});
+					m_names.push_back(folder + "/");
+				}
+				std::vector<std::pair<std::string, size_t>> files;
+				if (DIR* const dir = opendir(path.c_str()))
+				{
+					while (const dirent* const entry = readdir(dir))
+					{
+						const std::string name(entry->d_name);
+						struct stat info{};
+						if (name[0] != '.' && (ForjaImportar::IsSaveName(name) || ForjaImportar::IsArchiveName(name)) &&
+							stat((path + "/" + name).c_str(), &info) == 0 && S_ISREG(info.st_mode))
+							files.emplace_back(name, static_cast<size_t>(info.st_size));
+					}
+					closedir(dir);
+				}
+				std::sort(files.begin(), files.end());
+				for (const auto& [name, size] : files)
+				{
+					saves += ForjaImportar::IsSaveName(name);
+					m_rows.push_back({name, Kilobytes(size), {}});
+					m_names.push_back(name);
+				}
+				m_subtitle = saves ? ForjaLang::F(TF("%u archivos de partidas en esta carpeta"), saves) : std::string(T("Aquí no hay archivos de partidas"));
+			}
+
+			void ShowSaves()
+			{
+				m_page = Page::Saves;
+				m_rows.clear();
+				m_focus = 0;
+				m_title = m_file;
+				m_subtitle = ForjaLang::F(TF("Memory card con %u partidas"), static_cast<unsigned>(m_saves.size()));
+				for (const ForjaPartidas::Partida& save : m_saves)
+					m_rows.push_back({Name(save), Kilobytes(save.Tamano()), save.carpeta});
+			}
+
+			// Both cards are looked at once; Left and Right only change which one is shown.
+			void EnterConfirm(size_t index, const std::vector<std::string>& serials)
+			{
+				m_index = index;
+				const ForjaPartidas::Partida& save = m_saves[index];
+				for (int slot = 0; slot < 2; slot++)
+					m_cards[slot] = ForjaImportar::Look(CardName(slot), save.carpeta);
+				m_slot = m_cards[0].good || !m_cards[1].good ? 0 : 1;
+				const std::string serial = ForjaPartidas::Serie(save.carpeta);
+				m_game = serial.empty() ? save.carpeta :
+				         std::find(serials.begin(), serials.end(), serial) != serials.end() ?
+				                          ForjaLang::F(TF("Es de %s, que está en tu biblioteca"), serial.c_str()) :
+				                          ForjaLang::F(TF("Es de %s: solo la ve el juego de esa misma región"), serial.c_str());
+				m_focus = 1;
+				ShowConfirm();
+			}
+
+			void ShowConfirm()
+			{
+				m_page = Page::Confirm;
+				const ForjaPartidas::Partida& save = m_saves[m_index];
+				const ForjaImportar::Card& card = m_cards[m_slot];
+				m_title = Name(save) + "  (" + Kilobytes(save.Tamano()) + ")";
+				m_subtitle = m_game;
+				m_rows.clear();
+				m_rows.push_back({T("Memory card"), ForjaLang::F(TF("Ranura %d"), m_slot + 1),
+					card.good ? ForjaLang::F(TF("%u KB libres"), static_cast<unsigned>(card.free / 1024)) : std::string(Why(card.fault)), true});
+				m_rows.push_back({card.has ? T("Reemplazar la partida que ya hay") : T("Importar"), {},
+					T("Antes se guarda una copia de la memory card, por si la quieres de vuelta")});
+			}
+
+			void Back()
+			{
+				m_message.clear();
+				if (m_page == Page::Places)
+				{
+					m_page = Page::Closed;
+					m_saves.clear();
+				}
+				else if (m_page == Page::Folder)
+				{
+					const std::string left = m_path;
+					if (std::find(m_places.begin(), m_places.end(), left) != m_places.end())
+					{
+						ShowPlaces();
+						return;
+					}
+					const size_t slash = left.find_last_of('/');
+					ShowFolder(left.substr(0, slash));
+					FocusOn(left.substr(slash + 1) + "/");
+				}
+				else if (m_page == Page::Confirm && m_is_card)
+				{
+					const size_t index = m_index;
+					ShowSaves();
+					m_focus = index;
+				}
+				else
+				{
+					ShowFolder(m_path);
+					FocusOn(m_file);
+				}
+			}
+
+			void FocusOn(const std::string& name)
+			{
+				const auto found = std::find(m_names.begin(), m_names.end(), name);
+				if (found != m_names.end())
+					m_focus = static_cast<size_t>(found - m_names.begin());
+			}
+
+			void Accept(const std::vector<std::string>& serials, std::string& status)
+			{
+				m_message.clear();
+				if (m_focus >= m_rows.size())
+					return;
+				if (m_page == Page::Places)
+					ShowFolder(m_places[m_focus]);
+				else if (m_page == Page::Saves)
+					EnterConfirm(m_focus, serials);
+				else if (m_page == Page::Folder)
+				{
+					const std::string name = m_names[m_focus];
+					if (name.back() == '/')
+					{
+						ShowFolder(m_path + "/" + name.substr(0, name.size() - 1));
+						return;
+					}
+					if (ForjaImportar::IsArchiveName(name))
+					{
+						m_message = T("Está comprimido: ábrelo en la PC y copia la partida que trae dentro.");
+						return;
+					}
+					m_file = name;
+					const ForjaPartidas::Fallo result = ForjaImportar::Read(m_path + "/" + name, m_saves, m_is_card);
+					if (result != ForjaPartidas::Fallo::Ninguno)
+						m_message = Why(result);
+					else if (m_is_card)
+						ShowSaves();
+					else
+						EnterConfirm(0, serials);
+				}
+				else if (m_page == Page::Confirm && m_focus == 0)
+				{
+					m_slot ^= 1;
+					ShowConfirm();
+				}
+				else if (m_page == Page::Confirm)
+				{
+					std::string backup;
+					const ForjaPartidas::Fallo result = ForjaImportar::Import(CardName(m_slot), m_saves[m_index], m_cards[m_slot].has, backup);
+					if (result != ForjaPartidas::Fallo::Ninguno)
+					{
+						m_message = Why(result);
+						return;
+					}
+					status = ForjaLang::F(TF("Partida importada en la memory card %d. Abre el juego y cárgala."), m_slot + 1);
+					m_page = Page::Closed;
+					m_saves.clear();
+				}
+			}
+
+			void Publish() const
+			{
+				const size_t count = m_rows.size();
+				const size_t first = m_focus >= ImportRowsVisible ? m_focus - ImportRowsVisible + 1 : 0;
+				std::vector<ImportRow> rows;
+				for (size_t i = first; i < count && i < first + ImportRowsVisible; i++)
+					rows.push_back(m_rows[i]);
+				const bool visible = Visible();
+				const std::string subtitle = m_message.empty() ? m_subtitle : m_message, title = m_title;
+				const std::string action = m_page != Page::Confirm ? T("Entrar") : T("Aceptar");
+				const unsigned focus = static_cast<unsigned>(m_focus - first);
+				MTGS::RunOnGSThread([visible, title, subtitle, action, rows, focus]() {
+					s_import_visible = visible;
+					s_import_title = title;
+					s_import_subtitle = subtitle;
+					s_import_action = action;
+					s_import_rows = rows;
+					s_import_focus = focus;
+				});
+			}
+
+			Page m_page = Page::Closed;
+			std::string m_title, m_subtitle, m_message, m_path, m_file, m_game;
+			std::vector<ImportRow> m_rows;
+			std::vector<std::string> m_places, m_names; // what each row is: a folder's name ends in '/'
+			size_t m_focus = 0, m_index = 0;
+			std::vector<ForjaPartidas::Partida> m_saves;
+			bool m_is_card = false;
+			ForjaImportar::Card m_cards[2];
+			int m_slot = 0;
+		};
 
 		// Japanese is drawn with the font that has its own shapes first (UIVM.cpp).
 		ImFont* MenuFont()
@@ -1717,6 +2028,16 @@ namespace PS4GameMenu
 				ForjaStyle::DrawGameDialog(canvas, s_settings_gs.color, s_game_dialog_title.c_str(), s_game_dialog_subtitle.c_str(), rows, GameDialogRows,
 					s_game_dialog_focus, hints, 2);
 			}
+			if (s_import_visible) // 565 in the app: a save's import
+			{
+				ForjaStyle::DialogRow rows[ImportRowsVisible];
+				const unsigned count = static_cast<unsigned>(std::min(s_import_rows.size(), ImportRowsVisible));
+				for (unsigned i = 0; i < count; i++)
+					rows[i] = {s_import_rows[i].label.c_str(), s_import_rows[i].value.c_str(), s_import_rows[i].help.c_str(), !s_import_rows[i].arrows};
+				const ForjaStyle::Hint hints[] = {{'x', s_import_action.c_str()}, {'o', T("Atrás")}};
+				ForjaStyle::DrawGameDialog(canvas, s_settings_gs.color, s_import_title.c_str(), s_import_subtitle.c_str(), rows, count, s_import_focus,
+					hints, 2);
+			}
 		}
 	} // namespace
 
@@ -1788,6 +2109,7 @@ namespace PS4GameMenu
 			folder_focus = 0;
 			PublishFolderDialog(true, folder_path, folder_rows, folder_focus, folder_games);
 		};
+		SaveImport save_import; // 565 in the app
 		const auto change_setting = [&](int delta, bool wrap) {
 			const SettingRow row = PageRow(view, settings_row);
 			ChangeSetting(settings, row, delta, wrap);
@@ -2245,6 +2567,32 @@ namespace PS4GameMenu
 				Threading::Sleep(16);
 				continue;
 			}
+			if (save_import.Visible()) // 565 in the app
+			{
+				static constexpr u32 directions[] = {ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN, ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT};
+				u32 dialog_navigation = 0;
+				for (const u32 direction : directions)
+					if (!dialog_navigation && (buttons & direction))
+						dialog_navigation = direction;
+				if (connected && !dialog_navigation)
+					dialog_navigation = data.leftStick.y < 72 ? ORBIS_PAD_BUTTON_UP : data.leftStick.y > 184 ? ORBIS_PAD_BUTTON_DOWN :
+					                    data.leftStick.x < 72 ? ORBIS_PAD_BUTTON_LEFT : data.leftStick.x > 184 ? ORBIS_PAD_BUTTON_RIGHT : 0;
+				const bool moves = dialog_navigation && (dialog_navigation != held_direction || now >= next_repeat);
+				if (moves)
+					next_repeat = now + (dialog_navigation == held_direction ? 0.12 : 0.35);
+				held_direction = dialog_navigation;
+				const u32 chosen = pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE);
+				if (moves || chosen)
+				{
+					std::vector<std::string> serials;
+					for (const Item& item : library)
+						serials.push_back(item.serial);
+					save_import.Press(moves ? dialog_navigation : 0, chosen, serials, status);
+				}
+				Present(selected, status, connected, sidebar_focused, false, false);
+				Threading::Sleep(16);
+				continue;
+			}
 			// Forja SX2: the updater. A newer build than this one is offered once per app run; OPTIONS offers it again.
 			if (!s_update_asked && !exit_dialog_visible && !language_dialog_visible && PS4Release::HasUpdate())
 			{
@@ -2514,6 +2862,11 @@ namespace PS4GameMenu
 					}
 					else if (row == SET_GAMES_FOLDER)
 						open_folder(std::string());
+					else if (row == SET_IMPORT_SAVE)
+					{
+						status.clear();
+						save_import.Open();
+					}
 					else if (row == SET_GAMES_SOURCE)
 						change_source(1, true);
 					else if (view != LibraryView::Storage)
@@ -2608,6 +2961,7 @@ namespace PS4GameMenu
 			s_update_dialog_visible = false;
 			s_language_dialog_visible = false;
 			s_folder_dialog_visible = false;
+			s_import_visible = false;
 			s_items.clear();
 			s_status.clear();
 			s_loading_visible = start;
@@ -3122,6 +3476,12 @@ namespace PS4GameMenu
 						draw->AddCircle(ip(0, 0), 14.0f * scale, icon_line, 28, lw);
 						draw->AddCircle(ip(0, 0), 4.0f * scale, icon_line, 12, lw);
 						break;
+					case ROW_PLAYERS: // two people (563 in the app)
+						draw->AddCircle(ip(-6, -6), 5.0f * scale, icon_line, 16, lw);
+						draw->AddBezierQuadratic(ip(-15, 12), ip(-6, -4), ip(3, 12), icon_line, lw);
+						draw->AddCircle(ip(7, -4), 4.0f * scale, icon_line, 16, lw);
+						draw->AddBezierQuadratic(ip(5, 5), ip(11, 0), ip(15, 12), icon_line, lw);
+						break;
 					case ROW_PATCH: // a bandage
 						draw->AddRect(ip(-15, -7), ip(15, 7), icon_line, 7 * scale, lw, 0);
 						draw->AddLine(ip(-4, -7), ip(-4, 7), icon_line, lw);
@@ -3250,7 +3610,7 @@ namespace PS4GameMenu
 				if (row == ROW_TEXTURES || row == ROW_DRAW_THREAD || row == ROW_SW_JIT || row == ROW_FPU_EXACT || row == ROW_IOP_FAST ||
 				    row == ROW_IOP_SLEEP || row == ROW_CPU_AUTO_UP || row == ROW_FAST_CODE_CHECK || row == ROW_VU1_FAST || row == ROW_EFFECTS_AHEAD || row == ROW_SKIP_REPEATS || row == ROW_CPU_SEAMLESS || row == ROW_DISC_NO_WAIT || row == ROW_CODE_AHEAD || row == ROW_VU_JUMPS || row == ROW_FRAME_PUSH || row == ROW_FG_MARGIN || row == ROW_LIGHT_GFX || row == ROW_GS_REPEAT) // 122; 124; 126; 127; 128; 130; 132; 136; 224; 322
 					return T("ELEGIR");
-				if (row == ROW_NET_MODE || row == ROW_NET_UPNP) // compilation 144
+				if (row == ROW_NET_MODE || row == ROW_NET_UPNP || row == ROW_PLAYERS) // compilation 144; 563
 					return T("ELEGIR");
 				if (row == ROW_NET_DNS || row == ROW_NET_HOST || row == ROW_NET_KEY)
 					return T("ESCRIBIR  ·  X  ·  CUADRADO");
@@ -3650,6 +4010,7 @@ namespace PS4GameMenu
 			s_update_dialog_visible = false;
 			s_language_dialog_visible = false;
 			s_folder_dialog_visible = false;
+			s_import_visible = false;
 			s_items.clear();
 			s_status.clear();
 			s_loading_visible = true;

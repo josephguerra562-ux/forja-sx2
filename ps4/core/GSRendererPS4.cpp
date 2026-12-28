@@ -184,6 +184,12 @@ static u32 s_forja_left_out_total = 0, s_forja_left_out_logged = 0;
 std::atomic<bool> g_forja_fg_cap{false}, g_forja_fg_cap_on{false};
 static orbis_fg::Cap s_forja_cap;
 
+void ForjaPaceTotals(u32 out[6]) // 560 in the app: since the start (main.cpp, a movie's count)
+{
+	for (unsigned i = 0; i < 6; i++)
+		out[i] = __atomic_load_n(&s_forja_pace[i], __ATOMIC_RELAXED);
+}
+
 void ForjaLogFramePacing()
 {
 	u32 counts[6];

@@ -70,6 +70,9 @@ tr: Couleur de la bibliothèque
 es: Idioma de los juegos
 tr: Langue des jeux
 
+es: Importar una partida
+tr: Importer une sauvegarde
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: La langue de tout l'émulateur. X ouvre la liste des langues
 
@@ -136,6 +139,9 @@ tr: La couleur des sections et du jeu choisi, dans les deux designs
 es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
 tr: Les jeux en plusieurs langues (presque tous les PAL) la prennent de la PS2. Choisis-la ici avec n'importe quel BIOS
 
+es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
+tr: Copie sur la memory card une sauvegarde téléchargée ou d'une autre console, depuis une clé USB. X pour la choisir
+
 es: El de la BIOS
 tr: Celle du BIOS
 
@@ -195,6 +201,9 @@ tr: Sans attendre (plus rapide)
 
 es: Desactivadas
 tr: Désactivées
+
+es: Elegir
+tr: Choisir
 
 es: Original de Forja
 tr: Original de Forja
@@ -291,6 +300,96 @@ tr: Valider
 
 es: Atrás
 tr: Retour
+
+es: No es una partida de PS2 que Forja conozca.
+tr: Ce n'est pas une sauvegarde PS2 que Forja connaît.
+
+es: Es una partida de PS1: por ahora solo se importan las de PS2.
+tr: C'est une sauvegarde PS1 : pour l'instant, seules celles de PS2 s'importent.
+
+es: El archivo está dañado o incompleto. Bájalo otra vez.
+tr: Le fichier est endommagé ou incomplet. Téléchargez-le à nouveau.
+
+es: Está vacío: no trae ninguna partida.
+tr: Il est vide : il ne contient aucune sauvegarde.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: Une sauvegarde est restée inachevée sur cette memory card. Lancez un jeu pour qu'il la termine et réessayez.
+
+es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
+tr: Cette memory card est endommagée et n'a pas été modifiée. Essayez l'autre.
+
+es: No cabe en esa memory card. Borra algo en ella o usa la otra.
+tr: Pas assez de place sur cette memory card. Effacez-y quelque chose ou utilisez l'autre.
+
+es: No se pudo leer. Conecta de nuevo la memoria.
+tr: Lecture impossible. Rebranchez la clé.
+
+es: No se pudo guardar: la memory card quedó como estaba. Revisa el espacio de la PS4.
+tr: Enregistrement impossible : la memory card est restée telle quelle. Vérifiez l'espace de la PS4.
+
+es: La comprobación falló: la memory card quedó como estaba.
+tr: La vérification a échoué : la memory card est restée telle quelle.
+
+es: Memoria USB %u
+tr: Clé USB %u
+
+es: Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2
+tr: Formats : .max .psu .cbs .sps .xps .psv et memory cards .ps2
+
+es: Conecta una memoria USB con la partida y vuelve a entrar
+tr: Branchez une clé USB avec la sauvegarde et revenez ici
+
+es: Carpeta de la PS4
+tr: Dossier de la PS4
+
+es: Para las que copias por FTP
+tr: Pour celles copiées par FTP
+
+es: Carpeta
+tr: Dossier
+
+es: %u archivos de partidas en esta carpeta
+tr: %u fichiers de sauvegarde dans ce dossier
+
+es: Aquí no hay archivos de partidas
+tr: Aucun fichier de sauvegarde ici
+
+es: Memory card con %u partidas
+tr: Memory card avec %u sauvegardes
+
+es: Es de %s, que está en tu biblioteca
+tr: Pour %s, qui est dans votre bibliothèque
+
+es: Es de %s: solo la ve el juego de esa misma región
+tr: Pour %s : seul le jeu de cette même région la voit
+
+es: Memory card
+tr: Memory card
+
+es: Ranura %d
+tr: Emplacement %d
+
+es: %u KB libres
+tr: %u KB libres
+
+es: Reemplazar la partida que ya hay
+tr: Remplacer la sauvegarde existante
+
+es: Importar
+tr: Importer
+
+es: Antes se guarda una copia de la memory card, por si la quieres de vuelta
+tr: Une copie de la memory card est gardée avant, au cas où
+
+es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
+tr: Il est compressé : ouvrez-le sur PC et copiez la sauvegarde qu'il contient.
+
+es: Partida importada en la memory card %d. Abre el juego y cárgala.
+tr: Sauvegarde importée sur la memory card %d. Ouvrez le jeu et chargez-la.
+
+es: Entrar
+tr: Ouvrir
 
 es: No se detectó ningún disco
 tr: Aucun disque détecté
@@ -871,11 +970,11 @@ tr: Plus de dossiers ici
 es: Quitar la carpeta
 tr: Retirer le dossier
 
-es: Entrar
-tr: Ouvrir
-
 es: Usar esta carpeta
 tr: Utiliser ce dossier
+
+es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
+tr: Il y a 3 manettes ou plus : redémarre le jeu (menu > Partie) pour que tous jouent
 
 es: Parches:  ninguno para este juego
 tr: Correctifs :  aucun pour ce jeu
@@ -1155,6 +1254,24 @@ tr: Public en logiciel :  < 1 image sur %u >
 
 es: Este juego dibuja su público con la CPU, lo que más lo frena. Menos veces = más velocidad; el público se mueve menos fluido. Se guarda para este juego
 tr: Ce jeu dessine son public avec le CPU, ce qui le ralentit le plus. Moins souvent = plus de vitesse ; le public bouge moins fluidement. Enregistré pour ce jeu
+
+es: Auto (hasta 4)
+tr: Auto (jusqu'à 4)
+
+es: Auto (hasta 2)
+tr: Auto (jusqu'à 2)
+
+es: Hasta 2
+tr: Jusqu'à 2
+
+es: Hasta 4
+tr: Jusqu'à 4
+
+es: Jugadores en esta PS4:  < %s >
+tr: Joueurs sur cette PS4 :  < %s >
+
+es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
+tr: Pour jouer à 3 ou 4 ici, dans les jeux qui le permettent : chacun se connecte avec sa manette et son utilisateur, ou en invité. Auto l'active si 3 manettes sont allumées à l'ouverture du jeu. Redémarre le jeu pour qu'il voie le changement
 
 es: Internet
 tr: Internet

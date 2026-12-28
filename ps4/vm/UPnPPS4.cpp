@@ -327,5 +327,22 @@ void ForjaNotify(const std::string& message)
 	std::snprintf(req.message, sizeof(req.message), "%s", message.c_str());
 	std::snprintf(req.iconUri, sizeof(req.iconUri), "%s", "cxml://psnotification/tex_icon_system");
 	sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
-	Console.WriteLn("Forja notice: %s", message.c_str()); // the messages carry their own "Sala LAN:" (it showed twice in the log)
+	// The messages carry their own "Sala LAN:" (it showed twice in the log). 566 in the app: the log travels in the reports, so any address
+	// in them (four numbers with dots) stays on the screen.
+	std::string logged;
+	for (size_t i = 0; i < message.size();)
+	{
+		size_t end = i, dots = 0;
+		while (end < message.size() && ((message[end] >= '0' && message[end] <= '9') || (message[end] == '.' && end + 1 < message.size() &&
+				   message[end + 1] >= '0' && message[end + 1] <= '9')))
+			dots += message[end++] == '.';
+		if (end == i)
+			logged += message[i++];
+		else
+		{
+			logged += dots == 3 ? "<IP>" : message.substr(i, end - i);
+			i = end;
+		}
+	}
+	Console.WriteLn("Forja notice: %s", logged.c_str());
 }

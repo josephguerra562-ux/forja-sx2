@@ -977,6 +977,14 @@ __ri static bool mpeg2sliceIDEC()
 			case 0:
 				decoder.macroblock_modes = GetMacroblockModes();
 
+				// 560 in the app, PCSX2's PR 15320: an invalid macroblock type sets ECD and ends the command; IPU_TOP holds the next 32 bits.
+				if (!decoder.macroblock_modes)
+				{
+					ipuRegs.ctrl.ECD = 1;
+					finishmpeg2sliceIDEC();
+					goto idec_load_top;
+				}
+
 				if (decoder.macroblock_modes & MACROBLOCK_QUANT) //only IDEC
 				{
 					const int quantizer_scale_code = GETBITS(5);
@@ -1212,6 +1220,7 @@ finish_idec:
 		[[fallthrough]];
 
 	case 4:
+	idec_load_top:
 		if (!getBits32((u8*)&ipuRegs.top, 0))
 		{
 			ipu_cmd.pos[0] = 4;
@@ -1604,7 +1613,26 @@ __fi static bool ipuVDEC(u32 val)
 				case 1://Macroblock Type
 					decoder.frame_pred_frame_dct = 1;
 					decoder.coding_type = ipuRegs.ctrl.PCT > 0 ? ipuRegs.ctrl.PCT : 1; // Kaiketsu Zorro Mezase doesn't set a Picture type, seems happy with I
-					ipuRegs.cmd.DATA = GetMacroblockModes();
+					{
+						// 560 in the app, PR 15320: the code's length in the upper 16 bits, as with MBAI (B and D types had it already).
+						u32 len = 0;
+						if (decoder.coding_type == I_TYPE)
+						{
+							const u32 code = UBITS(2);
+							if (code)
+								len = MB_I[code >> 1].len;
+						}
+						else if (decoder.coding_type == P_TYPE)
+						{
+							const u32 code = UBITS(6);
+							if (code)
+								len = MB_P[code >> 1].len;
+						}
+						u32 modes = GetMacroblockModes();
+						if (modes && len)
+							modes = (modes & 0xFFFF) | (len << 16);
+						ipuRegs.cmd.DATA = modes;
+					}
 					break;
 
 				case 2://Motion Code
@@ -1629,7 +1657,8 @@ __fi static bool ipuVDEC(u32 val)
 							const int sign = SBITS(1);
 							DUMPBITS(1);
 
-							ipuRegs.cmd.DATA = (((delta ^ sign) - sign) | (tab->len << 16));
+							// 560 in the app, PR 15320: a negative value no longer runs over the length, which counts the sign's bit too.
+							ipuRegs.cmd.DATA = ((((delta ^ sign) - sign) & 0xFFFF) | ((tab->len + 1) << 16));
 						}
 					}
 					break;

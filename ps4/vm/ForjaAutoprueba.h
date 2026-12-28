@@ -19,6 +19,7 @@
 //   guardar@60=5                   a save state into an empty slot (one with a state is never written over)
 //                                  or sooner, when /data/ForjaSX2/autoprueba-guardar.txt appears (392)
 //   cargar@22=5                    526: a save state loaded again in the middle of the step (the clock goes on)
+//   Laboratorio/Importar=<file>    565: its saves into memcards/LabPrueba.ps2 before the game starts (with MemoryCards/Slot1_Filename)
 //
 // Progress (/data/ForjaSX2/autoprueba-estado.txt) is per plan and, inside it, one line per build ("c325=2,0": next step,
 // running), so each test build installed runs the list once, also when an earlier build is installed again. A new plan name
@@ -72,6 +73,7 @@ namespace ForjaAutotest
 		std::string button;
 		int x = 0, y = 0;
 		int slot = 0;
+		int player = 0; // 563: boton2@, palo3@, camara4@; no number, the first
 	};
 
 	struct Step
@@ -236,7 +238,12 @@ namespace ForjaAutotest
 			why = "an option's time is not seconds: " + option.substr(0, 60);
 			return false;
 		}
-		const std::string kind = Trim(name.substr(0, at));
+		std::string kind = Trim(name.substr(0, at));
+		if (kind.size() > 4 && kind.back() >= '2' && kind.back() <= '4' && (kind.compare(0, 4, "palo") == 0 || kind.compare(0, 5, "boton") == 0 || kind.compare(0, 6, "camara") == 0))
+		{
+			action.player = kind.back() - '1';
+			kind.pop_back();
+		}
 		const std::vector<std::string> parts = Split(value, ':');
 		bool ok = parts.size() <= 2;
 		if (ok && parts.size() == 2)
@@ -271,7 +278,7 @@ namespace ForjaAutotest
 		{
 			action.kind = kind == "guardar" ? Action::Save : Action::Load;
 			long long slot = 0;
-			ok = ok && parts.size() == 1 && ParseNumber(value, slot) && slot >= 1 && slot <= 5;
+			ok = ok && parts.size() == 1 && ParseNumber(value, slot) && slot >= (kind == "cargar" ? 0 : 1) && slot <= 5; // 563: cargar@s=0 restarts the game
 			action.slot = static_cast<int>(slot);
 		}
 		else

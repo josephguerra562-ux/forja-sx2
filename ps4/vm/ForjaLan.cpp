@@ -2,9 +2,11 @@
 // (AI-assisted) Forja SX2 "Sala LAN": see ForjaLan.h.
 //
 // Wire format (UDP, every datagram): "FJL1" + type byte + body.
-//   HELLO   client->host  mac[6] keyLen key serialLen serial      (repeated each second until WELCOME)
+//   HELLO   client->host  mac[6] keyLen key serialLen serial      (repeated each second until WELCOME; 566: with no key, it asks for a NUMBER)
+//   NUMBER  host->client  number[16], good for that address for a minute or two (566 in the app; ForjaLanClave.h)
+//   PROOF   client->host  number[16] mac[6] proof[32] serialLen serial: the key, shown without sending it
 //   WELCOME host->client  slot serialLen serial
-//   REJECT  host->client  reason (1 wrong key, 2 room full, 3 same MAC as someone in the room)
+//   REJECT  host->client  reason (1 wrong key, 2 room full, 3 same MAC as someone in the room, 4 an older Forja)
 //   FRAME   both ways     one raw Ethernet frame of the PS2
 //   PING    both ways     keep-alive every 2 s (also keeps the routers' NAT mappings open)
 //   BYE     both ways     leaving the room
@@ -40,6 +42,8 @@ namespace
 		T_FRAME = 4,
 		T_PING = 5,
 		T_BYE = 6,
+		T_NUMBER = 7,
+		T_PROOF = 8,
 	};
 	constexpr int kHeader = 5;
 	constexpr auto kPingEvery = std::chrono::seconds(2);
@@ -55,11 +59,35 @@ namespace
 
 	bool IsGroupMAC(const u8* mac) { return (mac[0] & 1) != 0; } // broadcast or multicast
 
-	std::string EndpointText(const sockaddr_in& a)
+	// 566 in the app: an address as the numbers are made for it.
+	void AddressBytes(const sockaddr_in& a, u8 out[6])
 	{
-		char ip[INET_ADDRSTRLEN]{};
-		inet_ntop(AF_INET, &a.sin_addr, ip, sizeof(ip));
-		return std::string(ip) + ":" + std::to_string(ntohs(a.sin_port));
+		std::memcpy(out, &a.sin_addr.s_addr, 4);
+		std::memcpy(out + 4, &a.sin_port, 2);
+	}
+
+	u64 Minute()
+	{
+		return static_cast<u64>(std::chrono::duration_cast<std::chrono::minutes>(std::chrono::steady_clock::now().time_since_epoch()).count());
+	}
+
+	// The room's own secret: the system's random bytes and, if it has none to give, the clocks and where things are in memory.
+	ForjaLanClave::Digest RoomSecret(const void* here)
+	{
+		ForjaLanClave::Sha256 h;
+		u8 random[32] = {};
+		const int file = open("/dev/urandom", O_RDONLY);
+		if (file >= 0)
+		{
+			const ssize_t got = read(file, random, sizeof(random));
+			::close(file);
+			if (got > 0)
+				h.Add(random, static_cast<size_t>(got));
+		}
+		const u64 more[] = {static_cast<u64>(std::chrono::steady_clock::now().time_since_epoch().count()),
+			static_cast<u64>(std::chrono::system_clock::now().time_since_epoch().count()), __builtin_ia32_rdtsc(), reinterpret_cast<u64>(here)};
+		h.Add(more, sizeof(more));
+		return h.End();
 	}
 
 	std::string IPText(const IP_Address& ip)
@@ -108,6 +136,10 @@ ForjaLanAdapter::ForjaLanAdapter()
 		ForjaNotify("Sala LAN: ponle una clave a la sala para abrirla (menú del emulador > Extras > Sala LAN, clave)");
 		return;
 	}
+
+	m_stretched = ForjaLanClave::Stretch(m_key);
+	if (m_isHost)
+		m_secret = RoomSecret(this);
 
 	if (!AdapterUtils::GetAdapterAuto(&m_adapter, &m_adapterBuffer))
 	{
@@ -208,7 +240,7 @@ ForjaLanAdapter::ForjaLanAdapter()
 			m_socket = -1;
 			return;
 		}
-		Console.WriteLn("Sala LAN: joining %s from %s", EndpointText(m_hostAddr).c_str(), lanText.c_str());
+		Console.WriteLn("Sala LAN: joining the host's room"); // 566: without addresses, as the log travels in the reports
 
 		// Wait up to 4 s for our slot, so the PS2 gets its final address from the first DHCP answer.
 		const auto deadline = Clock::now() + std::chrono::seconds(4);
@@ -323,10 +355,23 @@ void ForjaLanAdapter::SendTo(const sockaddr_in& to, u8 type, const void* body, s
 
 void ForjaLanAdapter::SendHello()
 {
-	std::vector<u8> body(ps2MAC.bytes, ps2MAC.bytes + 6);
-	WriteString(body, m_key);
+	// 566 in the app: first with no key, which asks the host for its number; then the proof made with it.
+	std::vector<u8> body;
+	if (m_hasNumber)
+	{
+		body.assign(m_number.begin(), m_number.end());
+		body.insert(body.end(), ps2MAC.bytes, ps2MAC.bytes + 6);
+		const ForjaLanClave::Digest proof = ForjaLanClave::Proof(m_stretched, m_number.data(), ps2MAC.bytes, m_serial);
+		body.insert(body.end(), proof.begin(), proof.end());
+	}
+	else
+	{
+		body.assign(ps2MAC.bytes, ps2MAC.bytes + 6);
+		WriteString(body, std::string());
+	}
 	WriteString(body, m_serial);
-	SendTo(m_hostAddr, T_HELLO, body.data(), body.size());
+	SendTo(m_hostAddr, m_hasNumber ? T_PROOF : T_HELLO, body.data(), body.size());
+	m_knocking = true;
 	m_lastHello = Clock::now();
 }
 
@@ -377,6 +422,7 @@ bool ForjaLanAdapter::ClientHandle(const u8* dgram, int n, NetPacket* pkt, bool 
 			std::string hostSerial;
 			ReadString(p, body + len, &hostSerial);
 			const bool fresh = m_slot.load() != slot;
+			m_knocking = false;
 			ApplySlot(slot);
 			if (fresh)
 			{
@@ -387,13 +433,21 @@ bool ForjaLanAdapter::ClientHandle(const u8* dgram, int n, NetPacket* pkt, bool 
 			(void)live;
 			return false;
 		}
+		case T_NUMBER: // 566 in the app: answered at once; if the proof gets lost, SendHello repeats it
+			if (len < static_cast<int>(m_number.size()) || !m_knocking)
+				return false;
+			std::memcpy(m_number.data(), body, m_number.size());
+			m_hasNumber = true;
+			SendHello();
+			return false;
 		case T_REJECT:
 		{
 			const int reason = len >= 1 ? body[0] : 0;
 			if (!m_rejected)
 			{
 				m_rejected = true;
-				ForjaNotify(reason == 1 ? "Sala LAN: clave equivocada" :
+				ForjaNotify(reason == 1 && !m_hasNumber ? "Sala LAN: el anfitrión tiene una versión vieja de Forja; que la actualice" : // 566
+							reason == 1 ? "Sala LAN: clave equivocada" :
 							reason == 2 ? "Sala LAN: la sala está llena (8 jugadores)" :
 							reason == 3 ? "Sala LAN: otra PS4 de la sala tiene tu misma MAC" :
 										  "Sala LAN: el anfitrión no te dejó entrar");
@@ -412,6 +466,7 @@ bool ForjaLanAdapter::ClientHandle(const u8* dgram, int n, NetPacket* pkt, bool 
 			if (m_slot.load() >= 0)
 				ForjaNotify("Sala LAN: el anfitrión cerró la sala");
 			m_slot = -1;
+			m_hasNumber = false; // the next room has other numbers
 			return false;
 		default: // PING
 			return false;
@@ -422,11 +477,13 @@ void ForjaLanAdapter::ClientHousekeeping(Clock::time_point now)
 {
 	if (m_rejected)
 		return;
-	if (m_slot.load() < 0)
+	// 566 in the app: also when the host was lost: after 15 s without us it gave our place back, and only knocking again returns it.
+	if (m_slot.load() < 0 || m_hostLost || m_knocking)
 	{
 		if (now - m_lastHello >= kHelloEvery)
 			SendHello();
-		return;
+		if (m_slot.load() < 0)
+			return;
 	}
 	if (now - m_lastPing >= kPingEvery)
 	{
@@ -443,16 +500,42 @@ void ForjaLanAdapter::ClientHousekeeping(Clock::time_point now)
 // ---------------------------------------------------------------------------------------------------------------------
 // Host
 
+// 566 in the app: someone knocks. With no key in it, the number to make the proof with; with a key, it is an older Forja.
+void ForjaLanAdapter::HostHandleKnock(const sockaddr_in& from, const u8* body, int len)
+{
+	if (len < 7)
+		return;
+	if (body[6] != 0)
+	{
+		const u8 reason = 4;
+		SendTo(from, T_REJECT, &reason, 1);
+		return;
+	}
+	u8 address[6];
+	AddressBytes(from, address);
+	const ForjaLanClave::Number number = ForjaLanClave::Ticket(m_secret, address, Minute());
+	SendTo(from, T_NUMBER, number.data(), number.size());
+}
+
 void ForjaLanAdapter::HostHandleHello(const sockaddr_in& from, const u8* body, int len)
 {
-	if (len < 6)
+	if (len < 16 + 6 + 32)
 		return;
+	const u8* const number = body;
 	MAC_Address mac;
-	std::memcpy(mac.bytes, body, 6);
-	const u8* p = body + 6;
-	std::string key, serial;
-	ReadString(p, body + len, &key);
+	std::memcpy(mac.bytes, body + 16, 6);
+	const u8* const proof = body + 22;
+	const u8* p = body + 54;
+	std::string serial;
 	ReadString(p, body + len, &serial);
+	u8 address[6];
+	AddressBytes(from, address);
+	if (!ForjaLanClave::GoodTicket(m_secret, address, Minute(), number)) // too old, or another address's: a new one
+	{
+		const ForjaLanClave::Number fresh = ForjaLanClave::Ticket(m_secret, address, Minute());
+		SendTo(from, T_NUMBER, fresh.data(), fresh.size());
+		return;
+	}
 
 	auto reject = [&](u8 reason) { SendTo(from, T_REJECT, &reason, 1); };
 	auto welcome = [&](int slot) {
@@ -461,7 +544,7 @@ void ForjaLanAdapter::HostHandleHello(const sockaddr_in& from, const u8* body, i
 		SendTo(from, T_WELCOME, out.data(), out.size());
 	};
 
-	if (key != m_key)
+	if (!ForjaLanClave::Same(ForjaLanClave::Proof(m_stretched, number, mac.bytes, serial).data(), proof, 32))
 	{
 		reject(1);
 		return;
@@ -482,13 +565,20 @@ void ForjaLanAdapter::HostHandleHello(const sockaddr_in& from, const u8* body, i
 		reject(3);
 		return;
 	}
-	for (const Peer& peer : m_peers)
+	for (Peer& peer : m_peers)
 	{
-		if (peer.mac == mac)
+		if (!(peer.mac == mac))
+			continue;
+		if (Clock::now() - peer.lastSeen < std::chrono::seconds(5))
 		{
 			reject(3);
 			return;
 		}
+		// 566 in the app: the same player back from another port (their game was reopened): their place. Who is in the room pings every 2 s.
+		peer.addr = from;
+		peer.lastSeen = Clock::now();
+		welcome(peer.slot);
+		return;
 	}
 	int slot = -1;
 	for (int s = 1; s < MaxPlayers && slot < 0; s++)
@@ -511,7 +601,7 @@ void ForjaLanAdapter::HostHandleHello(const sockaddr_in& from, const u8* body, i
 	peer.lastSeen = Clock::now();
 	m_peers.push_back(peer);
 	welcome(slot);
-	ForjaNotify("Sala LAN: entró el jugador " + std::to_string(slot + 1) + " (" + EndpointText(from) + ")");
+	ForjaNotify("Sala LAN: entró el jugador " + std::to_string(slot + 1)); // 566: without their address
 	if (!serial.empty() && !m_serial.empty() && serial != m_serial)
 		ForjaNotify("Sala LAN: el jugador " + std::to_string(slot + 1) + " tiene otro juego o versión (" + serial + ")");
 }
@@ -626,9 +716,12 @@ bool ForjaLanAdapter::recv(NetPacket* pkt)
 		const u8 type = dgram[4];
 		const u8* body = dgram + kHeader;
 		const int len = static_cast<int>(n) - kHeader;
-		if (type == T_HELLO)
+		if (type == T_HELLO || type == T_PROOF)
 		{
-			HostHandleHello(from, body, len);
+			if (type == T_HELLO)
+				HostHandleKnock(from, body, len);
+			else
+				HostHandleHello(from, body, len);
 			continue;
 		}
 		bool known = false;

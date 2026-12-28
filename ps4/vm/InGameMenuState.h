@@ -18,6 +18,7 @@ namespace PS4GameMenu
 		ROW_LOAD_STATE,
 		ROW_RESTART,
 		ROW_CHANGE_DISC, // compilation 44
+		ROW_PLAYERS, // 563 in the app: how many play in this console (main.cpp, PublishPlayersText)
 		// Imagen
 		ROW_RESOLUTION,
 		ROW_ASPECT,
@@ -167,6 +168,8 @@ namespace PS4GameMenu
 	inline std::atomic<bool> g_cheat_groups_offered{false}; // 556 in the app: this game has more than one group of cheats
 	inline std::atomic<bool> g_fpu_exact_offered{false}; // 439 in the app: the GameDB asks for it in this game, or it is on
 
+	inline std::atomic<bool> g_players_offered{true}; // 563 in the app: a PS2 game
+
 	constexpr bool RowIsHiddenLab(unsigned row)
 	{
 		return row >= ROW_DRAW_THREAD && row <= ROW_FRAME_PUSH; // compilation 134: and the 132's three
@@ -178,6 +181,8 @@ namespace PS4GameMenu
 			return !g_free_frame_offered.load(std::memory_order_relaxed);
 		if (row == ROW_CHEAT_GROUP)
 			return !g_cheat_groups_offered.load(std::memory_order_relaxed);
+		if (row == ROW_PLAYERS)
+			return !g_players_offered.load(std::memory_order_relaxed);
 		if (row == ROW_FPU_EXACT)
 			return !g_fpu_exact_offered.load(std::memory_order_relaxed);
 		// 405 in the app (Joseph, 2026-12-22: people left filters on there and asked why some characters weren't drawn): all of "No tocar" is

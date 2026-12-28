@@ -43,7 +43,8 @@ namespace ForjaParejo
 
 	void Preparar(int modo, const char* registro, u32 crc_juego, u32 compilacion);
 	void Guion(const Toque& toque);
-	void Azar(u32 semilla, u32 desde); // a player at random from that frame on, always the same one for a seed
+	// A player at random from that frame on, always the same one for a seed; 563: in each of those places (bit i: Pad::GetPad's i).
+	void Azar(u32 semilla, u32 desde, u32 puestos = 1);
 	void Local(u32 puerto, const Mando& mando); // this console's own controller, only kept
 	void Cuadro(); // VMManager's PollInputOnCPUThread: the EE's thread, once a vsync, with the IOP still
 	void Reinicio(); // the PS2 starts over, or a state was loaded: from frame 0

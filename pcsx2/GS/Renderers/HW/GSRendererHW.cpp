@@ -41,6 +41,8 @@ extern u64 g_forja_pal_draws, g_forja_pal_saved, g_forja_pal_saved16;
 using PS_ATST  = GSShader::PS_ATST;
 using PS_AFAIL = GSShader::PS_AFAIL;
 
+std::atomic<bool> g_forja_movie_smooth{false}; // 560 in the app (ps4/vm/main.cpp, UpdateVideoMode)
+
 GSRendererHW::GSRendererHW()
 	: GSRenderer()
 {
@@ -156,7 +158,7 @@ void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 				}
 			}
 		}
-		else
+		else if (m_draw_transfers.size() > 2) // 560 in the app, PCSX2's PR 15265: up to two, a movie's pictures (Dynasty Warriors)
 		{
 			m_draw_transfers.clear();
 		}
@@ -8919,6 +8921,14 @@ __ri void GSRendererHW::EmulateTextureSampler(const GSTextureCache::Target* rt, 
 	}
 
 	m_conf.ps.tcc = m_cached_ctx.TEX0.TCC;
+
+	// 560 in the app, [Forja] VideoNitido: a movie's picture is a sprite the game draws at the PS2's size with the nearest texel, so at 2x and more
+	// each one was a block of equal pixels. 562: only the picture (a big one the game uploaded, in colour): letters, icons, palettes, the
+	// sprites that copy another drawing and those the CPU draws stay as the game asks.
+	if (!bilinear && g_forja_movie_smooth.load(std::memory_order_relaxed) && m_vt.m_primclass == GS_SPRITE_CLASS && !tex->m_target &&
+		!tex->m_palette && !psm.depth && psm.pal == 0 && !m_conf.ps.shuffle && rt && rt->m_scale > 1.0f &&
+		m_vt.m_max.t.x - m_vt.m_min.t.x >= 256.0f && m_vt.m_max.t.y - m_vt.m_min.t.y >= 128.0f)
+		bilinear = true;
 
 	m_conf.ps.ltf = bilinear && shader_emulated_sampler;
 	m_conf.ps.point_sampler = g_gs_device->Features().broken_point_sampler && GSConfig.GPUPaletteConversion && !target_region && (!bilinear || shader_emulated_sampler);

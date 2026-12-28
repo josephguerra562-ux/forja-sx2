@@ -1328,6 +1328,7 @@ void VMManager::HandleELFChange(bool verbose_patches_if_changed)
 	ApplyCoreSettings();
 }
 
+extern void ForjaElfPieceLoaded(int piece, u32 start, const u8* data, u32 size) __attribute__((weak));
 void VMManager::UpdateELFInfo(std::string elf_path)
 {
 	Error error;
@@ -1349,6 +1350,22 @@ void VMManager::UpdateELFInfo(std::string elf_path)
 	s_elf_entry_point = elfo.GetEntryPoint();
 	s_elf_text_range = elfo.GetTextRange();
 	s_elf_path = std::move(elf_path);
+
+	// Forja 559, "Código suelto al día" (x86/ix86-32/iR5900.cpp): what the executable brings from the disc.
+	if (const std::vector<u8>& data = elfo.GetData(); ForjaElfPieceLoaded && elfo.HasProgramHeaders())
+	{
+		const ELF_HEADER& header = elfo.GetHeader();
+		for (int i = 0, piece = 0; i < header.e_phnum; i++)
+		{
+			ELF_PHR ph;
+			const size_t at = static_cast<size_t>(header.e_phoff) + static_cast<size_t>(i) * header.e_phentsize;
+			if (at + sizeof(ph) > data.size())
+				break;
+			std::memcpy(&ph, data.data() + at, sizeof(ph));
+			if (ph.p_type == 1 && ph.p_filesz && static_cast<u64>(ph.p_offset) + ph.p_filesz <= data.size())
+				ForjaElfPieceLoaded(piece++, ph.p_vaddr & 0x1fffffffu, data.data() + ph.p_offset, ph.p_filesz);
+		}
+	}
 
 	R5900SymbolImporter.OnElfChanged(elfo.ReleaseData(), s_elf_path);
 }

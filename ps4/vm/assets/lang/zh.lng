@@ -70,6 +70,9 @@ tr: 游戏库颜色
 es: Idioma de los juegos
 tr: 游戏语言
 
+es: Importar una partida
+tr: 导入存档
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: 整个模拟器的语言。按 X 打开语言列表
 
@@ -136,6 +139,9 @@ tr: 两种设计中分区和所选游戏的颜色
 es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
 tr: 多语言游戏（几乎所有 PAL 版）使用 PS2 的语言。使用任何 BIOS 都可以在这里选择
 
+es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
+tr: 从 USB 存储设备将下载的存档或其他主机的存档放入记忆卡。按 X 选择
+
 es: El de la BIOS
 tr: BIOS 的语言
 
@@ -195,6 +201,9 @@ tr: 不等待（更快）
 
 es: Desactivadas
 tr: 关闭
+
+es: Elegir
+tr: 选择
 
 es: Original de Forja
 tr: Forja 原创
@@ -291,6 +300,96 @@ tr: 确定
 
 es: Atrás
 tr: 返回
+
+es: No es una partida de PS2 que Forja conozca.
+tr: 这不是 Forja 能识别的 PS2 存档。
+
+es: Es una partida de PS1: por ahora solo se importan las de PS2.
+tr: 这是 PS1 存档：目前只能导入 PS2 存档。
+
+es: El archivo está dañado o incompleto. Bájalo otra vez.
+tr: 文件已损坏或不完整。请重新下载。
+
+es: Está vacío: no trae ninguna partida.
+tr: 文件为空：里面没有存档。
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: 此记忆卡中有一次未完成的保存。请打开一个游戏让它完成，然后重试。
+
+es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
+tr: 此记忆卡已损坏，未做任何改动。请试试另一张。
+
+es: No cabe en esa memory card. Borra algo en ella o usa la otra.
+tr: 此记忆卡空间不足。请删除一些内容或使用另一张。
+
+es: No se pudo leer. Conecta de nuevo la memoria.
+tr: 无法读取。请重新连接存储设备。
+
+es: No se pudo guardar: la memory card quedó como estaba. Revisa el espacio de la PS4.
+tr: 无法保存：记忆卡保持原样。请检查 PS4 的可用空间。
+
+es: La comprobación falló: la memory card quedó como estaba.
+tr: 检查失败：记忆卡保持原样。
+
+es: Memoria USB %u
+tr: USB 存储设备 %u
+
+es: Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2
+tr: 格式：.max .psu .cbs .sps .xps .psv 和 .ps2 记忆卡
+
+es: Conecta una memoria USB con la partida y vuelve a entrar
+tr: 请连接存有存档的 USB 存储设备，然后重新进入
+
+es: Carpeta de la PS4
+tr: PS4 上的文件夹
+
+es: Para las que copias por FTP
+tr: 用于通过 FTP 复制的存档
+
+es: Carpeta
+tr: 文件夹
+
+es: %u archivos de partidas en esta carpeta
+tr: 此文件夹中有 %u 个存档文件
+
+es: Aquí no hay archivos de partidas
+tr: 这里没有存档文件
+
+es: Memory card con %u partidas
+tr: 记忆卡，共 %u 个存档
+
+es: Es de %s, que está en tu biblioteca
+tr: 属于 %s，已在你的游戏库中
+
+es: Es de %s: solo la ve el juego de esa misma región
+tr: 属于 %s：只有同一地区版本的游戏才能读取
+
+es: Memory card
+tr: 记忆卡
+
+es: Ranura %d
+tr: 插槽 %d
+
+es: %u KB libres
+tr: 剩余 %u KB
+
+es: Reemplazar la partida que ya hay
+tr: 替换已有的存档
+
+es: Importar
+tr: 导入
+
+es: Antes se guarda una copia de la memory card, por si la quieres de vuelta
+tr: 会先保留一份记忆卡副本，以便需要时恢复
+
+es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
+tr: 这是压缩文件：请在电脑上解压，并复制其中的存档。
+
+es: Partida importada en la memory card %d. Abre el juego y cárgala.
+tr: 存档已导入记忆卡 %d。打开游戏并读取即可。
+
+es: Entrar
+tr: 打开
 
 es: No se detectó ningún disco
 tr: 未检测到光盘
@@ -871,11 +970,11 @@ tr: 这里没有更多文件夹
 es: Quitar la carpeta
 tr: 移除文件夹
 
-es: Entrar
-tr: 打开
-
 es: Usar esta carpeta
 tr: 使用此文件夹
+
+es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
+tr: 有 3 个或更多手柄: 重新启动游戏 (菜单 > 游戏) 让所有人一起玩
 
 es: Parches:  ninguno para este juego
 tr: 补丁：  此游戏没有
@@ -1155,6 +1254,24 @@ tr: 软件绘制观众：  < 每 %u 帧画 1 次 >
 
 es: Este juego dibuja su público con la CPU, lo que más lo frena. Menos veces = más velocidad; el público se mueve menos fluido. Se guarda para este juego
 tr: 此游戏用 CPU 绘制观众，这是最拖慢它的部分。次数越少 = 速度越快；观众动作不那么流畅。为此游戏保存
+
+es: Auto (hasta 4)
+tr: 自动 (最多 4 人)
+
+es: Auto (hasta 2)
+tr: 自动 (最多 2 人)
+
+es: Hasta 2
+tr: 最多 2 人
+
+es: Hasta 4
+tr: 最多 4 人
+
+es: Jugadores en esta PS4:  < %s >
+tr: 这台 PS4 的玩家:  < %s >
+
+es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
+tr: 在支持的游戏中让 3 或 4 人在这里一起玩: 每人用自己的手柄和用户登录, 或以访客身份登录。打开游戏时如有 3 个手柄, 自动会启用它。重新启动游戏才能生效
 
 es: Internet
 tr: 互联网

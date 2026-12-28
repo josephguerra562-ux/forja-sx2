@@ -2160,6 +2160,7 @@ void ForjaCodeAheadSlotCatchUp(const char* path, double budget_ms)
 #endif
 }
 
+static void ForjaForgetLoose(); // 559, below
 static void recResetRaw()
 {
 	g_orbis_rec_full_resets.fetch_add(1, std::memory_order_relaxed); // vk-285-27
@@ -2356,6 +2357,7 @@ static void recResetRaw()
 		memset(s_pInstCache, 0, sizeof(EEINST) * s_nInstCacheSize);
 
 	recBlocks.Reset();
+	ForjaForgetLoose(); // 559
 	s_forja_longest_block = 0; // 421 in the app
 	printf("[dbg] recreset: recBlocks done\n");
 	fflush(stdout);
@@ -2595,6 +2597,87 @@ void recClear(u32 addr, u32 size)
 std::atomic<u32> g_forja_fresh_loads{0}, g_forja_fresh_load_blocks{0}, g_forja_fresh_flushes{0}, g_forja_fresh_scans{0};
 std::atomic<u32> g_forja_fresh_flush_blocks{0}, g_forja_fresh_scan_us{0};
 
+// 559 in the app, "Código suelto al día". A PS2 game that copies code itself must at least write the data cache back before it runs it:
+// FlushCache(0). Asking for the instruction cache too (2) is what the manual says, but a game that leaves it out works on the console, whose
+// 16 KB of instruction cache have long forgotten the old code. Need for Speed: Most Wanted does so with its banks of sounds, which bring code of
+// their own (EA's AEMS): after a movie a bank took the place of another, the port ran the old bank's translation over the new one's data, and
+// that went over the game's whole memory (2026-12-28, the 166: twice in the same place; the 130 and the 138 before).
+// So FlushCache(0) counts too. Games call it hundreds of times a second, so only the "loose" blocks are compared then: the ones that are not the
+// game's executable as it is on the disc. A few hundred in most games. A game whose whole code is loose (a packed executable) has tens of
+// thousands: half a millisecond at once at most, 1 % of the time (with 20 ms saved up), and what is left goes on at the next refresh.
+std::atomic<int> g_forja_loose_code{1}; // 0: as until the 558
+std::atomic<u32> g_forja_loose_flushes{0}, g_forja_loose_scans{0}, g_forja_loose_changed{0}, g_forja_loose_us{0}, g_forja_loose_blocks{0}, g_forja_loose_late{0}, g_forja_loose_longest_us{0};
+struct ForjaElfPiece { u32 start; std::vector<u8> data; };
+static std::vector<ForjaElfPiece> s_forja_elf; // what the executable brings from the disc
+static std::vector<std::pair<u32, u32>> s_forja_loose; // startpc, instructions: in order
+static std::vector<std::pair<u32, u32>> s_forja_loose_new; // the ones made since the last tidying
+struct ForjaLooseRun { u32 start, bytes, first, count; }; // blocks with nothing between them: one comparison for all
+static std::vector<ForjaLooseRun> s_forja_loose_runs;
+static size_t s_forja_loose_at = 0; // the run where the last pass stopped
+static bool s_forja_loose_untidy = false, s_forja_loose_pending = false, s_forja_full_pending = false;
+
+// VMManager::UpdateELFInfo: a new executable (piece 0 empties the list).
+void ForjaElfPieceLoaded(int piece, u32 start, const u8* data, u32 size)
+{
+	if (piece == 0)
+		s_forja_elf.clear();
+	if (size && start < Ps2MemSize::MainRam && size <= Ps2MemSize::MainRam - start)
+		s_forja_elf.push_back({start, std::vector<u8>(data, data + size)});
+}
+
+static void ForjaTidyLoose()
+{
+	s_forja_loose.insert(s_forja_loose.end(), s_forja_loose_new.begin(), s_forja_loose_new.end());
+	s_forja_loose_new.clear();
+	std::sort(s_forja_loose.begin(), s_forja_loose.end());
+	const u32 next = s_forja_loose_at < s_forja_loose_runs.size() ? s_forja_loose_runs[s_forja_loose_at].start : 0; // 562: goes on from there
+	s_forja_loose_runs.clear();
+	u32 n = 0, before = 0xffffffffu;
+	for (const auto& [startpc, size] : s_forja_loose)
+	{
+		if (startpc == before)
+			continue;
+		before = startpc;
+		const BASEBLOCKEX* b = recBlocks.Get(startpc);
+		if (!b || b->startpc != startpc)
+			continue;
+		const u32 end = startpc + b->size * 4;
+		ForjaLooseRun* const run = s_forja_loose_runs.empty() ? nullptr : &s_forja_loose_runs.back();
+		if (run && startpc <= run->start + run->bytes && run->bytes < 16384)
+		{
+			run->bytes = std::max(run->bytes, end - run->start);
+			run->count++;
+		}
+		else
+			s_forja_loose_runs.push_back({startpc, end - startpc, n, 1});
+		s_forja_loose[n++] = {startpc, b->size};
+	}
+	s_forja_loose.resize(n);
+	s_forja_loose_at = static_cast<size_t>(std::lower_bound(s_forja_loose_runs.begin(), s_forja_loose_runs.end(), next,
+		[](const ForjaLooseRun& run, u32 at) { return run.start < at; }) - s_forja_loose_runs.begin());
+	s_forja_loose_untidy = false;
+}
+
+static void ForjaForgetLoose()
+{
+	s_forja_loose.clear();
+	s_forja_loose_new.clear();
+	s_forja_loose_runs.clear();
+	s_forja_loose_at = 0;
+	s_forja_loose_untidy = s_forja_loose_pending = s_forja_full_pending = false;
+}
+
+// Each block made (recRecompile), once its code is in recRAMCopy. The BIOS's own (under 512 KB) is not the game's to change without telling.
+static void ForjaNoteLoose(u32 startpc, u32 bytes)
+{
+	if (!g_ps4_skip_smc_checks || startpc < 0x80000 || startpc + bytes > Ps2MemSize::MainRam)
+		return;
+	for (const ForjaElfPiece& e : s_forja_elf)
+		if (startpc >= e.start && startpc + bytes <= e.start + e.data.size() && std::memcmp(&e.data[startpc - e.start], &recRAMCopy[startpc], bytes) == 0)
+			return;
+	s_forja_loose_new.emplace_back(startpc, bytes / 4);
+}
+
 static bool ForjaBlockChanged(const BASEBLOCKEX& b)
 {
 	if (b.size == 0 || b.startpc >= Ps2MemSize::ExposedRam || b.startpc + b.size * 4 > Ps2MemSize::ExposedRam)
@@ -2624,6 +2707,75 @@ static u32 ForjaRedoChanged(std::vector<std::pair<u32, u32>>& changed)
 	return static_cast<u32>(changed.size());
 }
 
+// The loose blocks (559), those whose code is another now made again. `again`: from where the last pass stopped, only what it left. False: some
+// are left.
+static bool ForjaCheckLoose(bool again)
+{
+	// 562 in the app: the processor's own counter (1.594 GHz in every PS4), not the system's clock: God of War II gives over 10000 notices a second.
+	constexpr double TICKS_PER_US = 1594.0;
+	static u64 last = 0;
+	static double saved_us = 20000.0;
+	static size_t left = 0;
+	const bool parejo = ForjaParejo::On(); // it has no clock
+	const u64 start = __builtin_ia32_rdtsc();
+	if (last != 0 && start > last)
+		saved_us = std::min(20000.0, saved_us + static_cast<double>(start - last) * (0.01 / TICKS_PER_US));
+	last = start;
+	const bool now = saved_us > 0.0 || parejo;
+	if (now && (s_forja_loose_untidy || s_forja_loose_new.size() >= std::max<size_t>(128, s_forja_loose.size() / 16))) // 562: fewer for a long list
+	{
+		ForjaTidyLoose();
+		again = false;
+	}
+	if (!again)
+		left = s_forja_loose_runs.size();
+	if (!now)
+		return left == 0 && s_forja_loose_new.empty();
+	static std::vector<std::pair<u32, u32>> changed;
+	changed.clear();
+	const auto look = [](const std::pair<u32, u32>& block) {
+		if (std::memcmp(&recRAMCopy[block.first], eeMem->Main + block.first, block.second * 4) == 0)
+			return;
+		const BASEBLOCKEX* const b = recBlocks.Get(block.first);
+		if (!b || b->startpc != block.first) // cleared already; the block made in its place noted itself
+			s_forja_loose_untidy = true;
+		else if (ForjaBlockChanged(*b))
+			changed.emplace_back(b->startpc, b->size);
+	};
+	for (const auto& block : s_forja_loose_new)
+		look(block);
+	left = std::min(left, s_forja_loose_runs.size());
+	for (u32 n = 1; left != 0; n++)
+	{
+		if (s_forja_loose_at >= s_forja_loose_runs.size())
+			s_forja_loose_at = 0;
+		const ForjaLooseRun& run = s_forja_loose_runs[s_forja_loose_at++];
+		if (std::memcmp(&recRAMCopy[run.start], eeMem->Main + run.start, run.bytes) != 0)
+			for (u32 i = 0; i < run.count; i++)
+				look(s_forja_loose[run.first + i]);
+		left--;
+		if ((n & 63) == 0 && !parejo && static_cast<double>(__builtin_ia32_rdtsc() - start) > 500.0 * TICKS_PER_US)
+			break;
+	}
+	if (!changed.empty())
+	{
+		g_forja_loose_changed.fetch_add(ForjaRedoChanged(changed), std::memory_order_relaxed);
+		s_forja_loose_untidy = true;
+	}
+	const double us = static_cast<double>(__builtin_ia32_rdtsc() - start) / TICKS_PER_US;
+	saved_us -= us;
+	if (static_cast<u32>(us) > g_forja_loose_longest_us.load(std::memory_order_relaxed))
+		g_forja_loose_longest_us.store(static_cast<u32>(us), std::memory_order_relaxed);
+	static double fraction = 0.0;
+	fraction += us;
+	const u32 whole = static_cast<u32>(fraction);
+	fraction -= whole;
+	g_forja_loose_us.fetch_add(whole, std::memory_order_relaxed);
+	g_forja_loose_scans.fetch_add(1, std::memory_order_relaxed);
+	g_forja_loose_blocks.store(static_cast<u32>(s_forja_loose.size() + s_forja_loose_new.size()), std::memory_order_relaxed);
+	return left == 0;
+}
+
 // Sif0.cpp: the disc wrote `bytes` at `addr` (a DMA address of the EE's RAM).
 void ForjaCodeLoaded(u32 addr, u32 bytes)
 {
@@ -2646,17 +2798,35 @@ void ForjaCodeLoaded(u32 addr, u32 bytes)
 	g_forja_fresh_load_blocks.fetch_add(ForjaRedoChanged(changed), std::memory_order_relaxed);
 }
 
-// R5900OpcodeImpl.cpp (SYSCALL) and the FlushCache below: the game asked to invalidate the instruction cache (op 2 or 3).
+// R5900OpcodeImpl.cpp (SYSCALL) and the FlushCache below: the game asked to invalidate the instruction cache (op 2 or 3), or only wrote its data
+// back (559, above).
 void ForjaICacheFlushed(u32 op)
 {
-	if (!g_ps4_skip_smc_checks || (op != 2 && op != 3))
+	if (!g_ps4_skip_smc_checks)
 		return;
+	const bool loose = g_forja_loose_code.load(std::memory_order_relaxed) != 0;
+	if (op != 2 && op != 3)
+	{
+		if (!loose)
+			return;
+		g_forja_loose_flushes.fetch_add(1, std::memory_order_relaxed);
+		s_forja_loose_pending = !ForjaCheckLoose(false);
+		return;
+	}
 	g_forja_fresh_flushes.fetch_add(1, std::memory_order_relaxed);
 	static auto last_scan = std::chrono::steady_clock::time_point{};
 	const auto start = std::chrono::steady_clock::now();
 	if (!ForjaParejo::On() && last_scan.time_since_epoch().count() != 0 && start - last_scan < std::chrono::milliseconds(100)) // 542: Parejo has no clock
+	{
+		if (loose) // 559: not forgotten: the loose ones now, all of them at a refresh from then on
+		{
+			s_forja_loose_pending = !ForjaCheckLoose(false);
+			s_forja_full_pending = true;
+		}
 		return;
+	}
 	last_scan = start;
+	s_forja_full_pending = s_forja_loose_pending = false;
 	static std::vector<std::pair<u32, u32>> changed;
 	changed.clear();
 	for (int i = 0;; i++)
@@ -2672,6 +2842,35 @@ void ForjaICacheFlushed(u32 op)
 	g_forja_fresh_flush_blocks.fetch_add(redone, std::memory_order_relaxed);
 	g_forja_fresh_scan_us.fetch_add(static_cast<u32>(
 		std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()), std::memory_order_relaxed);
+}
+
+#if defined(BANCO_JUEGO)
+u32 ForjaStaleBlocks(u32* where, u32 most) // herramientas/banco_juego, viejo=1
+{
+	u32 n = 0;
+	for (int i = 0; const BASEBLOCKEX* b = recBlocks[i]; i++)
+		if (ForjaBlockChanged(*b))
+		{
+			if (n < most)
+				where[n] = b->startpc;
+			n++;
+		}
+	return n;
+}
+#endif
+// Counters.cpp, each refresh: what there was no time for.
+void ForjaFreshVsync()
+{
+	if (!g_ps4_skip_smc_checks || (!s_forja_loose_pending && !s_forja_full_pending))
+		return;
+	g_forja_loose_late.fetch_add(1, std::memory_order_relaxed);
+	if (s_forja_full_pending)
+	{
+		g_forja_fresh_flushes.fetch_sub(1, std::memory_order_relaxed); // the same flush, counted already
+		ForjaICacheFlushed(2);
+	}
+	else
+		s_forja_loose_pending = !ForjaCheckLoose(true);
 }
 
 static void ForjaFlushCacheConst()
@@ -6344,6 +6543,7 @@ StartRecomp:
 		}
 
 		memcpy(&recRAMCopy[HWADDR(startpc)], PSM(startpc), pc - startpc);
+		ForjaNoteLoose(HWADDR(startpc), pc - startpc); // 559
 	}
 
 	s_pCurBlock->SetFnptr((uptr)recPtr);

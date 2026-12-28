@@ -560,9 +560,12 @@ static __fi void DoFMVSwitch()
 	}
 }
 
+extern void ForjaFreshVsync() __attribute__((weak)); // 559 in the app (x86/ix86-32/iR5900.cpp)
 static __fi void VSyncStart(u64 sCycle)
 {
 	ForjaIop::Juntar(ForjaIop::kVsync); // 336 in the app: IOP patches, controllers, memory cards, the CD's vsync
+	if (ForjaFreshVsync)
+		ForjaFreshVsync();
 	// End-of-frame tasks.
 	DoFMVSwitch();
 	vu1Thread.OrbisVsyncRefresh(); // PS5 port (vk-285-90): live MTVU settings, once a frame

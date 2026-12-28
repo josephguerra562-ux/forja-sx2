@@ -13,6 +13,7 @@
 #include "R3000A.h"
 #include "VUmicro.h"
 #include "CDVD/CDVD.h"
+#include "SIO/Multitap/MultitapProtocol.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
 #include "SIO/Pad/PadDualshock2.h"
@@ -62,10 +63,23 @@ namespace ForjaParejo
 		std::FILE* s_archivo = nullptr;
 		std::vector<char> s_bufer;
 		std::vector<Toque> s_guion;
-		Mando s_local[2];
+		constexpr u32 kPuestos = 8; // 563 in the app: the PS2's two ports and their multitaps', in Pad::GetPad's order
+		Mando s_local[kPuestos];
 		u32 s_cuadro = 0, s_tanda = 0;
-		u32 s_semilla = 0, s_azar = 0, s_azar_desde = 0, s_azar_hasta = 0;
-		Mando s_azar_mando;
+		u32 s_semilla = 0, s_azar_desde = 0, s_azar_puestos = 1; // bit i: the place i plays at random
+		u32 s_azar[kPuestos] = {}, s_azar_hasta[kPuestos] = {};
+		Mando s_azar_mando[kPuestos];
+
+		u32 Puestos() { return EmuConfig.Pad.MultitapPort0_Enabled || EmuConfig.Pad.MultitapPort1_Enabled ? kPuestos : 2; }
+
+		void Sembrar()
+		{
+			for (u32 i = 0; i < kPuestos; i++) // the first one's is the 541's
+			{
+				s_azar[i] = (((s_semilla + i * 7919u) * 2654435761u)) | 1;
+				s_azar_hasta[i] = 0;
+			}
+		}
 
 		// The processor's CRC-32C, three at a time (one takes 3 cycles and another can start at each).
 		u32 Crc(const void* datos, size_t n, u64 semilla = 0x464A3031)
@@ -98,32 +112,33 @@ namespace ForjaParejo
 			pad->SetRawAnalogs({m.lx, m.ly}, {m.rx, m.ry});
 		}
 
-		u32 Siguiente()
+		u32 Siguiente(u32& azar)
 		{
-			s_azar ^= s_azar << 13;
-			s_azar ^= s_azar >> 17;
-			s_azar ^= s_azar << 5;
-			return s_azar;
+			azar ^= azar << 13;
+			azar ^= azar >> 17;
+			azar ^= azar << 5;
+			return azar;
 		}
 
 		Mando DelGuion(u32 puerto, u32 cuadro)
 		{
 			Mando m;
-			if (puerto == 0 && s_semilla && cuadro >= s_azar_desde)
+			if (((s_azar_puestos >> puerto) & 1) && s_semilla && cuadro >= s_azar_desde)
 			{
-				if (cuadro >= s_azar_hasta)
+				Mando& suyo = s_azar_mando[puerto];
+				if (cuadro >= s_azar_hasta[puerto])
 				{
-					s_azar_hasta = cuadro + 8 + Siguiente() % 50;
-					const u32 a = Siguiente();
-					s_azar_mando = {};
-					s_azar_mando.lx = static_cast<u8>(a);
-					s_azar_mando.ly = static_cast<u8>(a >> 8);
-					s_azar_mando.botones = static_cast<u16>((a >> 16) & 0xFFFF);
-					s_azar_mando.botones &= static_cast<u16>(~((1u << D::PAD_START) | (1u << D::PAD_SELECT)));
-					s_azar_mando.l2 = (s_azar_mando.botones & (1u << D::PAD_L2)) ? 255 : 0;
-					s_azar_mando.r2 = (s_azar_mando.botones & (1u << D::PAD_R2)) ? 255 : 0;
+					s_azar_hasta[puerto] = cuadro + 8 + Siguiente(s_azar[puerto]) % 50;
+					const u32 a = Siguiente(s_azar[puerto]);
+					suyo = {};
+					suyo.lx = static_cast<u8>(a);
+					suyo.ly = static_cast<u8>(a >> 8);
+					suyo.botones = static_cast<u16>((a >> 16) & 0xFFFF);
+					suyo.botones &= static_cast<u16>(~((1u << D::PAD_START) | (1u << D::PAD_SELECT)));
+					suyo.l2 = (suyo.botones & (1u << D::PAD_L2)) ? 255 : 0;
+					suyo.r2 = (suyo.botones & (1u << D::PAD_R2)) ? 255 : 0;
 				}
-				m = s_azar_mando;
+				m = suyo;
 			}
 			for (const Toque& t : s_guion)
 			{
@@ -151,7 +166,7 @@ namespace ForjaParejo
 			return m;
 		}
 
-		void Huellas(const Mando (&m)[2], u32 espera_us)
+		void Huellas(const Mando* m, u32 puestos, u32 espera_us)
 		{
 			if (!s_archivo)
 				return;
@@ -187,7 +202,9 @@ namespace ForjaParejo
 			l.rtc = static_cast<u32>(_mm_crc32_u64(0, c));
 			l.ee_tramo = Crc(eeMem->Main + k * kTramoEE, kTramoEE);
 			l.iop_tramo = Crc(iopMem->Main + k * kTramoIop, kTramoIop);
-			l.mandos = Crc(m, sizeof(m));
+			// 563: with a multitap, and which place the game has chosen in each one.
+			const u32 elegidos = puestos <= 2 ? 0 : g_MultitapArr[0].GetPadSlot() | (g_MultitapArr[1].GetPadSlot() << 4);
+			l.mandos = Crc(m, sizeof(Mando) * puestos, 0x464A3031u ^ (elegidos << 8));
 			l.gs = GSCSRr;
 			l.spu = Crc(reinterpret_cast<const u8*>(_spu2mem) + k * kTramoSpu, kTramoSpu, Crc(spu2regs, 0x800));
 			l.reinicios = &g_orbis_rec_full_resets ? g_orbis_rec_full_resets.load(std::memory_order_relaxed) : 0;
@@ -203,26 +220,31 @@ namespace ForjaParejo
 	{
 		if (!On())
 			return;
-		const Mando m[2] = {DelGuion(0, s_cuadro), DelGuion(1, s_cuadro)};
-		Aplicar(0, m[0]);
-		Aplicar(1, m[1]);
-		Huellas(m, 0);
+		Mando m[kPuestos];
+		const u32 puestos = Puestos();
+		for (u32 i = 0; i < puestos; i++)
+		{
+			m[i] = DelGuion(i, s_cuadro);
+			Aplicar(i, m[i]);
+		}
+		Huellas(m, puestos, 0);
 		s_cuadro++;
 	}
 
 	void Local(u32 puerto, const Mando& mando)
 	{
-		if (puerto < 2)
+		if (puerto < kPuestos)
 			s_local[puerto] = mando;
 	}
 
 	void Guion(const Toque& toque) { s_guion.push_back(toque); }
 
-	void Azar(u32 semilla, u32 desde)
+	void Azar(u32 semilla, u32 desde, u32 puestos)
 	{
 		s_semilla = semilla;
-		s_azar = (semilla * 2654435761u) | 1;
 		s_azar_desde = desde;
+		s_azar_puestos = puestos;
+		Sembrar();
 	}
 
 	u32 Cuadros() { return s_cuadro; }
@@ -233,8 +255,7 @@ namespace ForjaParejo
 			return;
 		s_cuadro = 0;
 		s_tanda++;
-		s_azar_hasta = 0;
-		s_azar = (s_semilla * 2654435761u) | 1;
+		Sembrar();
 	}
 
 	void Preparar(int modo, const char* registro, u32 crc_juego, u32 compilacion)

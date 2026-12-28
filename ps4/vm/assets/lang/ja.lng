@@ -70,6 +70,9 @@ tr: ライブラリの色
 es: Idioma de los juegos
 tr: ゲームの言語
 
+es: Importar una partida
+tr: セーブデータの取り込み
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: エミュレーター全体の言語。Xで言語の一覧を開きます
 
@@ -136,6 +139,9 @@ tr: 両方のデザインでのセクションと選んだゲームの色
 es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
 tr: 複数の言語があるゲーム（ほとんどの PAL 版）は PS2 の言語を使います。どの BIOS でもここで選べます
 
+es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
+tr: ダウンロードしたセーブや他の本体のセーブを、USB メモリーからメモリーカードに入れます。X で選択
+
 es: El de la BIOS
 tr: BIOS の言語
 
@@ -195,6 +201,9 @@ tr: 待たない（高速）
 
 es: Desactivadas
 tr: オフ
+
+es: Elegir
+tr: 選択
 
 es: Original de Forja
 tr: Forja オリジナル
@@ -291,6 +300,96 @@ tr: 決定
 
 es: Atrás
 tr: 戻る
+
+es: No es una partida de PS2 que Forja conozca.
+tr: Forja が対応している PS2 のセーブではありません。
+
+es: Es una partida de PS1: por ahora solo se importan las de PS2.
+tr: PS1 のセーブです。今のところ PS2 のセーブだけ取り込めます。
+
+es: El archivo está dañado o incompleto. Bájalo otra vez.
+tr: ファイルが壊れているか不完全です。もう一度ダウンロードしてください。
+
+es: Está vacío: no trae ninguna partida.
+tr: 空です。セーブが入っていません。
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: このメモリーカードには途中で止まったセーブがあります。ゲームを起動して完了させてから、もう一度試してください。
+
+es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
+tr: このメモリーカードは壊れているため、変更していません。もう一方を試してください。
+
+es: No cabe en esa memory card. Borra algo en ella o usa la otra.
+tr: このメモリーカードには入りません。何か削除するか、もう一方を使ってください。
+
+es: No se pudo leer. Conecta de nuevo la memoria.
+tr: 読み込めませんでした。USB メモリーを接続し直してください。
+
+es: No se pudo guardar: la memory card quedó como estaba. Revisa el espacio de la PS4.
+tr: 保存できませんでした。メモリーカードは元のままです。PS4 の空き容量を確認してください。
+
+es: La comprobación falló: la memory card quedó como estaba.
+tr: 確認に失敗しました。メモリーカードは元のままです。
+
+es: Memoria USB %u
+tr: USB メモリー %u
+
+es: Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2
+tr: 形式：.max .psu .cbs .sps .xps .psv と .ps2 メモリーカード
+
+es: Conecta una memoria USB con la partida y vuelve a entrar
+tr: セーブの入った USB メモリーを接続して、もう一度開いてください
+
+es: Carpeta de la PS4
+tr: PS4 のフォルダー
+
+es: Para las que copias por FTP
+tr: FTP でコピーしたセーブ用
+
+es: Carpeta
+tr: フォルダー
+
+es: %u archivos de partidas en esta carpeta
+tr: このフォルダーのセーブファイル：%u
+
+es: Aquí no hay archivos de partidas
+tr: ここにはセーブファイルがありません
+
+es: Memory card con %u partidas
+tr: メモリーカード（セーブ：%u）
+
+es: Es de %s, que está en tu biblioteca
+tr: %s 用（ライブラリにあります）
+
+es: Es de %s: solo la ve el juego de esa misma región
+tr: %s 用：同じリージョンのゲームだけが認識します
+
+es: Memory card
+tr: メモリーカード
+
+es: Ranura %d
+tr: スロット %d
+
+es: %u KB libres
+tr: 空き %u KB
+
+es: Reemplazar la partida que ya hay
+tr: 今あるセーブを置き換える
+
+es: Importar
+tr: 取り込む
+
+es: Antes se guarda una copia de la memory card, por si la quieres de vuelta
+tr: 元に戻せるように、先にメモリーカードのコピーを保存します
+
+es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
+tr: 圧縮ファイルです。PC で開いて、中のセーブをコピーしてください。
+
+es: Partida importada en la memory card %d. Abre el juego y cárgala.
+tr: メモリーカード %d にセーブを取り込みました。ゲームを開いてロードしてください。
+
+es: Entrar
+tr: 開く
 
 es: No se detectó ningún disco
 tr: ディスクが見つかりません
@@ -871,11 +970,11 @@ tr: ここに他のフォルダーはありません
 es: Quitar la carpeta
 tr: フォルダーを解除
 
-es: Entrar
-tr: 開く
-
 es: Usar esta carpeta
 tr: このフォルダーを使う
+
+es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
+tr: コントローラーが 3 台以上あります。全員で遊ぶにはゲームを再起動してください (メニュー > ゲーム)
 
 es: Parches:  ninguno para este juego
 tr: パッチ：  このゲームにはありません
@@ -1155,6 +1254,24 @@ tr: ソフトウェア描画の観客：  < %u フレームに 1 回 >
 
 es: Este juego dibuja su público con la CPU, lo que más lo frena. Menos veces = más velocidad; el público se mueve menos fluido. Se guarda para este juego
 tr: このゲームは観客を CPU で描いていて、それが一番の遅さの原因です。回数を減らす = 速くなる。観客の動きは少しなめらかでなくなります。このゲーム用に保存されます
+
+es: Auto (hasta 4)
+tr: 自動 (4人まで)
+
+es: Auto (hasta 2)
+tr: 自動 (2人まで)
+
+es: Hasta 2
+tr: 2人まで
+
+es: Hasta 4
+tr: 4人まで
+
+es: Jugadores en esta PS4:  < %s >
+tr: この PS4 のプレイヤー:  < %s >
+
+es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
+tr: 対応するゲームをここで 3 人か 4 人で遊ぶには、各自のコントローラーとユーザー、またはゲストでログインします。自動は、ゲームを開くときにコントローラーが 3 台あればオンになります。変更はゲームを再起動すると有効です
 
 es: Internet
 tr: インターネット

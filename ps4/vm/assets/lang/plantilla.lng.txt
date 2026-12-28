@@ -1109,3 +1109,24 @@ tr:
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: 
+
+es: Jugadores en esta PS4:  < %s >
+tr: 
+
+es: Auto (hasta 2)
+tr: 
+
+es: Auto (hasta 4)
+tr: 
+
+es: Hasta 2
+tr: 
+
+es: Hasta 4
+tr: 
+
+es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
+tr: 
+
+es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
+tr: 

@@ -499,6 +499,14 @@ namespace ForjaGameProfile
 		// [Forja] CpuSinTirones (compilation 128): a CPU speed change without a recompiler reset: 0 off, 1 on, -1 not set (off).
 		int cpu_seamless = -1;
 		Origin cpu_seamless_origin = Origin::Global;
+		// 560 in the app. [Forja] VideoSinEstorbar: the Auto of the video mode leaves a movie that already plays well alone. [Forja] VideoNitido:
+		// a movie's picture enlarged with the bilinear filter. 0 off, 1 on, -1 not set (on since the 561, measured on 2026-12-28).
+		int video_gentle = -1, video_smooth = -1;
+		// 563 in the app. [Forja] Multitap, up to four players in this console: 0 when three controllers are on as the game starts, 1 never, 2
+		// always. [Forja] MultitapPuerto: in the PS2's port 1 or 2 only, for a game that can't have one in both (0). MandosSimulados: the lab's.
+		int multitap = 0, multitap_port = 0, fake_pads = 0;
+		Origin multitap_origin = Origin::Global, multitap_port_origin = Origin::Global, fake_pads_origin = Origin::Global;
+		Origin video_gentle_origin = Origin::Global, video_smooth_origin = Origin::Global;
 		// [Forja] DiscoSinEsperas (compilation 130): no standing still for the console's disc: 0 off, 1 on, -1 not set (off).
 		int disc_no_wait = -1;
 		Origin disc_no_wait_origin = Origin::Global;
@@ -842,6 +850,13 @@ namespace ForjaGameProfile
 		read_int("RevisionRapida", &v.fast_code, &v.fast_code_origin); // compilation 124
 		read_int("EfectosListos", &v.effects_ahead, &v.effects_ahead_origin); // compilation 127
 		read_int("CpuSinTirones", &v.cpu_seamless, &v.cpu_seamless_origin); // compilation 128
+		read_int("VideoSinEstorbar", &v.video_gentle, &v.video_gentle_origin); // 560 in the app
+		read_int("VideoNitido", &v.video_smooth, &v.video_smooth_origin); // 560 in the app
+		read_int("Multitap", &v.multitap, &v.multitap_origin); // 563 in the app
+		read_int("MultitapPuerto", &v.multitap_port, &v.multitap_port_origin);
+		read_int("MandosSimulados", &v.fake_pads, &v.fake_pads_origin);
+		if (v.fake_pads_origin != Origin::Lab)
+			v.fake_pads = 0;
 		read_int("DiscoSinEsperas", &v.disc_no_wait, &v.disc_no_wait_origin); // compilation 130
 		// Compilation 131: "Modo seguro", the lab's file, and the ten hidden improvements, each 0 or 1 from here on (see Values).
 		read_int("ModoSeguro", &v.safe_mode, &v.safe_mode_origin);

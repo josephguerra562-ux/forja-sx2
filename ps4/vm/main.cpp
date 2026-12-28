@@ -38,9 +38,12 @@
 #include "IPU/IPU.h"
 #include "IPU/IPU_MultiISA.h"
 #include "SIO/Memcard/MemoryCardFile.h"
+#include "ForjaImportar.h" // 565 in the app
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
 #include "SIO/Pad/PadDualshock2.h"
+#include "SIO/Multitap/MultitapProtocol.h"
+#include "common/SettingsWrapper.h"
 #include <sys/stat.h>
 #include "CDVD/CDVD.h"
 #include "ps4/core/VulkanVideoOut.h"
@@ -61,6 +64,7 @@
 #include "ForjaTrucos.h" // 556 in the app
 #include "ForjaAutoprueba.h" // 2026-12-22: the automatic test
 #include "ForjaLaboratorio.h" // 2026-12-22: the lab channel, only in a build made on the PC
+#include "UPnPPS4.h"
 #include "SessionLogs.h"
 #include "SessionStats.h"
 #include "ps4/core/WorkerProfilePS4.h"
@@ -102,6 +106,8 @@ extern bool g_ps4_skip_smc_checks;
 // Compilation 141: "Código al día" (x86/ix86-32/iR5900.cpp).
 extern std::atomic<u32> g_forja_fresh_loads, g_forja_fresh_load_blocks, g_forja_fresh_flushes, g_forja_fresh_scans;
 extern std::atomic<u32> g_forja_fresh_flush_blocks, g_forja_fresh_scan_us;
+extern std::atomic<int> g_forja_loose_code; // 559, "Código suelto al día" (x86/ix86-32/iR5900.cpp)
+extern std::atomic<u32> g_forja_loose_flushes, g_forja_loose_scans, g_forja_loose_changed, g_forja_loose_us, g_forja_loose_blocks, g_forja_loose_late, g_forja_loose_longest_us;
 #endif
 extern bool g_ps4_bytecopy_fusion;
 extern std::atomic<int> g_orbis_waitloop_ext;
@@ -175,17 +181,32 @@ extern "C" int ps4rt_heap_log_next(char* out, size_t size);
 static int s_pad = -1;
 static std::string s_selected_game;
 static bool s_use_vulkan_selector = false;
-static u32 s_previous_pad_buttons = 0;
 static u32 s_previous_host_buttons = 0;
-// Forja SX2 (compilation 43): the second player. The PS4 ties each controller to a signed-in user: a second controller works
-// once someone signs in with it (any user, or the PS4's temporary one: New User > Play, which isn't kept). UpdateSecondPad
-// opens that user's pad and VMHostPoll gives it to the PS2's second port.
-static int s_pad2 = -1;
+// Forja SX2 (compilation 43; 563 in the app: up to four). The PS4 ties each controller to a signed-in user: another controller works
+// once someone signs in with it (any user, or the PS4's temporary one: New User > Play, which isn't kept). UpdateOtherPads opens those
+// users' pads and GiveControllers gives each player's to the PS2: the second in port 2, as always, and with a multitap (s_multitap) the
+// others in its places. A player keeps the number while signed in; NextPlayerIntoPort2 has the exception.
+struct OtherPad
+{
+	int pad = -1;
+	OrbisUserServiceUserId user = ORBIS_USER_SERVICE_USER_ID_INVALID;
+	int player = 0; // 1 to 3 (the second to the fourth); 0: not on yet
+	bool connected = false;
+	OrbisPadData data{};
+};
+static OtherPad s_other_pads[ORBIS_USER_SERVICE_MAX_LOGIN_USERS - 1];
 static OrbisUserServiceUserId s_pad1_user = ORBIS_USER_SERVICE_USER_ID_INVALID;
-static OrbisUserServiceUserId s_pad2_user = ORBIS_USER_SERVICE_USER_ID_INVALID;
-static u32 s_previous_pad2_buttons = 0;
-static double s_pad2_last_check = -10.0;
-// Compilation 80: the controllers playing (1, or 2 with the second port open), for the session's summary (HostVM.cpp).
+static u32 s_previous_pad_buttons[Pad::NUM_CONTROLLER_PORTS] = {}; // by the PS2's place, Pad::GetPad's order
+static double s_pads_last_check = -10.0;
+static int s_multitap = 0; // this game started with one in: bit 0 the PS2's port 1, bit 1 its port 2
+static int s_multitap_read = 0; // the port (1, 2) whose places B-D the game reads: it's in a mode for more than two; 0 none
+static u32 s_multitap_asked = 0; // bit i: this game has asked for a multitap in port i + 1
+static bool s_multitap_told = false;
+static int s_autotest_players = 0; // the lab's own controllers: the highest player with something to do up to now
+static OrbisPadData s_autotest_pads[4] = {};
+// SIO/Sio2.cpp
+extern std::atomic<u32> g_forja_mtap_seen[2];
+// Compilation 80: the controllers playing (1 to 4), for the session's summary (HostVM.cpp).
 std::atomic<int> g_forja_pads{1};
 static u32 s_blocked_pad_buttons = 0;
 static bool s_menu_chord_latched = false;
@@ -326,6 +347,50 @@ static void ForjaVideoMeter(bool movie)
 		PS4EEEventProfile::s_sampling.gap_observer = nullptr; // no table of gaps, only the split
 		PS4EEEventProfile::s_compact.store(on, std::memory_order_relaxed);
 	}
+}
+
+// 560 in the app, "Video sin estorbar" ([Forja] VideoSinEstorbar). The Auto lowered the PS2's CPU to 50 % at the start of every movie, a rate at
+// which some players drop pictures with the PS4's core half free (the same slot of Guitar Hero III: 130 even pictures and none uneven at 60 %, 107
+// and 15 at 50 %), and climbed back a step each 4.5 s. It also took any movie for one at half the PS2's refresh: Crash Nitro Kart's, 30 pictures a
+// second at 50 Hz, stayed at 24.7 for "having them all". Now a movie starts at the game's own rate, or at 75 % if that is lower (60 % on a PS4 without
+// Boost Mode, not measured above it), and the steps are measured (562).
+static bool s_video_gentle = false, s_video_smooth = false;
+// 562: it goes down only if the movie runs slow, keeps the step only if it gave speed and the movie still has its pictures, and goes up if it is
+// at full speed and short of them. Never over 100 %: a game at 130-300 % (GameDB, "CPU si hace falta") has its own rate back afterwards.
+static constexpr int VIDEO_GENTLE_UNSET = 99;
+static int s_video_gentle_learnt = VIDEO_GENTLE_UNSET; // where the game's next movie starts
+static int s_video_gentle_rate = 0, s_video_gentle_floor = -4, s_video_gentle_ceiling = 0; // this movie's
+static int s_video_gentle_try = 0, s_video_gentle_before = 0; // the step being measured (-1 down, 1 up) and the rate before it
+static bool s_video_resting = false;
+static int GentleVideoStart();
+static unsigned s_video_gentle_slow = 0;
+static double s_video_gentle_speed_before = 0.0, s_video_gentle_pictures_before = 0.0;
+extern std::atomic<bool> g_forja_movie_smooth; // GSRendererHW.cpp
+extern void ForjaPaceTotals(u32 out[6]); // GSRendererPS4.cpp
+// A movie's count, for the log (either Auto).
+struct ForjaMovieCount
+{
+	double since = 0.0, last_line = 0.0, speed_sum = 0.0, speed_min = 1000.0;
+	u32 samples = 0, pace[6] = {}, breaks = 0, holes = 0, changes = 0;
+	int first_rate = 0;
+};
+static ForjaMovieCount s_movie_count;
+
+static void ForjaMovieCountLine(double elapsed, const char* when)
+{
+	u32 pace[6];
+	ForjaPaceTotals(pace);
+	unsigned breaks = 0;
+	unsigned long long limited = 0;
+	PS4Audio::Totals(breaks, limited);
+	const ForjaMovieCount& m = s_movie_count;
+	const u32 n[6] = {pace[0] - m.pace[0], pace[1] - m.pace[1], pace[2] - m.pace[2], pace[3] - m.pace[3], pace[4] - m.pace[4], pace[5] - m.pace[5]};
+	const double seconds = std::max(0.1, elapsed - m.since);
+	ProbeLog("Movie (560): %s, %.1f s; pictures of 1/2/3/4/5/6+ vsyncs: %u %u %u %u %u %u (%.1f a second); speed %.1f %% (lowest %.0f); sound: %u breaks, %u holes; "
+			 "EE rate %d -> %d, %u changes; %s%s\n", when, seconds, n[0], n[1], n[2], n[3], n[4], n[5], (n[0] + n[1] + n[2] + n[3] + n[4] + n[5]) / seconds,
+		m.samples ? m.speed_sum / m.samples : 0.0, m.samples ? m.speed_min : 0.0, breaks - m.breaks,
+		g_forja_sound_holes.load(std::memory_order_relaxed) - m.holes, m.first_rate, static_cast<int>(EmuConfig.Speedhacks.EECycleRate), m.changes,
+		!s_video_auto ? "fixed" : s_video_gentle ? "gentle" : "the old Auto", s_video_smooth ? ", smooth" : "");
 }
 
 static VideoProbe s_video_probe = VideoProbe::Measure;
@@ -1138,6 +1203,7 @@ static void ForjaMovieSettings(bool movie)
 	if (movie == s_movie_settings)
 		return;
 	s_movie_settings = movie;
+	g_forja_movie_smooth.store(movie && s_video_smooth, std::memory_order_relaxed); // 560
 	const bool fluid_before = g_orbis_fg_fluid;
 	// Forja 1.06: no generated frames in a PAL game's movie while the TV is at 59.94 Hz (the PS4 refuses 50 Hz, VulkanVideoOut.h):
 	// its 25 pictures a second are 2.4 refreshes each and the in-between frame came by turns (OrbisFrameGenPacing.h, SetHeld).
@@ -1809,7 +1875,7 @@ static std::pair<u8, u8> MapStick(u8 raw_x, u8 raw_y)
 	return {to_u8(dx), to_u8(dy)};
 }
 
-// (AI-assisted) Forward a PS4 controller to an emulated DualShock 2 (port 0, and port 1 for the second player since 43).
+// (AI-assisted) Forward a PS4 controller to an emulated DualShock 2, by its place (Pad::GetPad's order).
 static void VMHostUpdateController(u32 port, const OrbisPadData& data, u32& previous_buttons)
 {
 	struct ButtonMapping
@@ -1867,46 +1933,205 @@ static void VMHostUpdateController(u32 port, const OrbisPadData& data, u32& prev
 	}
 }
 
-// Forja SX2 (compilation 43): once a second, the signed-in users: the first one that isn't player 1's gets the second port.
-// A user who signs out (or whose controller goes) frees it for the next one.
-static void UpdateSecondPad(double elapsed)
+// 563 in the app: where the PS2 finds a player (0 the first). The games for more than two ask for the multitap in one port or in the other, by
+// their manuals: Crash Nitro Kart and Downhill Domination want the four in port 1 (1A-1D), Tales of the Abyss the first in port 1 and the rest
+// in port 2 (2A-2C). So there is one in each port, and the one whose places the game reads says it. Until then, the second player is in 2A.
+static int PlaceOfPlayer(int player)
 {
-	if (elapsed - s_pad2_last_check < 1.0)
-		return;
-	s_pad2_last_check = elapsed;
+	static constexpr int places[3][4] = {{0, 1, -1, -1}, {0, 2, 3, 4}, {0, 1, 5, 6}}; // Pad::GetPad's order: 1A 2A 1B-1D 2B-2D
+	return places[s_multitap_read][player];
+}
+
+static int ControllersOn()
+{
+	int on = 1;
+	for (const OtherPad& other : s_other_pads)
+		on += other.connected ? 1 : 0;
+	return std::max({on, s_profile.fake_pads, s_autotest_players + 1});
+}
+
+static void ReadOtherPads()
+{
+	for (OtherPad& other : s_other_pads)
+	{
+		other.connected = other.pad >= 0 && scePadReadState(other.pad, &other.data) == 0 && other.data.connected;
+		if (!other.connected || other.player > 0)
+			continue;
+		for (int player = 1; other.player == 0; player++) // as many numbers as controllers: there is one free
+			if (std::none_of(std::begin(s_other_pads), std::end(s_other_pads), [player](const OtherPad& o) { return o.player == player; }))
+				other.player = player;
+		ProbeLog("Players (563): a controller is on, player %d\n", other.player + 1);
+	}
+}
+
+static void OpenOtherPads()
+{
 	OrbisUserServiceLoginUserIdList list{};
 	if (sceUserServiceGetLoginUserIdList(&list) != 0)
 		return;
-	bool still_signed_in = false;
-	OrbisUserServiceUserId candidate = ORBIS_USER_SERVICE_USER_ID_INVALID;
-	for (int i = 0; i < ORBIS_USER_SERVICE_MAX_LOGIN_USERS; i++)
+	const auto signed_in = [&list](OrbisUserServiceUserId user) { return std::find(std::begin(list.userId), std::end(list.userId), user) != std::end(list.userId); };
+	for (OtherPad& other : s_other_pads)
 	{
-		const OrbisUserServiceUserId user = list.userId[i];
-		if (user == ORBIS_USER_SERVICE_USER_ID_INVALID || user == s_pad1_user)
+		if (other.pad < 0 || signed_in(other.user))
 			continue;
-		if (user == s_pad2_user)
-			still_signed_in = true;
-		else if (candidate == ORBIS_USER_SERVICE_USER_ID_INVALID)
-			candidate = user;
+		scePadClose(other.pad);
+		ProbeLog("Players (563): player %d signed out\n", other.player + 1);
+		other = {};
 	}
-	if (s_pad2 >= 0 && !still_signed_in)
+	for (const OrbisUserServiceUserId user : list.userId)
 	{
-		scePadClose(s_pad2);
-		ProbeLog("Player 2: signed out, port 2 free\n");
-		s_pad2 = -1;
-		s_pad2_user = ORBIS_USER_SERVICE_USER_ID_INVALID;
+		if (user == ORBIS_USER_SERVICE_USER_ID_INVALID || user == s_pad1_user ||
+			std::any_of(std::begin(s_other_pads), std::end(s_other_pads), [user](const OtherPad& o) { return o.pad >= 0 && o.user == user; }))
+			continue;
+		const auto place = std::find_if(std::begin(s_other_pads), std::end(s_other_pads), [](const OtherPad& o) { return o.pad < 0; });
+		if (place == std::end(s_other_pads))
+			break;
+		const int handle = scePadOpen(user, 0, 0, nullptr);
+		if (handle < 0)
+			continue; // again in a second
+		place->pad = handle;
+		place->user = user;
+		ProbeLog("Players (563): another user signed in, pad open=%d\n", handle);
 	}
-	if (s_pad2 < 0 && candidate != ORBIS_USER_SERVICE_USER_ID_INVALID)
+}
+
+// 564 in the app: in a game for two (nothing reads a multitap) only the second player has a place. Whoever signs out leaves it to the next
+// controller at once, as before the 563 (there the third stayed without a place); a controller that is off, after three seconds.
+static void NextPlayerIntoPort2()
+{
+	static int off = 0;
+	const auto second = std::find_if(std::begin(s_other_pads), std::end(s_other_pads), [](const OtherPad& o) { return o.player == 1; });
+	if (s_multitap_read != 0 || (second != std::end(s_other_pads) && second->connected))
 	{
-		const int handle = scePadOpen(candidate, 0, 0, nullptr);
-		ProbeLog("Player 2: signed in, pad open=%d\n", handle);
-		if (handle >= 0)
+		off = 0;
+		return;
+	}
+	OtherPad* next = nullptr;
+	for (OtherPad& other : s_other_pads)
+		if (other.connected && other.player > 1 && (!next || other.player < next->player))
+			next = &other;
+	if (!next || (second != std::end(s_other_pads) && ++off < 3))
+		return;
+	off = 0;
+	ProbeLog("Players (564): player %d is now the second\n", next->player + 1);
+	if (second != std::end(s_other_pads))
+		second->player = next->player;
+	next->player = 1;
+}
+
+// Once a second: who is signed in, and what the game asks of the multitap.
+static void UpdateOtherPads(double elapsed)
+{
+	if (elapsed >= s_pads_last_check && elapsed - s_pads_last_check < 1.0)
+		return;
+	s_pads_last_check = elapsed;
+	OpenOtherPads();
+	NextPlayerIntoPort2();
+	g_forja_pads.store(ControllersOn(), std::memory_order_relaxed);
+	static unsigned without = 0;
+	int reads = 0;
+	u32 any = 0;
+	for (int port = 1; port >= 0; port--)
+	{
+		const u32 seen = g_forja_mtap_seen[port].exchange(0, std::memory_order_relaxed);
+		any |= seen & 0xF;
+		if ((seen & 0xE) && (s_multitap & (1 << port)))
+			reads = port + 1; // both: the first
+		if ((seen & 0x100) && !(s_multitap_asked & (1u << port)))
 		{
-			s_pad2 = handle;
-			s_pad2_user = candidate;
+			s_multitap_asked |= 1u << port;
+			ProbeLog("Players (563): this game asks for a multitap in port %d (%s)\n", port + 1, (s_multitap & (1 << port)) ? "it's there" : "there is none");
 		}
 	}
-	g_forja_pads.store(s_pad2 >= 0 ? 2 : 1, std::memory_order_relaxed);
+	if (s_multitap && any) // nothing read: a load, or paused
+	{
+		without = reads ? 0 : without + 1;
+		if (reads != s_multitap_read && (reads || without >= 3))
+		{
+			s_multitap_read = reads;
+			ProbeLog("Players (563): the game reads %s; players 2 to 4 in the places %d %d %d\n",
+				reads == 0 ? "only the first places" : reads == 1 ? "port 1's multitap" : "port 2's multitap", PlaceOfPlayer(1), PlaceOfPlayer(2), PlaceOfPlayer(3));
+		}
+	}
+	if (!s_multitap_told && s_multitap == 0 && s_multitap_asked && s_profile.multitap != 1 && ControllersOn() >= 3)
+	{
+		s_multitap_told = true;
+		ForjaNotify(ForjaLang::T("Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos"));
+	}
+}
+
+// At each look at the controllers: every player's to its place in the PS2. simulated: the lab's step is pressing; playing: neither the menu nor
+// a pause has them.
+static void GiveControllers(double elapsed, const OrbisPadData& first, bool simulated, bool playing)
+{
+	ReadOtherPads();
+	UpdateOtherPads(elapsed);
+	OrbisPadData nobody{};
+	nobody.leftStick.x = nobody.leftStick.y = nobody.rightStick.x = nobody.rightStick.y = 128;
+	const OrbisPadData* by_place[Pad::NUM_CONTROLLER_PORTS];
+	std::fill(std::begin(by_place), std::end(by_place), &nobody);
+	by_place[0] = &first;
+	if (playing)
+	{
+		for (const OtherPad& other : s_other_pads)
+			if (const int place = other.connected && other.player > 0 ? PlaceOfPlayer(other.player) : -1; place > 0)
+				by_place[place] = &other.data;
+		for (int player = 1; simulated && player <= s_autotest_players; player++)
+			if (const int place = PlaceOfPlayer(player); place > 0)
+				by_place[place] = &s_autotest_pads[player];
+	}
+	for (u32 place = 0; place < Pad::NUM_CONTROLLER_PORTS; place++)
+		if (place < 2 || (s_multitap & (place <= 4 ? 1 : 2)))
+			VMHostUpdateController(place, *by_place[place], s_previous_pad_buttons[place]);
+}
+
+// Before the game starts, and at "Reiniciar juego": the multitap, for a game with three controllers on or whose row says so. Only then: in
+// the middle of a game it takes the first player's controller out for a moment, and most games look for a multitap once.
+static int ChooseMultitap()
+{
+	if (s_ps1_game) // PS1 games read their controllers by another way (SIO/Sio0.cpp), without it
+		return 0;
+	const int ports = s_profile.multitap_port == 1 || s_profile.multitap_port == 2 ? s_profile.multitap_port : 3;
+	if (s_profile.multitap != 0)
+		return s_profile.multitap == 1 ? 0 : ports;
+	return s_profile.parejo > 0 || ControllersOn() < 3 ? 0 : ports;
+}
+
+static void SetMultitap(SettingsInterface& si, int ports)
+{
+	s_multitap = ports;
+	s_multitap_read = 0;
+	si.SetBoolValue("Pad", "MultitapPort1", (ports & 1) != 0);
+	si.SetBoolValue("Pad", "MultitapPort2", (ports & 2) != 0);
+	for (int place = 2; place < static_cast<int>(Pad::NUM_CONTROLLER_PORTS); place++)
+		si.SetStringValue(fmt::format("Pad{}", place + 1).c_str(), "Type", (ports & (place <= 4 ? 1 : 2)) ? "DualShock2" : "None");
+	ProbeLog("Players (563): %d controllers on, multitap %s (the game's row %d)\n", ControllersOn(),
+		ports == 0 ? "none" : ports == 1 ? "in port 1" : ports == 2 ? "in port 2" : "in both ports", s_profile.multitap);
+}
+
+// With the game's settings already made (a restart, or a disc whose profile came late).
+static void ChangeMultitap(int ports)
+{
+	auto lock = Host::GetSettingsLock();
+	SetMultitap(*Host::Internal::GetBaseSettingsLayer(), ports);
+	SettingsInterface& si = *Host::GetSettingsInterface();
+	SettingsLoadWrapper wrapper(si);
+	EmuConfig.Pad.LoadSave(wrapper);
+	Pad::LoadConfig(si);
+}
+
+// (AI-assisted) A DS4 has no dedicated analog-mode switch: the emulated DS2 starts in analog mode. 563: every place of the multitap too, and
+// again when they are made anew (a restart, a state saved without it).
+static void AnalogForOtherPlaces()
+{
+	for (u32 place = 2; place < Pad::NUM_CONTROLLER_PORTS; place++)
+	{
+		const PadBase* pad = Pad::GetPad(static_cast<u8>(place));
+		if (!pad || pad->GetType() != Pad::ControllerType::DualShock2 || pad->IsAnalogLightEnabled() || pad->IsAnalogLocked())
+			continue;
+		Pad::SetControllerState(place, PadDualshock2::Inputs::PAD_ANALOG, 1.0f);
+		Pad::SetControllerState(place, PadDualshock2::Inputs::PAD_ANALOG, 0.0f);
+	}
 }
 
 // (AI-assisted) Called only with the VM paused. Device limits and GSConfig belong
@@ -3860,6 +4085,17 @@ static int NetMode()
 	return EmuConfig.DEV9.EthApi == Pcsx2Config::DEV9Options::NetApi::ForjaLAN ? 2 : 1;
 }
 
+// 563 in the app (Joseph, 2026-12-28: "también funcionaría para varios?"): L3+R3 > Partida, how many play in this console.
+static void PublishPlayersText()
+{
+	using ForjaLang::T;
+	const char* const values[] = {s_multitap ? N_("Auto (hasta 4)") : N_("Auto (hasta 2)"), N_("Hasta 2"), N_("Hasta 4")};
+	char label[256];
+	std::snprintf(label, sizeof(label), ForjaLang::TF("Jugadores en esta PS4:  < %s >"), T(values[std::clamp(s_profile.multitap, 0, 2)]));
+	PS4GameMenu::SetRowText(PS4GameMenu::ROW_PLAYERS, label,
+		T("Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio"));
+}
+
 static void PublishNetText()
 {
 	using ForjaLang::T;
@@ -4415,6 +4651,7 @@ static void PublishGameMenu()
 	PublishAutoNotes(); // compilation 76
 	PublishCrowdText(); // compilation 82
 	PublishNetText(); // compilation 144
+	PublishPlayersText(); // 563 in the app
 	PublishDrawThreadText(); // compilation 116
 	PublishSwJitText(); // compilation 117
 	PublishFpuExactText(); // compilation 120
@@ -4668,6 +4905,17 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 			s_video_auto_floor = VIDEO_AUTO_LOWEST; // compilation 76
 		}
 		s_video_auto = video_auto;
+		const bool was_gentle = s_video_gentle;
+		s_video_gentle = video_auto && s_profile.video_gentle != 0; // 560; on for all since the 561
+		if (s_video_gentle && !was_gentle && s_video_active) // changed from the menu while a movie plays
+		{
+			s_video_gentle_learnt = VIDEO_GENTLE_UNSET;
+			GentleVideoStart();
+		}
+		s_video_smooth = s_profile.video_smooth != 0; // 560; on for all since the 561
+		if (s_video_gentle)
+			ProbeLog("Gentle video mode (560): on (%s); movies start at the game's own rate%s\n", ProfileOriginName(s_profile.video_gentle_origin),
+				s_console_fast_cpu ? "" : ", 60 % at most");
 	}
 	const int frame_gen = s_profile.frame_gen >= 0 ? s_profile.frame_gen : (s_global_frame_gen ? 1 : 0);
 	g_orbis_fg_wanted = !s_frame_gen_blocked && frame_gen != 0;
@@ -6094,6 +6342,122 @@ static bool ApplyRecommendedProfile()
 // of the Abyss at -3 (50 %) dropped about a sixth of its movie's pictures and left ~5 short silences a second in the music, as
 // its player could not feed the sound in time; at -2 (60 %) it showed as many pictures a second and the silences were gone
 // (PS4 Pro, 2026-10-15). God of War II and Mega Man X Command Mission play their movies cleanly at -3, the default.
+static void ForjaVideoRate(int rate)
+{
+	const int before = EmuConfig.Speedhacks.EECycleRate;
+	rate = std::clamp(rate, -6, 3);
+	if (before == rate)
+		return;
+	EmuConfig.Speedhacks.EECycleRate = static_cast<decltype(EmuConfig.Speedhacks.EECycleRate)>(rate);
+	ForjaEERateChanged(before);
+	s_movie_count.changes++;
+}
+
+static void GentleVideoWindow(double elapsed)
+{
+	s_video_probe_since = elapsed;
+	s_video_probe_samples = s_video_probe_busy_samples = 0;
+	s_video_probe_speed_sum = s_video_probe_fps_sum = 0.0;
+}
+
+// The rate a movie starts at: the game's own between 75 and 100 %, 60 % on a PS4 without Boost Mode, or what the game's movies already needed.
+static int GentleVideoStart()
+{
+	const int first = s_console_fast_cpu ? std::clamp(s_video_saved_rate, -1, 0) : -2;
+	s_video_gentle_rate = s_video_gentle_learnt == VIDEO_GENTLE_UNSET ? first : s_video_gentle_learnt;
+	s_video_gentle_floor = -4;
+	s_video_gentle_ceiling = 0;
+	s_video_gentle_try = 0;
+	s_video_gentle_slow = 0;
+	s_video_resting = false;
+	return s_video_gentle_rate;
+}
+
+// 560: every 0.5 s of a movie, instead of the old Auto's windows.
+static void GentleVideoStep(double elapsed, bool decoding)
+{
+	// The game has its own CPU back 1 s after the last picture; the rest of the movie's settings wait (4 s, or 12 where movies come and go). Not
+	// where the change is a reset of the recompiler: without "CPU sin tirones", or over 130 %.
+	const bool rest = g_forja_cpu_seamless_active && s_video_saved_rate <= 1 && elapsed - s_video_last_busy >= 1.0;
+	if (rest != s_video_resting)
+	{
+		s_video_resting = rest;
+		ForjaVideoRate(rest ? s_video_saved_rate : s_video_gentle_rate);
+		GentleVideoWindow(elapsed);
+		return;
+	}
+	if (!rest)
+		ForjaVideoRate(s_video_gentle_rate); // nothing to do but when it was turned on from the menu
+	if (rest || elapsed - s_video_probe_since < 1.0)
+		return;
+	s_video_probe_speed_sum += PerformanceMetrics::GetSpeed();
+	s_video_probe_fps_sum += PerformanceMetrics::GetInternalFPS();
+	s_video_probe_samples++;
+	s_video_probe_busy_samples += decoding ? 1 : 0;
+	if (elapsed - s_video_probe_since < 2.4)
+		return;
+	const double speed = s_video_probe_speed_sum / s_video_probe_samples;
+	const double fps = s_video_probe_fps_sum / s_video_probe_samples;
+	const bool enough = s_video_probe_busy_samples == s_video_probe_samples; // a gap between two movies says nothing of either
+	GentleVideoWindow(elapsed);
+	if (!enough)
+		return;
+	const double hz = GetVerticalFrequency();
+	const double full = (hz > 40.0 && hz < 70.0 ? hz : 59.94) / 2.0;
+	const double pictures = speed > 1.0 ? fps * 100.0 / speed : fps; // in the PS2's seconds
+	const bool short_of_pictures = pictures < full * VIDEO_SHORT_OF_PICTURES;
+	const int rate = s_video_gentle_rate;
+	int next = rate;
+	const char* what = nullptr;
+	if (s_video_gentle_try < 0)
+	{
+		const bool lost = pictures < s_video_gentle_pictures_before * 0.95 && short_of_pictures && s_video_gentle_speed_before >= VIDEO_SPEED_FLOOR;
+		if (lost || (speed < s_video_gentle_speed_before + 3.0 && speed < 97.0))
+		{
+			next = s_video_gentle_floor = s_video_gentle_before;
+			what = lost ? "the step down lost pictures, back" : "the step down gave no speed, back";
+		}
+		s_video_gentle_try = 0;
+		s_video_gentle_slow = 0;
+	}
+	else if (s_video_gentle_try > 0)
+	{
+		if (pictures < s_video_gentle_pictures_before * 1.04 || speed < 90.0)
+		{
+			next = s_video_gentle_ceiling = s_video_gentle_before;
+			what = "the step up gave no more pictures, back";
+		}
+		s_video_gentle_try = 0;
+	}
+	else
+	{
+		s_video_gentle_slow = speed < 95.0 ? s_video_gentle_slow + 1 : 0;
+		// Two windows in a row: its first seconds are slow by themselves (code and effects made then).
+		if (s_video_gentle_slow >= 2 && rate > s_video_gentle_floor)
+		{
+			next = std::max(s_video_gentle_floor, rate - (speed < 70.0 ? 2 : 1));
+			s_video_gentle_try = -1;
+			what = "slow, a step down";
+		}
+		else if (speed >= 98.0 && short_of_pictures && rate < s_video_gentle_ceiling)
+		{
+			next = rate + 1;
+			s_video_gentle_try = 1;
+			what = "short of pictures at full speed, a step up";
+		}
+		else if (elapsed - s_video_since >= 8.0)
+			s_video_gentle_learnt = rate; // what it holds past its first seconds
+		s_video_gentle_before = rate;
+		s_video_gentle_speed_before = speed;
+		s_video_gentle_pictures_before = pictures;
+	}
+	if (next == rate)
+		return;
+	s_video_gentle_rate = next;
+	ProbeLog("Gentle video mode (560): speed %.0f %%, %.1f pictures a PS2 second (of %.0f) at %d: %s -> %d\n", speed, pictures, full, rate, what, next);
+	ForjaVideoRate(next);
+}
+
 static void UpdateVideoMode(double elapsed)
 {
 	if (!s_video_mode_enabled)
@@ -6132,6 +6496,25 @@ static void UpdateVideoMode(double elapsed)
 		s_video_busy_checks = 0;
 	}
 
+	if (s_video_active) // 560: the movie's count
+	{
+		g_forja_movie_smooth.store(s_video_smooth && elapsed - s_video_last_busy < 1.0, std::memory_order_relaxed); // 562: with its pictures only
+		if (per_second >= VIDEO_DECODES_PER_SECOND)
+		{
+			const double speed = PerformanceMetrics::GetSpeed();
+			s_movie_count.speed_sum += speed;
+			s_movie_count.speed_min = std::min(s_movie_count.speed_min, speed);
+			s_movie_count.samples++;
+			if (elapsed - s_movie_count.last_line >= 10.0)
+			{
+				s_movie_count.last_line = elapsed;
+				ForjaMovieCountLine(elapsed, "so far");
+			}
+		}
+		if (s_video_gentle)
+			GentleVideoStep(elapsed, per_second >= VIDEO_DECODES_PER_SECOND);
+	}
+
 	// Compilation 51: the auto mode's measuring, while a movie plays. Compilation 65: guided by the speed, the steady sign of
 	// whether the movie plays in real time; its pictures a second change with each scene (Crash Nitro Kart's intro: 29 at
 	// 100 % in a light scene, 21 in a heavy one), so comparing them across windows chased the scenes. Each window (3 s, after
@@ -6145,7 +6528,7 @@ static void UpdateVideoMode(double elapsed)
 	// vsyncs) at 96 % speed or more tries a step up, once a movie and never to the ceiling, and keeps it down to 90 %; the
 	// floor is 90 % (it was 92) whatever the pictures, and the step up that falls under it goes back one step. A movie with
 	// all its pictures never tries more, so God of War II stays where it is without a trial and its stop.
-	if (s_video_active && s_video_auto && elapsed - s_video_probe_since >= VIDEO_PROBE_SETTLE)
+	if (s_video_active && s_video_auto && !s_video_gentle && elapsed - s_video_probe_since >= VIDEO_PROBE_SETTLE)
 	{
 		s_video_probe_fps_sum += PerformanceMetrics::GetInternalFPS();
 		s_video_probe_speed_sum += PerformanceMetrics::GetSpeed();
@@ -6232,6 +6615,7 @@ static void UpdateVideoMode(double elapsed)
 			s_video_probe_busy_samples = 0;
 			if (next != rate)
 			{
+				s_movie_count.changes++; // 560
 				const int rate_before = EmuConfig.Speedhacks.EECycleRate;
 				EmuConfig.Speedhacks.EECycleRate = static_cast<decltype(EmuConfig.Speedhacks.EECycleRate)>(next);
 				ForjaEERateChanged(rate_before); // compilation 128
@@ -6256,14 +6640,25 @@ static void UpdateVideoMode(double elapsed)
 		s_video_flapping = elapsed - s_video_last_off < 20.0;
 	else
 		s_video_last_off = elapsed;
+	if (!want)
+		ForjaMovieCountLine(elapsed, "ended"); // 560
 	ForjaVideoMeter(want); // compilation 65
 	ForjaMovieSettings(want); // compilation 65
 	const int rate_before = EmuConfig.Speedhacks.EECycleRate; // compilation 128
 
 	if (want)
 	{
-		const int video_rate = s_video_auto ? s_video_auto_rate : s_video_ee_rate;
 		s_video_saved_rate = EmuConfig.Speedhacks.EECycleRate;
+		const int video_rate = s_video_gentle ? GentleVideoStart() : s_video_auto ? s_video_auto_rate : s_video_ee_rate;
+		{
+			s_movie_count = {};
+			s_movie_count.since = s_movie_count.last_line = elapsed;
+			s_movie_count.first_rate = video_rate;
+			ForjaPaceTotals(s_movie_count.pace);
+			unsigned long long limited = 0;
+			PS4Audio::Totals(s_movie_count.breaks, limited);
+			s_movie_count.holes = g_forja_sound_holes.load(std::memory_order_relaxed);
+		}
 		s_video_since = elapsed;
 		s_video_probe = VideoProbe::Measure;
 		s_video_slow_windows = 0; // compilation 68
@@ -6899,6 +7294,8 @@ extern u64 g_forja_ee_saltados;
 static void EndEERateTry(EENeeded& e, double elapsed, const char* why, double wait, double use, double speed)
 {
 	SetEERateCan(100, why, use, speed);
+	if (s_video_active && s_video_saved_rate == 1)
+		s_video_saved_rate = 0; // 562: a movie that began during the try took its rate as the game's own
 	s_ee_50_state = -1;
 	e.cut = false;
 	e.phase = e.score = 0;
@@ -8671,6 +9068,12 @@ static void ChangeGameMenuRow(unsigned row, int delta)
 			                                        (s_report_phrase + REPORT_PHRASE_COUNT + delta) % REPORT_PHRASE_COUNT;
 			s_report_comment = ForjaLang::T(REPORT_PHRASES[s_report_phrase]);
 			break;
+		case PS4GameMenu::ROW_PLAYERS: // 563 in the app: Auto / 2 / 4; ChooseMultitap takes it when the game starts over
+		{
+			const int next = (std::clamp(s_profile.multitap, 0, 2) + delta + 3) % 3;
+			SavePlayerProfile("Players", [next](INISettingsInterface& ini) { ini.SetIntValue("Forja", "Multitap", next); }, false);
+			break;
+		}
 		case PS4GameMenu::ROW_NET_MODE: // compilation 144: No / Internet / Sala LAN
 		{
 			const int next = (NetMode() + delta + 3) % 3;
@@ -8955,6 +9358,7 @@ static bool LoadGameState()
 		s_state_action = PS4GameMenu::STATE_LOAD_FAILED;
 	if (loaded)
 	{
+		AnalogForOtherPlaces(); // 563 in the app: a state saved without the multitap has made them anew
 		ForjaSession::NoteStateLoad(); // compilation 130: the summary's memory growth leaves the load's own jump out
 		s_forja_techo_load_grace.store(true, std::memory_order_relaxed); // 164 in the app: the load's stall doesn't lift the ceiling
 	}
@@ -9008,6 +9412,8 @@ static void RevertLoadedState()
 	EndVideoModeForStateChange();
 	Error error;
 	const bool back = VMManager::LoadState(s_state_undo_path.c_str(), &error);
+	if (back)
+		AnalogForOtherPlaces(); // 564 in the app: as LoadGameState
 	s_forja_techo_load_grace.store(true, std::memory_order_relaxed); // 164 in the app
 	unlink(s_state_undo_path.c_str());
 	s_state_action = PS4GameMenu::STATE_LOAD_DAMAGED;
@@ -9061,7 +9467,6 @@ static int s_autotest_load_slot = 0; // 526 in the app, cargar@: the slot to loa
 static bool s_autotest_stuck = false; // 526: the game stopped drawing (AutotestStuck); nothing is loaded over it
 static std::string s_autotest_save_file; // 524 in the app: the state of a game that stopped drawing (AutotestStuck)
 static bool s_autotest_pad_on = false;
-static OrbisPadData s_autotest_pad{};
 
 static void AutotestSetButton(OrbisPadData& pad, const std::string& name)
 {
@@ -9119,6 +9524,13 @@ static const ForjaAutotest::Step* AutotestCurrentStep()
 	return &s_autotest_plan.steps[static_cast<size_t>(s_autotest_step)];
 }
 
+// 563 in the app: a player's place there, the same from the first frame to the last: with a multitap, always in it.
+static u8 ParejoPlace(int player)
+{
+	static constexpr u8 places[3][4] = {{0, 1, 1, 1}, {0, 2, 3, 4}, {0, 1, 5, 6}};
+	return places[s_multitap == 0 ? 0 : s_multitap == 2 || s_profile.multitap_port == 2 ? 2 : 1][std::clamp(player, 0, 3)];
+}
+
 // 541 in the app: "Parejo" for this start (ForjaParejo.h): the step's buttons in frames of the PS2 instead of seconds of the clock, and its
 // checksums in laboratorio/parejo-<plan>-p<step>.fpj. Before VMManager::Initialize, so its settings are in from the first instruction.
 static void AutotestParejo()
@@ -9139,6 +9551,7 @@ static void AutotestParejo()
 		if (action.kind != Action::Button && action.kind != Action::Stick && action.kind != Action::Camera)
 			continue;
 		ForjaParejo::Toque touch = {};
+		touch.puerto = ParejoPlace(action.player); // 563 in the app
 		touch.desde = static_cast<u32>(std::lround(action.at * 60.0));
 		touch.hasta = touch.desde + static_cast<u32>(std::max(2L, std::lround(action.length * 60.0)));
 		touch.tipo = action.kind == Action::Button ? ForjaParejo::Toque::kBoton :
@@ -9161,7 +9574,12 @@ static void AutotestParejo()
 	if (ForjaGameProfile::MergeLab(lab) && lab.GetIntValue("Forja", "ParejoAzar", &seed) && seed > 0)
 	{
 		lab.GetIntValue("Forja", "ParejoAzarDesde", &from);
-		ForjaParejo::Azar(static_cast<u32>(seed), static_cast<u32>(std::max(from, 0)));
+		int players = 1; // 563 in the app: that many at random
+		lab.GetIntValue("Forja", "ParejoAzarJugadores", &players);
+		u32 places = 0;
+		for (int player = 0; player < std::clamp(players, 1, 4); player++)
+			places |= 1u << ParejoPlace(player);
+		ForjaParejo::Azar(static_cast<u32>(seed), static_cast<u32>(std::max(from, 0)), places);
 	}
 	ProbeLog("Parejo (541): %u touches from the step, at random with seed %d from frame %d\n", touches, seed, from);
 }
@@ -9279,7 +9697,26 @@ static bool AutotestPick(std::string& path, GamePlatform& platform, std::string&
 			{
 				ForjaLab::WriteStep(step.keys);
 				for (const IniKey& key : step.keys)
+				{
 					ProbeLog("Autotest: this step's key: [%s] %s = %s\n", key.section.c_str(), key.key.c_str(), key.value.c_str());
+					// 565 in the app: Laboratorio/Importar=<file> puts its saves into the lab's own card before the game starts, as the library's
+					// "Importar una partida" does. Never into a card of the player's.
+					if (key.section == "Laboratorio" && key.key == "Importar")
+					{
+						std::vector<ForjaPartidas::Partida> saves;
+						bool is_card = false;
+						ForjaImportar::Read(key.value, saves, is_card);
+						for (const ForjaPartidas::Partida& save : saves)
+						{
+							std::string backup;
+							const auto since = std::chrono::steady_clock::now();
+							const ForjaPartidas::Fallo result = ForjaImportar::Import("LabPrueba.ps2", save,
+								ForjaImportar::Look("LabPrueba.ps2", save.carpeta).has, backup);
+							ProbeLog("Autotest: importing %s: result %d in %lld ms\n", save.carpeta.c_str(), static_cast<int>(result),
+								static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - since).count()));
+						}
+					}
+				}
 			}
 			else if (!step.keys.empty() || !step.actions.empty())
 				ProbeLog("Autotest: the step has options and this build does not follow them (only with the lab's folder)\n");
@@ -9436,9 +9873,11 @@ static void AutotestActions(const ForjaAutotest::Step& step, double measured)
 {
 	using ForjaAutotest::Action;
 	s_autotest_pad_on = false;
-	s_autotest_pad = {};
-	s_autotest_pad.leftStick.x = s_autotest_pad.leftStick.y = 128;
-	s_autotest_pad.rightStick.x = s_autotest_pad.rightStick.y = 128;
+	for (OrbisPadData& pad : s_autotest_pads)
+	{
+		pad = {};
+		pad.leftStick.x = pad.leftStick.y = pad.rightStick.x = pad.rightStick.y = 128;
+	}
 	for (size_t i = 0; i < step.actions.size() && i < sizeof(s_autotest_done) * 8; ++i)
 	{
 		const Action& action = step.actions[i];
@@ -9450,16 +9889,18 @@ static void AutotestActions(const ForjaAutotest::Step& step, double measured)
 			if (measured > action.at + action.length)
 				continue;
 			s_autotest_pad_on = true;
+			OrbisPadData& pad = s_autotest_pads[std::clamp(action.player, 0, 3)];
+			s_autotest_players = std::max(s_autotest_players, std::clamp(action.player, 0, 3));
 			if (action.kind == Action::Button)
-				AutotestSetButton(s_autotest_pad, action.button);
+				AutotestSetButton(pad, action.button);
 			else
 			{
-				auto& stick = action.kind == Action::Stick ? s_autotest_pad.leftStick : s_autotest_pad.rightStick;
+				auto& stick = action.kind == Action::Stick ? pad.leftStick : pad.rightStick;
 				stick.x = static_cast<u8>(std::clamp(128 + action.x * 127 / 100, 0, 255));
 				stick.y = static_cast<u8>(std::clamp(128 + action.y * 127 / 100, 0, 255));
 			}
 			if (!(s_autotest_done & bit))
-				ProbeLog("Autotest: at %.1f s, %s %s (%d,%d) for %.1f s\n", measured,
+				ProbeLog("Autotest: at %.1f s, player %d, %s %s (%d,%d) for %.1f s\n", measured, action.player + 1,
 					action.kind == Action::Button ? "button" : action.kind == Action::Stick ? "stick" : "camera stick",
 					action.button.c_str(), action.x, action.y, action.length);
 			s_autotest_done |= bit;
@@ -9487,7 +9928,7 @@ static void AutotestActions(const ForjaAutotest::Step& step, double measured)
 		{
 			if (s_autotest_stuck)
 				continue;
-			s_autotest_load_slot = action.slot;
+			s_autotest_load_slot = action.slot > 0 ? action.slot : -1; // 563 in the app: cargar@s=0, "Reiniciar juego"
 			s_autotest_phase = AUTOTEST_LOADING;
 			VMManager::SetPaused(true);
 			return;
@@ -9529,6 +9970,7 @@ static void AutotestStop(const char* result, double measured)
 }
 
 // VMHostPoll, at most 100 times a second, running or paused.
+static void RestartGame();
 static void AutotestTick(double elapsed, VMState vm_state)
 {
 	const ForjaAutotest::Step* step = AutotestCurrentStep();
@@ -9605,6 +10047,16 @@ static void AutotestTick(double elapsed, VMState vm_state)
 			}
 			if (vm_state != VMState::Paused || !s_host_poll_outside_ee)
 				return;
+			if (s_autotest_load_slot < 0) // 563 in the app
+			{
+				RestartGame();
+				ProbeLog("Autotest: at %.1f s, the game restarted\n", elapsed - s_autotest_since);
+				g_forja_resumes.fetch_add(1, std::memory_order_relaxed);
+				s_autotest_load_slot = 0;
+				s_autotest_phase = AUTOTEST_MEASURING;
+				VMManager::SetPaused(false);
+				return;
+			}
 			s_state_slot = static_cast<unsigned>((s_autotest_load_slot > 0 ? s_autotest_load_slot : step->slot) - 1);
 			RefreshStateSlot();
 			if (!s_state_slot_used)
@@ -9707,7 +10159,18 @@ static void AutotestTick(double elapsed, VMState vm_state)
 static void RestartGame()
 {
 	EndVideoModeForStateChange();
+	if (const int multitap = ChooseMultitap(); multitap != s_multitap) // 563 in the app: more or fewer players than at the start, or the row
+		ChangeMultitap(multitap);
 	VMManager::Reset();
+	for (MultitapProtocol& tap : g_MultitapArr) // the PS2's BIOS looks for its cards in the place A
+		tap.FullReset();
+	for (u32 place = 0; place < 2; place++) // made anew when the multitap changes
+		if (PadBase* pad = Pad::GetPad(static_cast<u8>(place)); pad && !pad->IsAnalogLightEnabled() && !pad->IsAnalogLocked())
+		{
+			Pad::SetControllerState(place, PadDualshock2::Inputs::PAD_ANALOG, 1.0f);
+			Pad::SetControllerState(place, PadDualshock2::Inputs::PAD_ANALOG, 0.0f);
+		}
+	AnalogForOtherPlaces();
 	s_cpu_auto_steps = 0; // 442 in the app: the rate is the game's own again
 	ProbeLog("Emulator menu: game restarted\n");
 }
@@ -10055,6 +10518,22 @@ static void LogFreshCode(double elapsed)
 	static u32 seen_loads = 0, seen_flushes = 0;
 	if (elapsed - last < 5.0)
 		return;
+	// 559: the loose code, when a block changed or once a minute.
+	static double loose_last = -60.0;
+	static u32 seen_changed = 0, seen_us = 0, seen_loose = 0;
+	if (const u32 changed = g_forja_loose_changed.load(std::memory_order_relaxed), notices = g_forja_loose_flushes.load(std::memory_order_relaxed);
+		notices != seen_loose && (changed != seen_changed || elapsed - loose_last >= 60.0))
+	{
+		const u32 us = g_forja_loose_us.load(std::memory_order_relaxed);
+		ProbeLog("Loose code (559): %u blocks outside the game's executable; data cache flushes %u, passes %u, %u blocks changed and made again, "
+				 "%u left for a refresh; %.2f ms in all, %.3f %% of the time since the last line, the longest pass %.2f ms\n", g_forja_loose_blocks.load(std::memory_order_relaxed),
+			notices, g_forja_loose_scans.load(std::memory_order_relaxed), changed, g_forja_loose_late.load(std::memory_order_relaxed), us / 1000.0,
+			loose_last < 0.0 ? 0.0 : (us - seen_us) / (elapsed - loose_last) / 10000.0, g_forja_loose_longest_us.exchange(0, std::memory_order_relaxed) / 1000.0);
+		loose_last = elapsed;
+		seen_changed = changed;
+		seen_us = us;
+		seen_loose = notices;
+	}
 	last = elapsed;
 	const u32 loads = g_forja_fresh_loads.load(std::memory_order_relaxed), flushes = g_forja_fresh_flushes.load(std::memory_order_relaxed);
 	if (loads == seen_loads && flushes == seen_flushes)
@@ -11385,7 +11864,7 @@ void VMHostPoll()
 		s_game_menu_next_repeat = elapsed;
 	}
 	if (autotest_pad && !s_game_menu_open && vm_state != VMState::Paused)
-		buttons = s_autotest_pad;
+		buttons = s_autotest_pads[0];
 	else if (!s_game_menu_open && vm_state == VMState::Running && TypeCheat(buttons, pad_read))
 	{
 		// 556 in the app: buttons are the cheat's
@@ -11398,18 +11877,7 @@ void VMHostPoll()
 	}
 	else
 		buttons.buttons &= ~(s_blocked_pad_buttons | (s_menu_touch_held ? static_cast<u32>(ORBIS_PAD_BUTTON_TOUCH_PAD) : 0u));
-	VMHostUpdateController(0, buttons, s_previous_pad_buttons);
-	// Forja SX2 (compilation 43): the second player, on the PS2's second port (released while the menu is open).
-	UpdateSecondPad(elapsed);
-	OrbisPadData buttons2{};
-	const bool pad2_read = s_pad2 >= 0 && scePadReadState(s_pad2, &buttons2) == 0 && buttons2.connected;
-	if (!pad2_read || s_game_menu_open || vm_state == VMState::Paused)
-	{
-		buttons2 = {};
-		buttons2.leftStick.x = buttons2.leftStick.y = 128;
-		buttons2.rightStick.x = buttons2.rightStick.y = 128;
-	}
-	VMHostUpdateController(1, buttons2, s_previous_pad2_buttons);
+	GiveControllers(elapsed, buttons, autotest_pad, !s_game_menu_open && vm_state != VMState::Paused);
 	if (!menu_was_open && s_game_menu_open)
 	{
 		// (AI-assisted) Verbose bracket to isolate which pause step hangs. Needs proper testing.
@@ -11597,7 +12065,7 @@ void VMHostPoll()
 						   row == PS4GameMenu::ROW_CPU_AUTO_UP || row == PS4GameMenu::ROW_FAST_CODE_CHECK || row == PS4GameMenu::ROW_VU1_FAST || row == PS4GameMenu::ROW_EFFECTS_AHEAD || row == PS4GameMenu::ROW_SKIP_REPEATS || row == PS4GameMenu::ROW_CPU_SEAMLESS || row == PS4GameMenu::ROW_DISC_NO_WAIT ||
 						   row == PS4GameMenu::ROW_CODE_AHEAD || row == PS4GameMenu::ROW_VU_JUMPS || row == PS4GameMenu::ROW_FRAME_PUSH ||
 						   row == PS4GameMenu::ROW_FG_MARGIN || row == PS4GameMenu::ROW_LIGHT_GFX || row == PS4GameMenu::ROW_GS_REPEAT ||
-						   row == PS4GameMenu::ROW_FREE_FRAME ||
+						   row == PS4GameMenu::ROW_FREE_FRAME || row == PS4GameMenu::ROW_PLAYERS ||
 						   row == PS4GameMenu::ROW_RECOMMENDED || row == PS4GameMenu::ROW_CHANGE_DISC || row == PS4GameMenu::ROW_REPORT ||
 						   row == PS4GameMenu::ROW_REPORT_ISSUE || row == PS4GameMenu::ROW_REPORT_COMMENT || row == PS4GameMenu::ROW_REPORT_WHERE ||
 						   row == PS4GameMenu::ROW_NET_DNS || row == PS4GameMenu::ROW_NET_HOST || row == PS4GameMenu::ROW_NET_KEY))
@@ -11765,7 +12233,7 @@ void VMHostPoll()
 			}
 			// Compilation 79: and the report's word, the one row of Sistema with values (in the 77 Left/Right did nothing there, so
 			// every report said "Perfecto").
-			else if (row == PS4GameMenu::ROW_CHANGE_DISC || row == PS4GameMenu::ROW_REPORT ||
+			else if (row == PS4GameMenu::ROW_CHANGE_DISC || row == PS4GameMenu::ROW_PLAYERS || row == PS4GameMenu::ROW_REPORT ||
 					 row == PS4GameMenu::ROW_REPORT_ISSUE || row == PS4GameMenu::ROW_REPORT_COMMENT ||
 					 row == PS4GameMenu::ROW_REPORT_WHERE) // 44; 80: what went wrong; 87; 88
 				ChangeGameMenuRow(row, navigation == ORBIS_PAD_BUTTON_LEFT ? -1 : 1);
@@ -12033,7 +12501,7 @@ static void* RunVM(void*)
 	// and can show stale buffers as ghosting. Use 2 (upstream default) to reduce latency
 	// and present stalls; vsyncq was 0..1 in baseline. Needs proper testing.
 	settings->SetIntValue("EmuCore/GS", "VsyncQueueSize", 2);
-	// Forja SX2 (compilation 43): a DualShock 2 in the PS2's second port too, for the second player (UpdateSecondPad).
+	// Forja SX2 (compilation 43): a DualShock 2 in the PS2's second port too, for the second player (GiveControllers).
 	settings->SetStringValue("Pad2", "Type", "DualShock2");
 	// (AI-assisted) Skip the PS2 BIOS animation and fast-forward only the
 	// emulator's boot phase. The game's own logos and loading still run normally.
@@ -12157,6 +12625,7 @@ static void* RunVM(void*)
 	// Compilation 124: or the game's row ("Revisión rápida del código"), read by ApplyGameProfile before this.
 	s_fast_code_marker = access("/data/ForjaSX2/vm-skip-smc", F_OK) == 0;
 	g_ps4_skip_smc_checks = s_fast_code_marker || s_fast_code_game;
+	g_forja_loose_code.store(access("/data/ForjaSX2/vm-no-loose-code", F_OK) != 0 ? 1 : 0, std::memory_order_relaxed); // 559; the file: as until the 558
 	ProbeLog("EE JIT manual SMC validation: %s (%s)\n",
 		g_ps4_skip_smc_checks ? "relaxed (skip per-block checks, manual protection only)" : "enabled for all games (exact block checks)",
 		s_fast_code_marker ? "enabled by /data/ForjaSX2/vm-skip-smc" : s_fast_code_game ? "the game's row, Revisión rápida del código" : "exact (reverted Fase 3-B)");
@@ -12259,6 +12728,8 @@ static void* RunVM(void*)
 			s_gs_skip_mode = -1; // compilation 47: a new game starts drawing every frame (ApplyGameProfile sets it again)
 			s_video_auto_ceiling = VIDEO_AUTO_HIGHEST; // compilation 65: a new game's movies find their own ceiling
 			s_movie_settings = false; // compilation 65
+			g_forja_movie_smooth.store(false, std::memory_order_relaxed); // 560
+			s_video_gentle_learnt = VIDEO_GENTLE_UNSET; // 560
 			g_orbis_fg_movie = false; // compilation 66
 			g_orbis_fg_held = s_fg_held_movie = s_fg_held_for_rate = s_fg_rate_known = false; // Forja 1.06
 			g_orbis_fg_gave_up = false; // Forja 1.06: a new game gets its frame generation back (OrbisFrameGenPacing.h, NewGame)
@@ -12291,6 +12762,15 @@ static void* RunVM(void*)
 			ForjaGuardStart(serial, crc); // compilation 131: before the profile is read
 			s_push_active = false; // compilation 132
 			ApplyGameProfile(ForjaGameProfile::Load(serial, crc));
+			PS4GameMenu::g_players_offered.store(!s_ps1_game, std::memory_order_relaxed); // 563 in the app
+			OpenOtherPads();
+			ReadOtherPads();
+			for (int wait = 0; wait < 10 && std::any_of(std::begin(s_other_pads), std::end(s_other_pads), [](const OtherPad& o) { return o.pad >= 0 && !o.connected; }); wait++)
+			{
+				usleep(20000); // a pad just opened takes a moment to say it's on
+				ReadOtherPads();
+			}
+			SetMultitap(*settings, ChooseMultitap());
 			ForjaCodeAheadStart(serial, crc, false); // compilation 132: the game's list, or none
 			RepinWorkersForProfile();
 #if defined(PCSX2_PS4_VM_BOOT_JIT)
@@ -12383,11 +12863,23 @@ static void* RunVM(void*)
 			EmuConfig.Cpu.Recompiler.EnableFastmem ? "on" : "off");
 		ProbeLog("VM initialized: executing BIOS; no probe MMIO shadows\n");
 		PS4Telemetry::Stage("vm-running");
+		// 564 in the app: the library doesn't read a DVD's serial, so its profile comes later (UpdateGameProfile); the multitap has to be in
+		// before the game looks for it.
+		if (const u32 crc = VMManager::GetDiscCRC(); !s_ps1_game && crc != 0 && crc != s_profile.crc)
+		{
+			const auto profile = ForjaGameProfile::Load(VMManager::GetDiscSerial(), crc);
+			s_profile.multitap = profile.multitap;
+			s_profile.multitap_port = profile.multitap_port;
+			if (const int multitap = ChooseMultitap(); multitap != s_multitap)
+				ChangeMultitap(multitap);
+		}
 		// (AI-assisted) A DS4 has no dedicated analog-mode switch; start the emulated DS2 in analog mode.
 		Pad::SetControllerState(0, PadDualshock2::Inputs::PAD_ANALOG, 1.0f);
 		Pad::SetControllerState(0, PadDualshock2::Inputs::PAD_ANALOG, 0.0f);
 		Pad::SetControllerState(1, PadDualshock2::Inputs::PAD_ANALOG, 1.0f); // the second player's too (compilation 43)
 		Pad::SetControllerState(1, PadDualshock2::Inputs::PAD_ANALOG, 0.0f);
+		s_multitap = (EmuConfig.Pad.MultitapPort0_Enabled ? 1 : 0) | (EmuConfig.Pad.MultitapPort1_Enabled ? 2 : 0); // 563: the lab's keys too
+		AnalogForOtherPlaces();
 		ProbeLog("Controller: DualShock 2 analog mode enabled; both sticks and analog triggers forwarded.\n");
 		LoadStickSensitivity();
 		s_verbose_diag = access("/data/ForjaSX2/vm-verbose-log", F_OK) == 0;
@@ -12463,7 +12955,8 @@ static void* RunVM(void*)
 		s_last_pause_log = 0.0;
 		s_last_input = -1.0;
 		s_last_ee_cycle = cpuRegs.cycle;
-		s_previous_pad_buttons = s_previous_host_buttons = s_previous_pad2_buttons = 0;
+		s_previous_host_buttons = 0;
+		std::fill(std::begin(s_previous_pad_buttons), std::end(s_previous_pad_buttons), 0u);
 		s_blocked_pad_buttons = ~u32{0}; // Consume any launcher button still held.
 		s_menu_chord_latched = s_game_menu_open = false;
 		s_game_menu_selection = 0;
@@ -12924,8 +13417,9 @@ int main()
 		ProbeLog("CPU thread failed: %d\n", rc);
 	if (s_pad >= 0)
 		scePadClose(s_pad);
-	if (s_pad2 >= 0)
-		scePadClose(s_pad2);
+	for (const OtherPad& other : s_other_pads)
+		if (other.pad >= 0)
+			scePadClose(other.pad);
 	const bool relaunch_main_menu = rc == 0 && s_return_to_main_menu.load(std::memory_order_acquire);
 	Log::SetHostOutputLevel(LOGLEVEL_NONE, nullptr);
 	PS4Telemetry::Stage(relaunch_main_menu ? "exit-relaunch" : "exit");

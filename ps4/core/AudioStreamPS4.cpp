@@ -45,6 +45,8 @@ int ForjaAudioMode()
 	return s_mode;
 }
 
+std::atomic<unsigned> g_forja_sound_holes{0}; // 560 in the app
+
 namespace
 {
 	struct OutputCounters
@@ -452,6 +454,19 @@ namespace
 				}
 				if (buffers == STARTUP_BLOCKS)
 					m_forja_count_underruns = true; // ReadFrames, the one that counts them, runs on this thread too
+				// 560 in the app: a hole in the game's sound: up to 400 ms under 10 of 32768 between two blocks that sound. A movie player short
+				// of EE cycles leaves them, and the output's own count (underruns) doesn't see them.
+				{
+					static u32 quiet_frames = 48000;
+					if (peak < 0.0003f)
+						quiet_frames = std::min(quiet_frames + GRAIN, 48000u);
+					else
+					{
+						if (quiet_frames != 0 && quiet_frames <= 19200)
+							g_forja_sound_holes.fetch_add(1, std::memory_order_relaxed);
+						quiet_frames = 0;
+					}
+				}
 				if (peak > 0.00001f)
 					pcm_buffers++;
 				s_output.buffers.store(buffers, std::memory_order_relaxed);

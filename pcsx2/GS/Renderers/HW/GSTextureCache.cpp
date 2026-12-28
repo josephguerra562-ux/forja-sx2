@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include <atomic>
 #include "GS/ForjaClearOnce.h"
 #include "GSTextureCache.h"
 #include "ps4/core/GSProfilePS4.h"
@@ -31,6 +32,8 @@
 #else
 #include <malloc.h>
 #endif
+
+extern std::atomic<bool> g_forja_movie_smooth; // GSRendererHW.cpp (560 in the app)
 
 std::unique_ptr<GSTextureCache> g_texture_cache;
 
@@ -8328,6 +8331,7 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 	const bool upscaled = (m_scale != 1.0f);
 	const bool is_depth = m_type == DepthStencil;
 	const bool override_linear = (upscaled && GSConfig.UserHacks_BilinearHack == GSBilinearDirtyMode::ForceBilinear);
+	const bool total_rect_is_picture = !is_depth && m_dirty.size() == 1 && total_rect.width() >= 256 && total_rect.height() >= 128; // 560; 562: whole, no holes
 	const bool linear = (upscaled && ((!is_depth && GSConfig.UserHacks_BilinearHack != GSBilinearDirtyMode::ForceNearest) || is_depth));
 
 	GSDevice::MultiStretchRect* drects = static_cast<GSDevice::MultiStretchRect*>(
@@ -8398,7 +8402,9 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 		drect.src = t;
 		drect.src_rect = GSVector4(update_r - t_offset) / t_sizef;
 		drect.dst_rect = GSVector4(update_r) * GSVector4(m_scale);
-		drect.filter = BilnIf(linear && (is_depth || m_dirty[i].req_linear || override_linear));
+		// 560 in the app, [Forja] VideoNitido: a movie's picture the game writes straight to the screen's memory (its macroblocks, or the whole one).
+		drect.filter = BilnIf(linear && (is_depth || m_dirty[i].req_linear || override_linear ||
+									(g_forja_movie_smooth.load(std::memory_order_relaxed) && total_rect_is_picture)));
 
 		// Copy the new GS memory content into the destination texture.
 		if (m_type == RenderTarget)

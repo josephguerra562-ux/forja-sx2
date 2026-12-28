@@ -15,6 +15,8 @@
 #include "SIO/SioTypes.h"
 #include "StateWrapper.h"
 
+#include <atomic>
+
 #define SIO2LOG_ENABLE 0
 #define Sio2Log if (SIO2LOG_ENABLE) DevCon
 
@@ -22,6 +24,10 @@ std::deque<u8> g_Sio2FifoIn;
 std::deque<u8> g_Sio2FifoOut;
 
 Sio2 g_Sio2;
+
+// Forja SX2 (563 in the app): what the game asked of each port since the last look (ps4/vm/main.cpp, UpdateOtherPads): bit i, its place i was
+// read (0 A ... 3 D); bit 8, it asked for a multitap, plugged in or not.
+std::atomic<u32> g_forja_mtap_seen[2];
 
 Sio2::Sio2() = default;
 Sio2::~Sio2() = default;
@@ -137,7 +143,11 @@ void Sio2::SetCmdStat(u32 value)
 void Sio2::Pad()
 {
 	MultitapProtocol& mtap = g_MultitapArr.at(port);
-	PadBase* pad = Pad::GetPad(port, mtap.GetPadSlot());
+	// 563 in the app: with no multitap in this port, always its place A. A state saved with one keeps the place it had (B, C or D), nothing
+	// moves it back without a multitap, and the first player was left with no controller.
+	const u32 place = EmuConfig.Pad.IsMultitapPortEnabled(port) ? mtap.GetPadSlot() : 0;
+	PadBase* pad = Pad::GetPad(port, place);
+	g_forja_mtap_seen[port & 1].fetch_or(1u << place, std::memory_order_relaxed);
 
 	// Update the third nibble with which ports have been accessed
 	if (this->CmdStat & CmdStat::ONE_PORT_OPEN)
@@ -200,6 +210,7 @@ void Sio2::Pad()
 void Sio2::Multitap()
 {
 	const bool multitapEnabled = EmuConfig.Pad.IsMultitapPortEnabled(this->port);
+	g_forja_mtap_seen[this->port & 1].fetch_or(1u << 8, std::memory_order_relaxed); // 563 in the app
 	
 	// Update the third nibble with which ports have been accessed
 	if (this->CmdStat & CmdStat::ONE_PORT_OPEN)
@@ -250,7 +261,7 @@ void Sio2::Memcard()
 {
 	MultitapProtocol& mtap = g_MultitapArr.at(this->port);
 
-	mcd = &mcds[port][mtap.GetMemcardSlot()];
+	mcd = &mcds[port][EmuConfig.Pad.IsMultitapPortEnabled(port) ? mtap.GetMemcardSlot() : 0]; // 563 in the app: as in Pad()
 
 	// Check if auto ejection is active. If so, set cmd stat to DISCONNECTED,
 	// and zero out the fifo to simulate dead air over the wire.

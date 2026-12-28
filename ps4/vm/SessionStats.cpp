@@ -168,7 +168,7 @@ namespace
 			text += part;
 		}
 		if (s.pads_most >= 2 && !both)
-			text += ", con 2 mandos";
+			text += ", con " + std::to_string(s.pads_most) + " mandos";
 		return text;
 	}
 
@@ -453,9 +453,9 @@ namespace ForjaSession
 		// The controllers: Dragon Ball's split screen goes at 51-59 %, its fights for one at 100 % (2026-10-23).
 		if (s.pads_most >= 2)
 		{
-			Append(text, "Mandos: hasta 2 conectados");
+			Append(text, "Mandos: hasta %u conectados", static_cast<unsigned>(s.pads_most));
 			if (s.pads2_windows > 0)
-				Append(text, "; en el juego con dos: %u s, velocidad mediana %d %%", s.pads2_windows * 5u,
+				Append(text, "; en el juego con dos o más: %u s, velocidad mediana %d %%", s.pads2_windows * 5u,
 					Percentile(s.pads2_speed, kSpeedBins, s.pads2_windows, 0.5));
 			if (s.pads1_game_windows > 0)
 				Append(text, "; con uno: %u s, velocidad mediana %d %%", s.pads1_game_windows * 5u,

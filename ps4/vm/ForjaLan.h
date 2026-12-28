@@ -11,6 +11,8 @@
 // LanUPnP, LanKey). The host opens its UDP port on the router through UPnP (ps4/vm/UPnPPS4.h) when it can.
 #pragma once
 
+#include "ForjaLanClave.h" // 566 in the app
+
 #include "DEV9/net.h"
 #include "DEV9/AdapterUtils.h"
 
@@ -53,6 +55,11 @@ private:
 	int m_socket = -1;
 	u16 m_port = 41020;
 	std::string m_key;
+	ForjaLanClave::Digest m_stretched{}; // 566 in the app: made from the key once; the key itself never travels
+	ForjaLanClave::Digest m_secret{}; // host: what its numbers are made with
+	ForjaLanClave::Number m_number{}; // client: the host's number
+	bool m_hasNumber = false;
+	bool m_knocking = false; // client: asked to come in and not answered yet
 	std::string m_serial;
 
 	// Client side: the host's address and our place in the room.
@@ -87,6 +94,7 @@ private:
 	// Returns true (and fills pkt) when the frame is also for our own PS2.
 	bool HostRoute(const u8* frame, int len, const sockaddr_in* from, NetPacket* localOut);
 	void HostHandleHello(const sockaddr_in& from, const u8* body, int len);
+	void HostHandleKnock(const sockaddr_in& from, const u8* body, int len);
 	void HostHousekeeping(Clock::time_point now);
 	void ClientHousekeeping(Clock::time_point now);
 	// One datagram from the host; true (pkt filled) when it carried a frame for our PS2.
