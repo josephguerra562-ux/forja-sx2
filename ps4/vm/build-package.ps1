@@ -177,7 +177,9 @@ try {
   $entries = @(
     # (AI-assisted) Restore game SFO metadata with PAID 0x3800000000000011.
     @('APP_TYPE', 'Integer', '4', '1'), @('APP_VER', 'Utf8', '8', $appVersion),
-    @('ATTRIBUTE', 'Integer', '4', $(if ($ModoPro) { '8388608' } else { '0' })), @('CATEGORY', 'Utf8', '4', 'gd'),
+    # 558 en la app: +2, "el botón de aceptar de los diálogos comunes es la equis". Sin eso, en el teclado de la PS4 la equis
+    # cancelaba y el círculo escribía (visto en la consola el 2026-12-28; en la 87, 9 de 10 cierres fueron así).
+    @('ATTRIBUTE', 'Integer', '4', $(if ($ModoPro) { '8388610' } else { '2' })), @('CATEGORY', 'Utf8', '4', 'gd'),
 
     @('CONTENT_ID', 'Utf8', '48', $contentId), @('DOWNLOAD_DATA_SIZE', 'Integer', '4', '0'),
     @('SYSTEM_VER', 'Integer', '4', '0'), @('TITLE', 'Utf8', '128', 'Forja SX2'),
