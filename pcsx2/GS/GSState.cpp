@@ -1475,6 +1475,13 @@ std::atomic<int> g_forja_gs_ab{0};
 // rule). 2: "Dibujo repetido" also follows antialiased draws (AA1) that blend: this renderer doesn't draw the antialiasing (GSRendererHW).
 std::atomic<int> g_forja_gs_ab_mix{0};
 u64 g_forja_ab_mix_switches = 0; // switches between slots of different formats
+// 545 in the app, "A/B por pasadas" ([Forja] GSABPorPasadas): a run of the 183's whose two slots blend differently can never be one draw (Black:
+// the wall and its light, 0 of 3,079 runs a second, 46,000 pieces). When the first slot leaves the same whatever was there, tests Z with "greater
+// or equal" and writes it, and the other goes over the same triangles, the run is every piece of the first and then every piece of the
+// second, for "Pares juntos"'s reasons (333, below): a pixel ends with its nearest first pass and that piece's own second. Its rules are wider
+// (ForjaAbPassRules), and this goes with "GS en dos hilos" too.
+std::atomic<int> g_forja_gs_ab_passes{0};
+u64 g_forja_ab_pass_n[ForjaAbPassCount] = {};
 u64 g_forja_ab_switches = 0, g_forja_ab_flushes = 0, g_forja_ab_one_draws = 0, g_forja_ab_one_segs = 0, g_forja_ab_replays = 0,
 	g_forja_ab_replay_segs = 0, g_forja_ab_capture_fail = 0, g_forja_ab_mismatch = 0;
 u64 g_forja_ab_alpha_retries = 0, g_forja_ab_alpha_retry_ok = 0; // 188: second tries with the union of the alpha ranges
@@ -3352,14 +3359,14 @@ void GSState::ForjaAbSetSlot(u32 s)
 
 // Copies the indices of one slot's segments (slot >= 0) or of one segment (seg >= 0) into the scratch buffers, with their own copy of
 // the vertices they use (renumbered from 0). Returns the number of indices; the vertices are m_forja_ab_scratch's count.
-u32 GSState::ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 total, int slot, int seg)
+u32 GSState::ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 total, int slot, int seg, u32 from, u32 to)
 {
 	ForjaAbScratch& sc = m_forja_ab_scratch;
 	const ForjaAbState& ab = m_forja_ab;
 	const u32 nsegs = static_cast<u32>(ab.segs.size());
 	sc.Reserve(total * 2 + 16, total + 16, std::max(vb.tail, vb.next) + 16);
 	u32 ni = 0, nv = 0;
-	for (u32 k = 0; k < nsegs; k++)
+	for (u32 k = from; k < std::min(nsegs, to); k++) // 545: from, to
 	{
 		if ((slot >= 0 && ab.segs[k].slot != static_cast<u32>(slot)) || (seg >= 0 && k != static_cast<u32>(seg)))
 			continue;
@@ -3383,6 +3390,64 @@ u32 GSState::ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 t
 		sc.map[sc.orig[k]] = 0xffff;
 	m_forja_ab_scratch_nv = nv;
 	return ni;
+}
+
+// 545 in the app, "A/B por pasadas". Slot a is a pass whose result doesn't depend on what was there, but for its Z test, and that leaves its
+// own Z: no destination colour or alpha in its blend (Black: Cs * FIX), an alpha test that nothing fails. Slot b goes over it with the same
+// Z test; what it writes and how it blends is its own business, as every pixel gets it once, over its a. (Their target, depth buffer
+// and scissor are the same: ForjaAbSameDraw.) Mipmaps are fine: the shader works out each pixel's level, and the draw's base level only
+// says which are loaded; the filter must not depend on the level, as it is one for the whole draw.
+static bool ForjaAbPassRules(const GIFRegPRIM& pa, const GSDrawingContext& a, const GIFRegPRIM& pb, const GSDrawingContext& b)
+{
+	const GIFRegALPHA& f = a.ALPHA;
+	return pa.TME && pb.TME && !pa.AA1 && !pb.AA1 && (!pa.ABE || f.IsOpaque() || (f.A != 1 && f.B != 1 && f.C != 1 && f.D != 1)) &&
+		   (!a.TEST.ATE || a.TEST.ATST == ATST_ALWAYS) && !a.TEST.DATE && !b.TEST.DATE && a.TEST.ZTE && b.TEST.ZTE &&
+		   a.TEST.ZTST == ZTST_GEQUAL && b.TEST.ZTST == ZTST_GEQUAL && !a.ZBUF.ZMSK && a.XYOFFSET.U64 == b.XYOFFSET.U64 &&
+		   a.TEX1.IsMinLinear() == a.TEX1.IsMagLinear() && b.TEX1.IsMinLinear() == b.TEX1.IsMagLinear();
+}
+static bool ForjaParesReadsTarget(const GSDrawingContext& c, u64 tex0, const GIFRegCLAMP& clamp);
+static bool ForjaParesSameMesh(const GSVertex* RESTRICT v, const u16* RESTRICT a, const u16* RESTRICT b, u32 n);
+
+// The pairs whose run can't be one draw: straight to the passes for their next 255 runs.
+struct ForjaAbPassEntry
+{
+	u64 key;
+	u32 left;
+};
+static ForjaAbPassEntry s_forja_ab_pass[256] = {};
+
+// The slot that goes first in the run in hand, or -1 when its two slots aren't a pass and another over it.
+int GSState::ForjaAbFirstPass() const
+{
+	const ForjaAbState& ab = m_forja_ab;
+	int first = -1;
+	for (int f = 0; f < 2 && first < 0; f++)
+	{
+		if (ForjaAbPassRules(ab.prim[f], ab.env[f], ab.prim[f ^ 1], ab.env[f ^ 1]))
+			first = f;
+	}
+	if (first < 0)
+	{
+		if ((g_forja_ab_pass_n[ForjaAbPassRule]++ & 4095) == 0 && g_forja_ab_pass_n[ForjaAbPassRule] < 8 * 4096)
+			ProbeLog("GS A/B by passes refused (545): PRIM %03x/%03x TEST %llx/%llx ALPHA %llx/%llx ZBUF %llx TEX0 %llx/%llx TEX1 %llx/%llx XYOFFSET "
+					 "%llx/%llx\n",
+				ab.prim[0].U32[0] & PRIM_REG_MASK, ab.prim[1].U32[0] & PRIM_REG_MASK, static_cast<unsigned long long>(ab.env[0].TEST.U64),
+				static_cast<unsigned long long>(ab.env[1].TEST.U64), static_cast<unsigned long long>(ab.env[0].ALPHA.U64),
+				static_cast<unsigned long long>(ab.env[1].ALPHA.U64), static_cast<unsigned long long>(ab.env[0].ZBUF.U64),
+				static_cast<unsigned long long>(ab.tex[0]), static_cast<unsigned long long>(ab.tex[1]),
+				static_cast<unsigned long long>(ab.env[0].TEX1.U64), static_cast<unsigned long long>(ab.env[1].TEX1.U64),
+				static_cast<unsigned long long>(ab.env[0].XYOFFSET.U64), static_cast<unsigned long long>(ab.env[1].XYOFFSET.U64));
+		return -1;
+	}
+	for (int s = 0; s < 2; s++)
+	{
+		if (ForjaParesReadsTarget(ab.env[first], ab.tex[s], ab.env[s].CLAMP))
+		{
+			g_forja_ab_pass_n[ForjaAbPassReads]++;
+			return -1;
+		}
+	}
+	return first;
 }
 
 template <typename F>
@@ -3423,7 +3488,139 @@ void GSState::ForjaAbFlush(F&& draw_now)
 	// (190: the pair's result goes to the table ForjaAbJoinCut reads; a pair that failed isn't joined at all for its next 15 runs.)
 	const u64 pair_key = ForjaAbPairKey(ab.tex[0], ab.tex[1]);
 	std::atomic<u64>& sk = ForjaAbSkipSlot(pair_key);
-	if (mode >= 2 && ab.has_b && nsegs >= 2 && ForjaAbCanCapture())
+	// 545, "A/B por pasadas": every piece of the first pass and then every piece of the second, in batches: a piece whose triangles are
+	// already in the batch starts another, and a pair with different triangles goes as always.
+	const auto by_passes = [&](bool after_capture) {
+		if (nsegs < 2) // 551: a lone pair too, for its light to have the blend it has in a long run
+			return false;
+		const int f = ForjaAbFirstPass();
+		if (f < 0)
+			return false;
+		const u32 first = static_cast<u32>(f);
+		const auto start = [&](u32 k) { return k < nsegs ? ab.segs[k].start : total; };
+		u32 draws = 0;
+		if (after_capture)
+			s_n++; // 547: the captured preparations marked the target with this number
+		const auto draw = [&](u32 slot, u32 ni) {
+			if (ni == 0)
+				return;
+			if (draws++ != 0)
+				s_n++; // as when each was its own draw: the texture cache tells draws apart by it
+			run(slot, ni);
+		};
+		const auto piece = [&](u32 k) {
+			if (k < nsegs && start(k + 1) > start(k))
+				draw(ab.segs[k].slot, ForjaAbCompact(vb_keep, ib_keep, total, -1, static_cast<int>(k), k, k + 1));
+		};
+		// The pieces of the batch by their first vertex (X, Y and Z).
+		struct Seen
+		{
+			u32 batch, seg;
+		};
+		static Seen s_seen[1024] = {};
+		static u32 s_batch = 0;
+		static std::vector<u32> s_next;
+		if (s_next.size() < nsegs)
+			s_next.resize(nsegs + 256);
+		u32 from = ab.segs[0].slot != first ? 1 : 0; // a second pass whose first went before the run
+		if (from != 0)
+			piece(0);
+		const auto new_batch = [&]() {
+			if (++s_batch == 0)
+			{
+				std::memset(s_seen, 0, sizeof(s_seen));
+				s_batch = 1;
+			}
+		};
+		const auto end_batch = [&](u32 to) {
+			if (to - from <= 2)
+			{
+				if (to > from)
+					piece(from);
+				if (to == from + 2)
+				{
+					// 551: a second pass alone right after its first (the same triangles, not flat) too, or its look would depend on its neighbours.
+					m_forja_ab_no_overlap = g_forja_gs_ab_passes.load(std::memory_order_relaxed) != 2;
+					piece(from + 1);
+					m_forja_ab_no_overlap = false;
+				}
+				return;
+			}
+			draw(first, ForjaAbCompact(vb_keep, ib_keep, total, f, -1, from, to));
+			// 547: over the final Z a pixel gets one second pass at most, as in a draw whose triangles don't overlap; a piece of one or
+			// two triangles on its own says so, and its blend is then the exact one.
+			m_forja_ab_no_overlap = g_forja_gs_ab_passes.load(std::memory_order_relaxed) != 2;
+			draw(first ^ 1, ForjaAbCompact(vb_keep, ib_keep, total, f ^ 1, -1, from, to));
+			m_forja_ab_no_overlap = false;
+		};
+		new_batch();
+		for (u32 k = from; k < nsegs; k += 2)
+		{
+			const u32 sa = start(k), n = start(k + 1) - sa;
+			if (k + 1 < nsegs)
+			{
+				const u32 sb = start(k + 1);
+				if (start(k + 2) - sb != n || (n != 0 && !ForjaParesSameMesh(vb_keep.buff, ib_keep.buff + sa, ib_keep.buff + sb, n)))
+				{
+					g_forja_ab_pass_n[ForjaAbPassMesh]++;
+					end_batch(k);
+					piece(k);
+					piece(k + 1);
+					from = k + 2;
+					new_batch();
+					continue;
+				}
+			}
+			if (n == 0)
+				continue;
+			// 547: a flat piece (one Z) can lie on another of the same Z: in order, as always.
+			const u32 z0 = vb_keep.buff[ib_keep.buff[sa]].XYZ.Z;
+			bool flat = true;
+			for (u32 i = 1; i < n && flat; i++)
+				flat = vb_keep.buff[ib_keep.buff[sa + i]].XYZ.Z == z0;
+			if (flat)
+			{
+				g_forja_ab_pass_n[ForjaAbPassMesh]++;
+				end_batch(k);
+				piece(k);
+				piece(k + 1);
+				from = k + 2;
+				new_batch();
+				continue;
+			}
+			const u64 xyz = vb_keep.buff[ib_keep.buff[sa]].XYZ.U64;
+			Seen& seen = s_seen[((xyz * 0x9E3779B97F4A7C15ull) >> 54) & 1023];
+			for (u32 j = seen.batch == s_batch ? seen.seg : ~0u; j != ~0u; j = s_next[j])
+			{
+				if (start(j + 1) - start(j) == n && ForjaParesSameMesh(vb_keep.buff, ib_keep.buff + start(j), ib_keep.buff + sa, n))
+				{
+					g_forja_ab_pass_n[ForjaAbPassRepeated]++;
+					end_batch(k);
+					from = k;
+					new_batch();
+					break;
+				}
+			}
+			s_next[k] = seen.batch == s_batch ? seen.seg : ~0u;
+			seen = {s_batch, k};
+		}
+		if (from < nsegs)
+			end_batch(nsegs);
+		g_forja_ab_pass_n[ForjaAbPassRuns]++;
+		g_forja_ab_pass_n[ForjaAbPassPieces] += nsegs;
+		g_forja_ab_pass_n[ForjaAbPassDraws] += draws;
+		return true;
+	};
+	const bool passes = ab.has_b && g_forja_gs_ab_passes.load(std::memory_order_relaxed) > 0;
+	ForjaAbPassEntry& pe = s_forja_ab_pass[(pair_key ^ (pair_key >> 29) ^ (pair_key >> 47)) & 255];
+	bool tried_passes = false;
+	if (passes && pe.key == pair_key && pe.left > 0)
+	{
+		pe.left--;
+		tried_passes = true;
+		done = by_passes(false);
+	}
+	if (!done && !tried_passes && mode >= 2 && ab.has_b && nsegs >= 2 && ForjaAbCanCapture())
 	{
 		m_forja_ab_both_iip = ab.prim[0].IIP && ab.prim[1].IIP;
 		// Both passes captured; ovr: with the union of the slots' texture alpha (188).
@@ -3508,13 +3705,21 @@ void GSState::ForjaAbFlush(F&& draw_now)
 			g_forja_ab_one_draws++;
 			g_forja_ab_one_segs += nsegs;
 		}
+		if (!done && passes) // 545
+		{
+			done = by_passes(true);
+			if (done)
+				pe = {pair_key, 255};
+		}
 		sk.store((pair_key & ~0xffull) | (done ? 0u : 15u), std::memory_order_relaxed); // 189
 	}
+	else if (tried_passes)
+		sk.store((pair_key & ~0xffull) | (done || nsegs < 2 ? 0u : 15u), std::memory_order_relaxed);
 	if (!done)
 	{
 		for (u32 k = 0; k < nsegs; k++)
 		{
-			const u32 ni = ForjaAbCompact(vb_keep, ib_keep, total, -1, static_cast<int>(k));
+			const u32 ni = ForjaAbCompact(vb_keep, ib_keep, total, -1, static_cast<int>(k), k, k + 1);
 			if (ni > 0)
 				run(ab.segs[k].slot, ni);
 		}
@@ -6541,7 +6746,7 @@ GSState::PRIM_OVERLAP GSState::PrimitiveOverlap(bool save_drawlist)
 {
 	// Assume that 1 triangle, 1 sprite, 1 line, or 3 points can't overlap.
 	// Not fully accurate for points but low probability that they overlap.
-	if (m_vertex->next < 4)
+	if (m_vertex->next < 4 || m_forja_ab_no_overlap) // 547: ForjaAbFlush, a joined second pass
 		return PRIM_OVERLAP_NO;
 
 	if (m_vt.m_primclass == GS_TRIANGLE_CLASS && !IsCoverageAlphaSupported())

@@ -592,6 +592,12 @@ tr: Плавная
 es: Generación de cuadros:  < %s >
 tr: Генерация кадров:  < %s >
 
+es: 30 fijos
+tr: Ровно 30
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: Держит игру на ровных 30 и создаёт остальные 30 (25 и 25 в европейских играх на 50 Гц). Для игр от 35 до 55; если игра уже идёт на 60, лучше выбрать «Нет».
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: Заполняет каждое обновление, которое ТВ повторил бы (игры PAL, неровные кадры).
 

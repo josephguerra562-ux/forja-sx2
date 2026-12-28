@@ -19,7 +19,7 @@
 #include <thread> // 252 in the app: the copy thread
 #include <chrono> // 253 in the app: the EE sleeps until the copy thread has left its core
 #include "common/Threading.h" // 252 in the app: Threading::WorkSema
-namespace PS4ThreadAffinity { int PinCurrentThreadToVif(); void HurryVif(bool hurry); bool VifSharesIop(); void YieldCore(); } // ps4/core/ThreadAffinityPS4.cpp (252: the copy thread, on the helpers' core)
+namespace PS4ThreadAffinity { int PinCurrentThreadToVif(); void HurryVif(bool hurry); void RepinVifIfPlanChanged(); bool VifSharesIop(); void YieldCore(); } // ps4/core/ThreadAffinityPS4.cpp (252: the copy thread, on the helpers' core)
 
 extern bool g_forja_vif1_step; // R5900.cpp: 151 in the app, "VIF1 en menos turnos" (CPU_INT joins only these steps)
 // 208 in the app, "Cortes del VIF1 juntos" ([Forja] VifCortesJuntos; ps4/vm/main.cpp sets it; vm-vif-cortes-separados turns it off).
@@ -438,6 +438,7 @@ static void ForjaCadThreadMain()
 			continue;
 		}
 		idle = 0;
+		PS4ThreadAffinity::RepinVifIfPlanChanged(); // 542 in the app
 		ForjaCadJob& j = s_forja_cad_jobs[s_forja_cad_q[t & 7]];
 		if (j.sinee) // 344 in the app, "Cadena sin el EE": its own copy and counts
 		{

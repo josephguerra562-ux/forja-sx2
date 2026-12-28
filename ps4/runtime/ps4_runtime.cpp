@@ -741,6 +741,43 @@ int __wrap_clock_gettime(clockid_t id, struct timespec* ts) {
     return 0;
 }
 
+// 549 in the app, "Un aviso por cuadro". After every submission the driver (Mesa's PS4 bridge, prebuilt in our SDK) calls
+// sceGnmSubmitDone, "this frame's work is in", and the submission after one waits until the GPU has finished everything. A game's
+// frame is one submission, but with frame generation it is two in a row, the generated frame's and the game's, so the second waited
+// for the whole frame on the GPU: 6.2 ms a submission, a quarter of the GS thread's time (Black at 3x, the 548's meter). While
+// ps4_gnm_more_soon is set (GSRendererPS4.cpp, around the generated frame's present) the notice is left out: the game's own frame,
+// right after, gives it. Never for more than 50 ms after the first one left out: the system wants one every frame (550: it was after the
+// last one given, a whole game frame before, and the slow frames, over 50 ms, never got it). The bridge calls it with its lock taken.
+extern "C" int __real_sceKernelDlsym(int module, const char* name, void** address);
+int ps4_gnm_more_soon = 0;
+unsigned long long ps4_gnm_notices = 0, ps4_gnm_notices_left_out = 0;
+static int (*s_gnm_submit_done)(void) = nullptr;
+
+static int ps4_submit_done(void) {
+    static uint64_t s_first_out = 0;
+    if (__atomic_load_n(&ps4_gnm_more_soon, __ATOMIC_ACQUIRE) != 0) {
+        const uint64_t now = ps4_monotonic_ns();
+        if (s_first_out == 0 || now - s_first_out < 50000000ull) {
+            if (s_first_out == 0)
+                s_first_out = now;
+            __atomic_fetch_add(&ps4_gnm_notices_left_out, 1, __ATOMIC_RELAXED);
+            return 0;
+        }
+    }
+    s_first_out = 0;
+    __atomic_fetch_add(&ps4_gnm_notices, 1, __ATOMIC_RELAXED);
+    return s_gnm_submit_done();
+}
+
+extern "C" int __wrap_sceKernelDlsym(int module, const char* name, void** address) {
+    const int result = __real_sceKernelDlsym(module, name, address);
+    if (result == 0 && name && address && *address && strcmp(name, "sceGnmSubmitDone") == 0) {
+        s_gnm_submit_done = reinterpret_cast<int (*)(void)>(*address);
+        *address = reinterpret_cast<void*>(&ps4_submit_done);
+    }
+    return result;
+}
+
 // pthread_once for every caller (--wrap): the kernel's (FreeBSD) version treats pthread_once_t
 // as a 16-byte struct, but the OpenOrbis headers - and the prebuilt libc.a (newlocale,
 // call_once, ...) - use a 4-byte int, which it overflowed. This one only uses those 4 bytes:

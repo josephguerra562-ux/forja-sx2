@@ -149,6 +149,7 @@ set(vm_sources
   pcsx2/ForjaVU1ManoNfs.cpp
   pcsx2/ForjaVU1ManoGta.cpp
   pcsx2/ForjaIopThread.cpp
+  pcsx2/ForjaParejo.cpp
   pcsx2/Patch.cpp
   pcsx2/Pcsx2Config.cpp
   pcsx2/PINE.cpp

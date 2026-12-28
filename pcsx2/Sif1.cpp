@@ -329,6 +329,7 @@ __fi void dmaSIF1()
 
 	psHu32(SBUS_F240) |= 0x4000;
 	sif1.ee.busy = true;
+	ForjaIop::SifEnviado(); // 542 in the app
 
 	CPU_SET_DMASTALL(DMAC_SIF1, false);
 	// Okay, this here is needed currently (r3644).

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "SPU2/spu2.h"
+#include "ForjaParejo.h" // 541 in the app
 #include "SPU2/defs.h"
 #include "SPU2/Debug.h"
 #include "SPU2/Dma.h"
@@ -417,7 +418,7 @@ void ForjaSPU2Submit(StereoOut32 in0, StereoOut32 in1, u16 outpos, u32 cycles)
 {
 	if (s_forja_spu2_threaded < 0)
 	{
-		s_forja_spu2_threaded = access("/data/ForjaSX2/vm-spu2-mismo-hilo", F_OK) != 0 ? 1 : 0;
+		s_forja_spu2_threaded = !ForjaParejo::On() && access("/data/ForjaSX2/vm-spu2-mismo-hilo", F_OK) != 0 ? 1 : 0;
 		ProbeLog("Audio SPU2 thread: %s (/data/ForjaSX2/vm-spu2-mismo-hilo keeps the mix on the EE thread)\n",
 			s_forja_spu2_threaded ? "the mix runs on the audio core" : "off, the mix stays on the EE thread");
 	}

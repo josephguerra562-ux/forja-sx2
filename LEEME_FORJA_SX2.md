@@ -3,7 +3,7 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
-**Lo nuevo de la 1.12:** [CAMBIOS_1.12.md](CAMBIOS_1.12.md). Lo de las anteriores: [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+**Lo nuevo de la 1.13:** [CAMBIOS_1.13.md](CAMBIOS_1.13.md). Lo de las anteriores: [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
@@ -273,7 +273,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     **Desde la 90 hay "Al vuelo"**: salta un cuadro solo cuando el GS se atrasa (cuando ya tiene dos cuadros esperando), hasta
     dos seguidos. Con "2 de 3" Dragon Ball iba a velocidad completa pero mostraba ~5 imágenes nuevas por segundo (se veía
     lento); "Al vuelo" salta lo justo, así que muestra muchas más.
-  - **Generación de cuadros:** No / Sí / **Fluida** (desde la 40). "Sí" dobla un juego estable a 30. "Fluida" rellena con un
+  - **Generación de cuadros:** No / Sí / **Fluida** (desde la 40) / **30 fijos** (desde la 1.13). "Sí" dobla un juego estable a 30. "Fluida" rellena con un
     cuadro generado cada refresco en que la tele repetiría el anterior: es para los juegos PAL (50 cuadros en una tele de
     60 Hz: sin esto, 1 de cada 5 se queda el doble) y para los que alternan entre dos velocidades, como God of War II al 27 %
     (su perfil trae "Sí"). Cuesta trabajo a la gráfica: mejor en 1x o 2x. Si el juego va lento, se pausa sola; si sin ella
@@ -281,6 +281,8 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     traerla de vuelta, ponla en No y otra vez en Sí). En los videos, "Sí" pasa a "Fluida" (desde la 65),
     salvo en los juegos PAL con la tele a 60 Hz (desde la 1.06): sus 25 imágenes por segundo no caen parejas y la imagen
     generada se notaba, así que esos videos se ven con sus propias imágenes, como sin la generación de cuadros.
+    "30 fijos" deja el juego en 30 cuadros parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz): es para los juegos que saltan entre 35 y 55.
+    Si el tuyo ya va a 50 o 60, se ve mejor en "No".
 - **Salida a 50 Hz para juegos PAL (desde la 37):** la PS4 manda la imagen a 60 Hz, y un juego PAL hace 50 cuadros por
   segundo. 50 en 60 no reparte parejo: 1 de cada 5 cuadros queda el doble en pantalla y se nota un tironcito 10 veces por
   segundo. Forja le pide 50 Hz a la PS4 al empezar un juego PAL, pero una PS4 Pro probada lo rechaza
@@ -288,7 +290,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
   - **Si la tele se queda en negro:** espera unos segundos; si no vuelve, cierra la app con el botón PS. La próxima vez
     Forja queda sola a 60 Hz (escribe `/data/ForjaSX2/vm-sin-50hz`). Para volver a probar, borra ese archivo.
   - El registro lo cuenta en las líneas `Output rate:` y `VideoOut: the TV now at ... Hz`.
-  - **Núcleos de la CPU:** Global / Normal / Plan B. Ver la sección 7.
+  - **Núcleos de la CPU:** Global / Normal / Plan B / Apoyo gráfico (el de fábrica). Ver la sección 7.
   - **Restablecer ajustes de este juego:** con X borra tus cambios de ese juego. Queda una copia `.bak`.
 - **Estados guardados (desde la 31, EXPERIMENTAL):** las filas 2 a 4 del menú L3+R3.
   - **Guardar estado:** Izq./Der. eligen la ranura (1 a 5) y X guarda ahí el momento exacto del juego (tarda ~1 s).
@@ -563,9 +565,11 @@ Forja SX2 ya no pide el séptimo núcleo (el 6), que el sistema comparte; con é
 cerraba.
 
 **Por juego:** la fila "Núcleos de la CPU" del menú L3+R3, o `Nucleos =` en `[Forja]`, cambia el reparto solo para ese juego.
-Las opciones son "Global" (usa `nucleos.txt`), "Normal" (el reparto de arriba) y "Plan B". EE, VU1, GS y Audio se mueven al
+Las opciones son "Global" (usa `nucleos.txt`), "Normal" (un reparto viejo: `EE=2, VU1=3, GS=4, Audio=5`), "Plan B" y "Apoyo gráfico" (el de fábrica, el de arriba). EE, VU1, GS y Audio se mueven al
 momento (desde la 31 también el VU1 en escenas pesadas: antes se quedaba en su núcleo viejo y chocaba con el GS).
 Algunos hilos secundarios solo cambian al volver a abrir el juego, así que para medir, reabre el juego.
+Desde la 1.13 no hace falta "Plan B" para el sonido entrecortado ni para la traba de Guitar Hero III: vuelve a "Apoyo gráfico". En Shadow of the Colossus y Bully, que traen su propio reparto,
+usa "Restablecer ajustes de este juego". Ver [CAMBIOS_1.13.md](CAMBIOS_1.13.md).
 
 ## 8. Medir una prueba
 **Desde la 1.06, dos ayudas para cualquiera:**

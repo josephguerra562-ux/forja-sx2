@@ -50,9 +50,12 @@ namespace ForjaGameProfile
 		int video_ee_rate = 1;
 		Origin video_ee_rate_origin = Origin::Global;
 		// [Forja] FrameGen: -1 not set (ajustes.ini decides), 0 off, 1 on, 2 fluid (compilation 40: every refresh the game's
-		// frames leave gets a generated one; OrbisFrameGenPacing.h).
+		// frames leave gets a generated one; OrbisFrameGenPacing.h), 3 "30 fijos" (540 in the app: ps4/core/framegen/ForjaFgCap.h).
 		int frame_gen = -1;
 		Origin frame_gen_origin = Origin::Global;
+		// 541 in the app: [Forja] Parejo, two runs that are the same (ForjaParejo.h); only from the lab's file.
+		int parejo = 0;
+		Origin parejo_origin = Origin::Global;
 		// [Forja] Nucleos: nucleos.txt's syntax on one line ("EE=1 VU1=2 GS=3 AUDIO=5 AYUDANTES=4"); empty or "global" =
 		// nucleos.txt (or the built-in cores).
 		std::string cores;
@@ -183,6 +186,9 @@ namespace ForjaGameProfile
 		// un dibujo" also joins a 256-colour texture with a 16-colour one, 2 and "Dibujo repetido" follows AA1 draws. -1: off.
 		int gs_ab_mix = -1;
 		Origin gs_ab_mix_origin = Origin::Global;
+		// 545 in the app: [Forja] GSABPorPasadas, "A/B por pasadas" (GS/GSState.cpp, ForjaAbFlush): 0 off, 1 on. -1: off.
+		int gs_ab_passes = -1;
+		Origin gs_ab_passes_origin = Origin::Global;
 		int gs_trace_front = -1;
 		Origin gs_trace_front_origin = Origin::Global;
 		// 383 in the app (test version): [Forja] GSGrabadorCompleto, "Grabador completo" (GS/Renderers/Vulkan/GSDeviceVK.h, ForjaVkRec::More):
@@ -537,6 +543,11 @@ namespace ForjaGameProfile
 		// flip thread (the 155's "Flip sin candado") instead of the GPU-side flip. Off unless the profile says.
 		int fg_free_flip = -1;
 		Origin fg_free_flip_origin = Origin::Global;
+		// 549 in the app: [Forja] FGAvisoUnico, "Un aviso por cuadro" (ps4/runtime/ps4_runtime.cpp): 1 the generated frame's submission
+		// doesn't tell the system that the frame is in, so the game's own, right after, doesn't wait for the GPU. 550: on for every game
+		// (Black at 3x with the generator, a gunfight: 17.7 and 24.0 -> 25.0 and 25.0 frames; the GS thread's wait 31-40 % -> 1.5-3 %).
+		int fg_one_notice = -1;
+		Origin fg_one_notice_origin = Origin::Global;
 		// 229 in the app: [Forja] FGPase, the generated frame's interpolation (GSDeviceVK.cpp; ps4/core/framegen/ForjaFrameGenV2.h):
 		// -1 not set ("Mezcla" since the 231), 1 the 136 pass, 2 "Generación v2", 3 "Mezcla". L3+R3 > Imagen > "Cuadros generados".
 		int fg_pass = -1;
@@ -698,6 +709,10 @@ namespace ForjaGameProfile
 			else if (v.has_factory && factory.GetIntValue("Forja", key, value))
 				*origin = Origin::Factory;
 		};
+		read_int("Parejo", &v.parejo, &v.parejo_origin); // 541 in the app
+		v.parejo = v.parejo_origin == Origin::Lab ? std::clamp(v.parejo, 0, 1) : 0; // only the lab's, for now
+		if (v.parejo > 0) // the same on every console: without the player's file, nor what the guardian turned off in this one
+			v.has_player = false;
 		read_int("VideoMode", &v.video_mode, &v.video_mode_origin);
 		read_int("VideoEECycleRate", &v.video_ee_rate, &v.video_ee_rate_origin);
 		read_int("FrameGen", &v.frame_gen, &v.frame_gen_origin);
@@ -730,6 +745,7 @@ namespace ForjaGameProfile
 		read_int("LecturasGrandes", &v.lecturas, &v.lecturas_origin); // 415 in the app
 		read_int("GSBorradoUnaVez", &v.gs_clear_once, &v.gs_clear_once_origin); // 378 in the app (test version)
 		read_int("GSABDosFormatos", &v.gs_ab_mix, &v.gs_ab_mix_origin); // 393 in the app (test version)
+		read_int("GSABPorPasadas", &v.gs_ab_passes, &v.gs_ab_passes_origin); // 545 in the app
 		read_int("GSGrabadorCompleto", &v.gs_rec_more, &v.gs_rec_more_origin); // 383 in the app (test version)
 		read_int("GSTrazaDelante", &v.gs_trace_front, &v.gs_trace_front_origin); // 378 in the app (test version)
 		read_int("GsDosHilos", &v.gs_two, &v.gs_two_origin); // 335 in the app
@@ -773,6 +789,7 @@ namespace ForjaGameProfile
 		read_int("VU1Ligero", &v.vu1_ligero, &v.vu1_ligero_origin); // 379 in the app (test version)
 		read_int("EsperasSinVueltas", &v.ee_esperas, &v.ee_esperas_origin); // 407 in the app (test version)
 		read_int("FGSinCandado", &v.fg_free_flip, &v.fg_free_flip_origin); // 221 in the app
+		read_int("FGAvisoUnico", &v.fg_one_notice, &v.fg_one_notice_origin); // 549 in the app
 		read_int("FGPase", &v.fg_pass, &v.fg_pass_origin); // 229 in the app
 		read_int("EESinPushPop", &v.ee_no_pushpop, &v.ee_no_pushpop_origin); // 222 in the app
 		read_int("EEPlzcwRapido", &v.ee_lzcnt, &v.ee_lzcnt_origin); // 173 in the app
@@ -1028,7 +1045,7 @@ namespace ForjaGameProfile
 		// 405 in the app (Joseph, 2026-12-22: what helped Bully and Shadow should help the games like them too): the IOP on its own thread
 		// (336, 360) and the VIF1's chains without the EE (344, 366) for every game whose profile says nothing. Both check themselves in each
 		// game first and go back to the EE's own way when something doesn't match. GTA San Andreas (403): 20.4 -> 23.1 FPS with no cycle skip.
-		for_every_game(v.iop_par, v.iop_par_origin, 2);
+		for_every_game(v.iop_par, v.iop_par_origin, 6); // 542 in the app: only once the EE needs it (it was 2, always)
 		for_every_game(v.iop_tope, v.iop_tope_origin, 131072);
 		for_every_game(v.vif_sinee, v.vif_sinee_origin, 2);
 		for_every_game(v.vif_sinee_espera, v.vif_sinee_espera_origin, 4000);
@@ -1039,7 +1056,7 @@ namespace ForjaGameProfile
 		for_every_game(v.vif_sinee_gif, v.vif_sinee_gif_origin, 1);
 		// 336 in the app, "IOP en paralelo": Modo seguro or the guardian's list turn it off, and while it is on the guardian can suspect it.
 		// The lab's file wins, as above.
-		v.iop_par = std::clamp(v.iop_par, -1, 5);
+		v.iop_par = std::clamp(v.iop_par, -1, 6);
 		if (v.iop_par > 0 && v.iop_par_origin != Origin::Lab)
 		{
 			if (v.safe_mode >= 1 || GuardListHas(v.guard_off, "IopParalelo"))
@@ -1094,7 +1111,7 @@ namespace ForjaGameProfile
 		if (v.video_ee_rate <= 0)
 			v.video_ee_rate = std::clamp(v.video_ee_rate, -6, 0);
 		if (v.frame_gen >= 0)
-			v.frame_gen = std::min(v.frame_gen, 2);
+			v.frame_gen = std::min(v.frame_gen, 3);
 		if (v.cpu_auto <= 0)
 			v.cpu_auto = std::clamp(v.cpu_auto, -6, 0);
 		else
@@ -1150,6 +1167,7 @@ namespace ForjaGameProfile
 		v.vu1_mano_bully = std::clamp(v.vu1_mano_bully, -1, 3); // 347 in the app
 		v.vu1_mano_shadow = std::clamp(v.vu1_mano_shadow, -1, 3); // 362 in the app
 		v.fg_free_flip = std::clamp(v.fg_free_flip, -1, 1); // 221 in the app
+		v.fg_one_notice = std::clamp(v.fg_one_notice, -1, 1); // 549 in the app
 		v.fg_pass = v.fg_pass >= 1 && v.fg_pass <= 3 ? v.fg_pass : -1; // 229 in the app; 231: 3 "Mezcla"
 		v.ee_no_pushpop = std::clamp(v.ee_no_pushpop, -1, 1); // 222 in the app
 		v.ee_lzcnt = std::clamp(v.ee_lzcnt, -1, 1); // 173 in the app
@@ -1167,6 +1185,7 @@ namespace ForjaGameProfile
 		// and with them the vertex trace in the front. Compared in ten games: 10 million packets, none different.
 		for_every_game(v.gs_two, v.gs_two_origin, 5);
 		for_every_game(v.gs_trace_front, v.gs_trace_front_origin, 2);
+		for_every_game(v.fg_one_notice, v.fg_one_notice_origin, 1); // 550 in the app
 		for_every_game(v.learn_rates, v.learn_rates_origin, 1); // 512 in the app
 		for_every_game(v.ee_needed, v.ee_needed_origin, 1); // ditto
 		// Not here: SaltoCuidaCuadros (146). God of War II without its profile, key by key (509, 2026-12-23): 34.7 frames with it, 33.8 and 36.4
@@ -1240,6 +1259,7 @@ namespace ForjaGameProfile
 		forja_guarded(v.gs_clear_once, v.gs_clear_once_origin, "GSBorradoUnaVez");
 		forja_guarded(v.gs_trace_front, v.gs_trace_front_origin, "GSTrazaDelante");
 		forja_guarded(v.gs_ab_mix, v.gs_ab_mix_origin, "GSABDosFormatos"); // 393 in the app (test version)
+		forja_guarded(v.gs_ab_passes, v.gs_ab_passes_origin, "GSABPorPasadas"); // 545 in the app
 		forja_guarded(v.gs_rec_more, v.gs_rec_more_origin, "GSGrabadorCompleto"); // 383 in the app (test version)
 		forja_guarded(v.vu1_ligero, v.vu1_ligero_origin, "VU1Ligero"); // 379 in the app (test version)
 		forja_guarded(v.ee_esperas, v.ee_esperas_origin, "EsperasSinVueltas"); // 407 in the app (test version)
@@ -1249,6 +1269,9 @@ namespace ForjaGameProfile
 		forja_guarded(v.vif_sinee, v.vif_sinee_origin, "VifCadenaSinEE", 3);
 		forja_guarded(v.gs_two, v.gs_two_origin, "GsDosHilos", 5);
 		forja_guarded(v.res_gives, v.res_gives_origin, "ResolucionCede", 1);
+		// 552 in the app: it does nothing without generated frames flipped from the flip thread (main.cpp): not a suspect there.
+		if (v.frame_gen != 0 && (v.fg_free_flip == 1 || (v.fg_free_flip < 0 && v.frame_gen == 3)))
+			forja_guarded(v.fg_one_notice, v.fg_one_notice_origin, "FGAvisoUnico", 1);
 		forja_guarded(v.learn_rates, v.learn_rates_origin, "AprenderRitmo", 1); // 512 in the app
 		forja_guarded(v.scripts_gc, v.scripts_gc_origin, "RecogerGuiones", 2); // 527 in the app
 		forja_guarded(v.ee_hand_cost, v.ee_hand_cost_origin, "EEManoCosto", 100); // 529 in the app
@@ -1266,6 +1289,46 @@ namespace ForjaGameProfile
 		if (v.crowd_every != 0 && v.crowd_every != 99) // compilation 137: 99 is "Al vuelo"
 			v.crowd_every = v.crowd_every >= 32 ? 32 : v.crowd_every >= 16 ? 16 : v.crowd_every >= 8 ? 8 : v.crowd_every >= 4 ? 4 :
 			                v.crowd_every >= 2 ? 2 : 1; // compilation 88: 16 and 32
+		if (v.parejo > 0)
+		{
+			// 541 in the app: what the clock, another thread or a measurement decides, off; the rest gives the same game (the PC's bench,
+			// Bully). A key in the lab's file stays, to try them one by one.
+			const auto fija = [](int& value, Origin& origin, int to) {
+				if (origin == Origin::Lab)
+					return;
+				value = to;
+				origin = Origin::Safe;
+			};
+			fija(v.iop_par, v.iop_par_origin, 0);
+			fija(v.disc_no_wait, v.disc_no_wait_origin, 0);
+			fija(v.code_ahead, v.code_ahead_origin, 0);
+			fija(v.vif_cadena, v.vif_cadena_origin, 0);
+			fija(v.vif_sinee, v.vif_sinee_origin, 0);
+			fija(v.vif_sinee_gif, v.vif_sinee_gif_origin, 0);
+			fija(v.vif_hilo, v.vif_hilo_origin, 0);
+			fija(v.ev_hilo, v.ev_hilo_origin, 0);
+			fija(v.cpu_auto, v.cpu_auto_origin, 0);
+			fija(v.cpu_auto_up, v.cpu_auto_up_origin, 0);
+			fija(v.frame_push, v.frame_push_origin, 0);
+			fija(v.ee_needed, v.ee_needed_origin, 0);
+			fija(v.learn_rates, v.learn_rates_origin, 0);
+			fija(v.ee_percent, v.ee_percent_origin, 0);
+			fija(v.ee_percent_50, v.ee_percent_50_origin, 0);
+			fija(v.ee_percent_can, v.ee_percent_can_origin, 0);
+			fija(v.ee_can_whole, v.ee_can_whole_origin, 0);
+			fija(v.ee_hand_cost, v.ee_hand_cost_origin, 100);
+			fija(v.free_frame, v.free_frame_origin, 0);
+			fija(v.scripts_gc, v.scripts_gc_origin, 0);
+			fija(v.anim_half_addr, v.anim_half_origin, 0);
+			fija(v.ee_vu0_lazy, v.ee_vu0_lazy_origin, 0);
+			fija(v.skip_probe, v.skip_probe_origin, 0);
+			fija(v.gs_skip, v.gs_skip_origin, 0);
+			fija(v.crowd_every, v.crowd_every_origin, 0);
+			fija(v.lecturas, v.lecturas_origin, 0);
+			fija(v.video_mode, v.video_mode_origin, 0);
+			fija(v.rec_ab, v.rec_ab_origin, 0);
+			v.learned_skip16 = -1;
+		}
 		return v;
 	}
 

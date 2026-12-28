@@ -592,6 +592,12 @@ tr: 매끄럽게
 es: Generación de cuadros:  < %s >
 tr: 프레임 생성:  < %s >
 
+es: 30 fijos
+tr: 30 고정
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: 게임을 고른 30으로 유지하고 나머지 30을 생성합니다(유럽판 50 Hz는 25와 25). 35~55로 도는 게임용이며, 이미 60으로 돌면 "아니요"가 더 보기 좋습니다.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: TV가 반복할 화면 갱신을 채웁니다 (PAL 게임, 고르지 않은 프레임).
 

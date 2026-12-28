@@ -1035,13 +1035,17 @@ void Host::OnPerformanceMetricsUpdated()
 		if (ForjaGsDos::g_key.load(std::memory_order_relaxed) == 5 && profile_interval > 0.0 &&
 			ForjaGsDos::g_want.load(std::memory_order_relaxed) == 0)
 		{
-			static double s_full = 0.0;
+			static double s_full = 0.0, s_fps_before = 0.0;
 			const double work = gs_pct_now - static_cast<double>(two_look - s_two_look) / (profile_interval * 10000000.0);
 			const double each_refresh = work * std::clamp(GetVerticalFrequency() / std::max(fps_now, 1.0), 1.0, 3.0);
 			s_full = work >= 80.0 || (work >= 70.0 && each_refresh >= 95.0) ? s_full + 1.0 : std::max(s_full - 0.25, 0.0);
 			// 515 in the app: and at once when frames are missing too. In 6 of 13 starts of Need for Speed the first window had 90-93 % of real work
 			// at 33-35 frames of 50, and the next one came 5 seconds later. No game that stays with one thread passes 81 % (2026-12-23's sessions).
-			if (s_full >= 1.7 || work >= 93.0 || (work >= 85.0 && fps_now > 0.0 && fps_now < 0.9 * GetVerticalFrequency()))
+			// 550 in the app: and at once when the game drops from its own pace. Black takes whole steps: its frames of 46 ms of GS work, over the 40
+			// it has, are shown every 60 (17.9 a second instead of 25) and the thread says 79-83 %; the second window came 5 seconds of fight later.
+			const bool dropped = work >= 75.0 && fps_now > 0.0 && fps_now < 0.85 * s_fps_before;
+			s_fps_before = fps_now;
+			if (s_full >= 1.7 || work >= 93.0 || dropped || (work >= 85.0 && fps_now > 0.0 && fps_now < 0.9 * GetVerticalFrequency()))
 			{
 				ProbeLog("GS dos hilos (335): two threads from now on, the GS thread is full (%.1f %%)\n", work);
 				ForjaGsDos::g_want.store(2, std::memory_order_relaxed);

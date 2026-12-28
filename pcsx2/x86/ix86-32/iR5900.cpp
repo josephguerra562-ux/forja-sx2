@@ -1679,6 +1679,7 @@ alignas(16) static u8 manual_counter[Ps2MemSize::TotalRam >> 12];
 // Only main RAM above the kernel, only after the game's own entry point ran, never when a reset could come (the code buffer nearly
 // full, the counting rule about to change), and one block of work past the budget at most.
 #include "common/Timer.h"
+#include "ForjaParejo.h" // 542
 #include <cstdio>
 #include <unordered_set>
 #include <vector>
@@ -2653,7 +2654,7 @@ void ForjaICacheFlushed(u32 op)
 	g_forja_fresh_flushes.fetch_add(1, std::memory_order_relaxed);
 	static auto last_scan = std::chrono::steady_clock::time_point{};
 	const auto start = std::chrono::steady_clock::now();
-	if (last_scan.time_since_epoch().count() != 0 && start - last_scan < std::chrono::milliseconds(100))
+	if (!ForjaParejo::On() && last_scan.time_since_epoch().count() != 0 && start - last_scan < std::chrono::milliseconds(100)) // 542: Parejo has no clock
 		return;
 	last_scan = start;
 	static std::vector<std::pair<u32, u32>> changed;

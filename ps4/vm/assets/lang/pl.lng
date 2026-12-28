@@ -592,6 +592,12 @@ tr: Płynna
 es: Generación de cuadros:  < %s >
 tr: Generowanie klatek:  < %s >
 
+es: 30 fijos
+tr: Stałe 30
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: Utrzymuje grę na równych 30 i generuje pozostałe 30 (25 i 25 w europejskich grach 50 Hz). Dla gier między 35 a 55; jeśli gra już działa w 60, lepiej wygląda Nie.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: Wypełnia każde odświeżenie, które TV by powtórzył (gry PAL, nierówne klatki).
 

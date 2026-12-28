@@ -97,6 +97,7 @@ namespace orbis_fg
 		static constexpr double kPauseForget = 300.0;  // a pause this long ago no longer lengthens the next one
 		static constexpr double kSettle = 2.0;         // a pause's first seconds aren't the game's speed without them yet
 		static constexpr double kFloorSeconds = 60.0;
+		static constexpr double kAfterGap = 8.0;       // 543 in the app
 		static constexpr double kCostly = 3.0;         // points of speed a pause has to win back to blame the generated frames
 		static constexpr uint32_t kSteadyStart = 7;    // vk-285-135: intervals of the window's usual length, to start generating...
 		static constexpr uint32_t kSteadyKeep = 6;     // ...and to go on
@@ -149,6 +150,16 @@ namespace orbis_fg
 		{
 			m_costly_pauses = 0;
 			m_gave_up = false;
+			// 542 in the app: nor the pause under way or what was measured with the game or the mode before.
+			m_paused_until = 0.0;
+			m_last_pause_end = 0.0;
+			m_next_pause = kFirstPause;
+			m_nofg_sum = 0.0;
+			m_nofg_n = 0;
+			m_slow = 0;
+			m_slow_sum = 0.0;
+			m_floor_until = 0.0;
+			m_gap_until = 0.0;
 			m_reset = true;
 		}
 		bool GaveUp() const { return m_gave_up; }
@@ -172,6 +183,7 @@ namespace orbis_fg
 			const bool gap = vsyncs > kGapVsyncs;
 			if (gap)
 			{
+				m_gap_until = now + kAfterGap; // 543 in the app
 				m_count = 0;
 				m_reset = true;
 			}
@@ -425,7 +437,9 @@ namespace orbis_fg
 
 			if (m_last_pause_end > 0.0 && now - m_last_pause_end >= kPauseForget)
 				m_next_pause = kFirstPause;
-			if (generated && speed < Floor(now))
+			// 543 in the app: nor the seconds after a load (a saved state's, above all): the game catches up then, with generated frames or not. Two
+			// loads in a session counted as the two pauses that turn them off for the game (Shadow of the Colossus, 2026-12-27).
+			if (generated && speed < Floor(now) && now >= m_gap_until)
 			{
 				m_slow++;
 				m_slow_sum += speed;
@@ -462,6 +476,7 @@ namespace orbis_fg
 		bool m_cpu_can_lower = false;      // 228 in the app
 		bool m_cpu_lower_at_pause = false; // ditto, at the pause's start
 		double m_credit = 0.0; // the fluid mode's refreshes not yet presented
+		double m_gap_until = 0.0; // 543 in the app: a load's slow seconds end here
 		double m_refreshes = 0.0;
 		uint32_t m_repeats = 1;
 		bool m_room = false;

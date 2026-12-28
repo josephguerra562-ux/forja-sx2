@@ -592,6 +592,12 @@ tr: 流畅
 es: Generación de cuadros:  < %s >
 tr: 帧生成：  < %s >
 
+es: 30 fijos
+tr: 锁定30
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: 让游戏稳定在30帧，再生成另外30帧（欧版50 Hz游戏为25加25）。适合35到55帧的游戏；如果已经有60帧，选否更好看。
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: 填补电视原本会重复的每次刷新（PAL 游戏、帧不均匀）。
 

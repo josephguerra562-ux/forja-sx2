@@ -592,6 +592,12 @@ tr: سلسة
 es: Generación de cuadros:  < %s >
 tr: توليد الإطارات:  < %s >
 
+es: 30 fijos
+tr: 30 ثابتة
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: يبقي اللعبة على 30 منتظمة ويولّد الـ30 الأخرى (25 و25 في الألعاب الأوروبية بتردد 50 هرتز). للألعاب بين 35 و55؛ وإن كانت تعمل على 60 فالخيار لا أفضل.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: يملأ كل تحديث كان التلفاز سيكرّره (ألعاب PAL، إطارات غير منتظمة).
 

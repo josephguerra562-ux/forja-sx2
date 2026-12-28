@@ -44,6 +44,7 @@
 #include "IconsFontAwesome.h"
 #include "fmt/format.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "ForjaParejo.h" // 541 in the app
 #if defined(PCSX2_PS4_VM_BOOT_JIT)
 void ForjaFpuC(bool to_byte); // x86/iFPU.cpp (496 in the app)
 void ForjaFpuLoaded(); // ditto
@@ -1271,6 +1272,7 @@ bool SaveState_UnzipFromDisk(const std::string& filename, Error* error)
 	}
 
 	PostLoadPrep();
+	ForjaParejo::Reinicio(); // 541 in the app
 	std::printf("[state] loaded %s: %u entries\n", filename.c_str(), count);
 	std::fflush(stdout);
 	return true;

@@ -470,7 +470,7 @@ namespace PS4GameMenu
 			g.ee_rate = std::clamp(g.ee_rate, -6, 1); // 219 in the app: 130 % too
 			g.cpu_auto = std::clamp(g.cpu_auto, -6, 0);
 			g.upscale = std::clamp(g.upscale, 1, 4);
-			g.frame_gen = std::clamp(g.frame_gen, 0, 2);
+			g.frame_gen = std::clamp(g.frame_gen, 0, 3);
 			if (std::find(std::begin(GameSkipChoices), std::end(GameSkipChoices), g.gs_skip) == std::end(GameSkipChoices))
 				g.gs_skip = 5;
 			return g;
@@ -482,7 +482,7 @@ namespace PS4GameMenu
 			static constexpr const char* cpu_auto_names[] = {N_("No"), N_("Hasta 75 %"), N_("Hasta 60 %"), N_("Hasta 50 %"), N_("Hasta 36 %"),
 				N_("Hasta 31 %"), N_("Hasta 27 %")};
 			static constexpr const char* skip_names[] = {N_("No"), N_("Al vuelo"), N_("1 de 2 rápido"), N_("2 de 3")};
-			static constexpr const char* frame_gen_names[] = {N_("No"), N_("Sí"), N_("Fluido")};
+			static constexpr const char* frame_gen_names[] = {N_("No"), N_("Sí"), N_("Fluido"), N_("30 fijos")};
 			std::string labels[GameDialogRows] = {T("Velocidad del CPU de la PS2"), T("CPU automático"), T("Saltar cuadros"),
 				T("Resolución interna"), T("Generación de cuadros (30 a 60 FPS)"), T("Volver a lo de fábrica")};
 			char upscale[32];
@@ -532,7 +532,7 @@ namespace PS4GameMenu
 					break;
 				}
 				case 3: g.upscale = std::clamp(g.upscale + delta, 1, 4); break;
-				case 4: g.frame_gen = ((g.frame_gen + delta) % 3 + 3) % 3; break;
+				case 4: g.frame_gen = ((g.frame_gen + delta) % 4 + 4) % 4; break;
 				default: return;
 			}
 			const GameSetup copy = g;
@@ -2742,13 +2742,14 @@ namespace PS4GameMenu
 			char sharpness_label[256];
 			std::snprintf(sharpness_label, sizeof(sharpness_label), TF("Nitidez:  < %s >"), T(sharpness_names[std::min(menu_state.sharpness, 4u)]));
 			// Forja SX2 (compilation 40): No, Sí (PS5SX2's, for a steady 30) and Fluida (every refresh the game leaves empty).
-			static constexpr const char* frame_gen_names[] = {N_("No"), N_("Sí"), N_("Fluida")};
+			static constexpr const char* frame_gen_names[] = {N_("No"), N_("Sí"), N_("Fluida"), N_("30 fijos")}; // 540 in the app: the fourth
 			char frame_gen_label[256];
 			std::snprintf(frame_gen_label, sizeof(frame_gen_label), TF("Generación de cuadros:  < %s >"),
-				T(frame_gen_names[std::min(menu_state.frame_gen, 2u)]));
+				T(frame_gen_names[std::min(menu_state.frame_gen, 3u)]));
 			char frame_gen_description[512];
 			std::snprintf(frame_gen_description, sizeof(frame_gen_description), TF("%s Para este juego  ·  ahora: %s"),
-				menu_state.frame_gen >= 2 ? T("Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).") :
+				menu_state.frame_gen == 3 ? T("Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.") :
+				menu_state.frame_gen == 2 ? T("Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).") :
 											T("Muestra a 60 un juego estable a 30 (experimental)."),
 				origin(menu_state.frame_gen_origin));
 			// Forja SX2 (compilation 47): "Saltar cuadros" (main.cpp, UpdateGsSkip; GSRendererPS4.cpp, VSync). 1.06: back in

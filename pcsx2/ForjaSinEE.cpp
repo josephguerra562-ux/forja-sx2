@@ -510,6 +510,16 @@ u32 Copia(u32 k, u32* buf, u32 max_words, u32 max_tags)
 		s_cc.raras[i] += b.armador.raras[i];
 	if (st != 1)
 		s_cc.falla[st & 7]++;
+	// 543 in the app: a list that points outside the memory: the game had written over the chain before it was copied. The second time in a session the
+	// game is left to go on over its chain a quarter of what it was (g_espera, 366). Need for Speed Most Wanted stopped after one (2026-12-26).
+	if (static std::atomic<u32> s_fuera{0}; st == 6 && s_fuera.fetch_add(1, std::memory_order_relaxed) + 1 == 2)
+	{
+		const u32 antes = g_espera.load(std::memory_order_relaxed);
+		if (antes > 1000000)
+			g_espera.store(1000000, std::memory_order_relaxed);
+		printf("[sinee] dos listas de este juego apuntan fuera de la memoria: la cadena espera %u ciclos como mucho (antes %u)\n", std::min(antes, 1000000u), antes);
+		fflush(stdout);
+	}
 	if (b.armador.raras[RARA_SIGNAL] && s_con_signal.fetch_add(1, std::memory_order_relaxed) + 1 == kConSignal &&
 		!s_vetada.exchange(true, std::memory_order_relaxed))
 	{

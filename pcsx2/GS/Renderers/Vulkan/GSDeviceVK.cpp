@@ -4908,7 +4908,9 @@ bool g_orbis_fg_fluid = false; // Forja SX2 (compilation 40): main.cpp, [Forja] 
 bool g_orbis_fg_movie = false; // Forja SX2 (compilation 66): main.cpp, a movie playing (no pauses for the speed)
 bool g_orbis_fg_held = false; // Forja 1.06: main.cpp, a PAL game's movie on a 59.94 Hz TV (OrbisFrameGenPacing.h, SetHeld)
 bool g_orbis_fg_gave_up = false; // Forja 1.06: off for this game, it cost speed (OrbisFrameGenPacing.h, GaveUp; main.cpp reads it)
+bool g_orbis_fg_resting = false; // 540 in the app: held, paused by the safety net, given up or failed: "30 fijos" lets the game's frames through
 bool g_forja_fg_free_flip = false; // 221 in the app: main.cpp, [Forja] FGSinCandado (above, at the flip)
+extern unsigned long long ps4_gnm_notices, ps4_gnm_notices_left_out; // 549 in the app: ps4/runtime/ps4_runtime.cpp
 bool g_forja_fg_deep = false; // 222 in the app: main.cpp, with FGSinCandado unless vm-fg-4-imagenes (above, at the flip)
 // 229 in the app, "Generación v2" (ps4/core/framegen/ForjaFrameGenV2.h): main.cpp, [Forja] FGPase (1: the 136 pass; L3+R3 > Imagen >
 // "Cuadros generados") and vm-fg-pase-viejo. Read at every game frame: the row changes it during the game.
@@ -4922,6 +4924,7 @@ std::atomic<unsigned> g_orbis_fg_restart{0}; // Forja 1.06: main.cpp, a new game
 // Compilation 136: "Cuadros generados con margen" ([Forja] FGConMargen, main.cpp) and the load it reads: the median of the last 7 vsyncs'
 // EE work against the vsync's time, in thousandths (main.cpp, ForjaSkipInstantVsync, from VMManager::Internal::Throttle).
 std::atomic<bool> g_forja_fg_margin{false};
+extern std::atomic<bool> g_forja_fg_cap; // GSRendererPS4.cpp (540 in the app: "30 fijos")
 std::atomic<unsigned> g_forja_vsync_load{0};
 std::atomic<unsigned> g_forja_vsync_debt{0}; // compilation 137: the limiter's delay, in thousandths of a vsync (main.cpp)
 
@@ -5539,6 +5542,7 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	if (!g_orbis_fg_wanted || s.failed || !m_swap_chain || !current)
 	{
 		g_orbis_fg_engaged = false;
+		g_orbis_fg_resting = s.failed; // 540 in the app
 		g_orbis_fg_active.store(false, std::memory_order_relaxed);
 		return 0;
 	}
@@ -5590,6 +5594,7 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	OrbisFrameGenLogState(s, now, ps2_hz);
 	g_orbis_fg_engaged = decision.engaged;
 	g_orbis_fg_gave_up = s.pacing.GaveUp(); // Forja 1.06
+	g_orbis_fg_resting = g_orbis_fg_held || g_orbis_fg_gave_up || s.pacing.Paused(); // 540 in the app
 
 	OrbisFrameGenDumpPoll(*this, s); // 229 in the app: vm-fg-volcado, the file once the GPU is done
 
@@ -5620,6 +5625,12 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 			have_gpu ? fmt::format("; GPU {:.2f} ms a frame ({:.2f} the optical flow), most {:.2f}", gpu_ms, flow_ms, gpu_max).c_str() : "");
 		fflush(stdout);
 		s.stat_start = now;
+#if defined(PCSX2_PS4_VM_BOOT)
+		const unsigned long long out = __atomic_exchange_n(&ps4_gnm_notices_left_out, 0, __ATOMIC_RELAXED); // 549 in the app
+		const unsigned long long given = __atomic_exchange_n(&ps4_gnm_notices, 0, __ATOMIC_RELAXED);
+		if (out > 0)
+			printf("[fg] one notice a frame (549): %.1f given and %.1f left out a second\n", given / secs, out / secs);
+#endif
 		if (s.stat_held > 0)
 			printf("[fg] %.1f generated presents a second left out: no display image was free (the game's frame would have waited)\n",
 				s.stat_held / secs);
@@ -5653,7 +5664,7 @@ u32 GSDeviceVK::OrbisFrameGenRecord(GSTexture* current, const GSVector4& src_uv,
 	// it lets go under 90 %), no frame is generated for it, so a generated frame is only ever made with time to spare. The interpolator
 	// doesn't see the frame, so the next one starts over (no neighbour). herramientas/simulaciones/simular_fg_con_margen.py: slow motion
 	// as without generated frames, with 60-85 % of today's generated frames.
-	if (g_forja_fg_margin.load(std::memory_order_relaxed))
+	if (g_forja_fg_margin.load(std::memory_order_relaxed) && !g_forja_fg_cap.load(std::memory_order_relaxed)) // 542: "30 fijos" would stay at 30 with nothing in between
 	{
 		// Compilation 137: the mean of the last 12 vsyncs (the 136's median of 7 saw "no room" where there was: God of War II, 4.6 game
 		// frames a second without a generated one at a mean use of 0.79), and the limiter's delay over 0.6 of a vsync.

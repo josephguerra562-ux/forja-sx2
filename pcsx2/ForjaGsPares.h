@@ -38,6 +38,23 @@ namespace ForjaPares
 	};
 }
 
+// 545 in the app, "A/B por pasadas" (GS/GSState.cpp, ForjaAbFlush): runs drawn in two passes, their pieces and the draws made; then the runs whose
+// slots aren't a pass and another over it, or read what's being drawn; the pairs with different triangles, and the batches a repeated
+// piece ended.
+enum ForjaAbPassCounter : int
+{
+	ForjaAbPassRuns,
+	ForjaAbPassPieces,
+	ForjaAbPassDraws,
+	ForjaAbPassRule,
+	ForjaAbPassReads,
+	ForjaAbPassMesh,
+	ForjaAbPassRepeated,
+	ForjaAbPassCount
+};
+extern std::atomic<int> g_forja_gs_ab_passes; // [Forja] GSABPorPasadas: 0 off, 1 on, 2 (lab) without the exact blend of the joined second pass
+extern u64 g_forja_ab_pass_n[ForjaAbPassCount]; // only the thread that draws touches them
+
 extern std::atomic<int> g_forja_gs_pares; // the mode: 0 off, 1 measures (checks everything, draws piece by piece), 2 on, 3 A/B by windows
 extern std::atomic<int> g_forja_gs_pares_side; // with 3: 0 as always (it only counts the pairs), 1 on
 // Only the GS thread touches these (Host::OnPerformanceMetricsUpdated runs on it too).

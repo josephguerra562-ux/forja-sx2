@@ -365,7 +365,10 @@ void* samplerThread(void*) {
     const bool on_six = affinity == 0;
     if (!on_six)
         affinity = mask ? scePthreadSetaffinity(scePthreadSelf(), mask) : 0;
-    const int priority = scePthreadSetprio(scePthreadSelf(), 300);
+    // 553 in the app: behind the sound's output (400, ThreadAffinityPS4.cpp), ahead of the mix and the rest (448). At 300, on core 6 with the sound of
+    // the plans that have AUDIO=6, the report of every 10 s left the console without sound for 26-59 ms (Shadow, Bully). It's written behind them all.
+    constexpr int kSamplePriority = 410, kReportPriority = 767;
+    const int priority = scePthreadSetprio(scePthreadSelf(), kSamplePriority);
     // Forja SX2 (compilation 98): the last run's is kept: going back to the library starts the app again, and its first second
     // erased the game's samples (F-4026, 2026-10-30).
     rename("/data/ForjaSX2/samples.log", "/data/ForjaSX2/samples-anterior.log");
@@ -373,8 +376,8 @@ void* samplerThread(void*) {
     if (fd < 0)
         return nullptr;
     char placement[160];
-    snprintf(placement, sizeof(placement), "sampler thread: cpu mask 0x%llx (result 0x%x), priority 300 (result 0x%x)\n",
-             on_six ? 1ULL << 6 : mask, affinity, priority);
+    snprintf(placement, sizeof(placement), "sampler thread: cpu mask 0x%llx (result 0x%x), priority %d (result 0x%x)\n",
+             on_six ? 1ULL << 6 : mask, affinity, kSamplePriority, priority);
     writeLine(fd, placement);
     writeModuleList(fd);
     const double start = now();
@@ -392,6 +395,7 @@ void* samplerThread(void*) {
         for (int i = 0; i < threads; i++)
             pthread_kill(g_threads[i].thread.load(std::memory_order_relaxed), kSigProf);
         if (now() - window_start >= 10.0) {
+            scePthreadSetprio(scePthreadSelf(), kReportPriority);
             writeModuleList(fd);
             for (int i = 0; i < threads; i++)
                 report(fd, g_threads[i], window_start - start);
@@ -401,6 +405,7 @@ void* samplerThread(void*) {
                 last_dump = window_start = now();
                 writeLine(fd, "(jitcode.bin and mem1.bin updated)\n");
             }
+            scePthreadSetprio(scePthreadSelf(), kSamplePriority);
         }
     }
     return nullptr;

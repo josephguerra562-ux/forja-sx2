@@ -35,6 +35,7 @@
 #include "PerformanceMetrics.h"
 #include "Patch.h"
 #include "ForjaAlchemy.h"
+#include "ForjaParejo.h" // 541 in the app
 #include "R3000A.h"
 #include "R5900.h"
 #include "Recording/InputRecording.h"
@@ -1090,6 +1091,7 @@ bool VMManager::UpdateGameSettingsLayer()
 				Console.WriteLn("Forja SX2: factory profile '%s' under the player's settings", ForjaGameProfile::FactoryPath(serial).c_str());
 			// Compilation 131: the lab's file (/data/ForjaSX2/pruebas.ini, sent by FTP for a test) wins over all of it. And "Modo seguro:
 			// Total" takes back the two hidden improvements that are PCSX2 keys: the VU1 without its clamp and the repeated refreshes.
+			ForjaParejo::Ajustes(*merged, serial); // 541 in the app
 			if (ForjaGameProfile::MergeLab(*merged))
 				Console.WriteLn("Forja SX2: lab file '%s' over the game's settings", ForjaGameProfile::LabPath().c_str());
 			int safe_mode = 0;
@@ -2496,7 +2498,7 @@ void VMManager::Internal::Throttle()
 	if (s_target_speed == 0.0f || s_use_vsync_for_timing)
 		return;
 
-	if (ForjaSkipInstantVsync && s_forja_throttle_exit != 0 && forja_entry > s_forja_throttle_exit && s_limiter_ticks_per_frame > 0)
+	if (!ForjaParejo::On() && ForjaSkipInstantVsync && s_forja_throttle_exit != 0 && forja_entry > s_forja_throttle_exit && s_limiter_ticks_per_frame > 0)
 	{
 		const double tick_ms = 1000.0 / static_cast<double>(GetTickFrequency());
 		ForjaSkipInstantVsync(static_cast<double>(forja_entry - s_forja_throttle_exit) * tick_ms,
@@ -3235,6 +3237,12 @@ void VMManager::Internal::PollInputOnCPUThread()
 {
 	Host::PumpMessagesOnCPUThread();
 	InputManager::PollSources();
+
+	if (ForjaParejo::On()) // 541 in the app: the two controllers, at this same point of every frame
+	{
+		ForjaParejo::Cuadro();
+		return;
+	}
 
 	if (EmuConfig.EnableRecordingTools)
 	{

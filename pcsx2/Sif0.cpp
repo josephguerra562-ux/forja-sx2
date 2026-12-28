@@ -334,8 +334,38 @@ __fi void SIF0Dma()
 	Sif0End();
 }
 
+static bool s_forja_held = false; // 542 in the app: sif0Interrupt
+static u64 s_forja_since = 0;
+void ForjaSif0Reinicio() { s_forja_held = false; } // 543: a new game or a loaded state
+
 __fi void  sif0Interrupt()
 {
+	// 542 in the app, "IOP en paralelo": why Guitar Hero III stopped at the memory card. SIFMAN keeps two lists of notices, in flight and pending, and
+	// swaps them each time it starts this DMA. With the IOP in its own thread the end came anywhere, also with the IOP's interrupts closed by another
+	// module that was about to send: that one saw the channel free, started its own and swapped the lists before the handler of this end had run, and the
+	// notice of the first was lost with the semaphore that waited for it. Sony's 2.05 looks at the flag of the end first; the 2.02 and 2.03 don't.
+	// So the channel is free only when the IOP can take its interrupt in this same step; 0.11 ms at the most, for code that waits with them closed.
+	// 543: one that was held when the thread went away ends its wait the same.
+	if (ForjaIop::EnHilo() || s_forja_held)
+	{
+		const bool takes = psxHu32(HW_ICTRL) != 0 && (psxRegs.CP0.n.Status & 0xFE01) >= 0x401 && (psxHu32(HW_ISTAT) & psxHu32(HW_IMASK)) == 0;
+		if (!takes && (psxHu32(HW_IMASK) & (1 << 3)))
+		{
+			if (!s_forja_held)
+			{
+				s_forja_held = true;
+				s_forja_since = psxRegs.cycle;
+				ForjaIop::g_sif0_retenidas.fetch_add(1, std::memory_order_relaxed);
+			}
+			if (psxRegs.cycle - s_forja_since < 4096)
+			{
+				PSX_INT(IopEvt_SIF0, 16);
+				return;
+			}
+			ForjaIop::g_sif0_soltadas.fetch_add(1, std::memory_order_relaxed);
+		}
+		s_forja_held = false;
+	}
 	HW_DMA9_CHCR &= ~0x01000000;
 	psxDmaInterrupt2(2);
 }

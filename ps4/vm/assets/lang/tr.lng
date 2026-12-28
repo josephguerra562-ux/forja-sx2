@@ -592,6 +592,12 @@ tr: Akıcı
 es: Generación de cuadros:  < %s >
 tr: Kare üretimi:  < %s >
 
+es: 30 fijos
+tr: Sabit 30
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: Oyunu düzenli 30'da tutar ve diğer 30'u üretir (50 Hz Avrupa oyunlarında 25 ve 25). 35 ile 55 arasında çalışan oyunlar için; zaten 60 ise Hayır daha iyi görünür.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: Televizyonun tekrarlayacağı her yenilemeyi doldurur (PAL oyunlar, düzensiz kareler).
 

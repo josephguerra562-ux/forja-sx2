@@ -76,6 +76,23 @@ namespace ForjaIop
 	// Whether a scanline matters to the IOP: its counter 1 or 3 counts them, or its counter 0 has a gate (IopCounters.cpp writes it).
 	extern std::atomic<u32> g_hblank_importa;
 
+	// 542 in the app: the ends of the SIF0's DMA that waited for the IOP's interrupts to open (Sif0.cpp), and those let go after 0.11 ms.
+	extern std::atomic<u32> g_sif0_retenidas, g_sif0_soltadas;
+	// 542 in the app: for how many windows of 5 s in a row there has been no SIF DMA with the thread on, after there were. A game's pads alone make
+	// some each frame: with the game stopped too, a module of the IOP waits for something that will not come.
+	u32 VentanasSinSif();
+	// 542 in the app: mode 6, for the games whose profile says nothing: the thread only once the EE needs it (main.cpp's UpdateIopNeeded), for the
+	// rest of the session. The random stops of the 1.12 (God Hand, Gran Turismo 4, Guitar Hero III) came with the thread, and in most games the EE
+	// has time to spare: nothing was gained there.
+	extern std::atomic<bool> g_hace_falta;
+	// 542 in the app: the thread did something that stops games: main.cpp writes it down for the next start.
+	extern std::atomic<bool> g_dejar_marca;
+	// 542 in the app: the EE sent something to the IOP (a SIF1 DMA): for 1 ms of game the IOP follows it closely. A second call to the same RPC server
+	// before the IOP took the first links that server's queue to itself, and the IOP answers for ever.
+	void SifEnviado();
+	void ReinicioDelIop(); // 542 in the app: the EE is about to restart the IOP with other modules: its boot in the EE's thread, as the console's
+	void EscribirParada(); // the log of a stopped game: the SIF's registers and SIFMAN's lists of notices
+
 	void JuntarLento(Sitio sitio);
 	void AtenderLento(Sitio sitio);
 	bool EstoyEnElHilo();
@@ -122,6 +139,7 @@ namespace ForjaIop
 	bool QuiereNucleo();
 
 	void Avisar(Aviso aviso); // from the IOP's thread
+	void AvisarDma(Aviso aviso, u32 madr, u32 bcr); // ditto, a SIF DMA: counted if its registers aren't the same when the EE does it (540 in the app)
 	void Pausar(); // ditto: stop the game (it ends its turn there)
 	void Tocado(); // from the EE: the IOP has something to look at now (an interrupt, an event)
 	// 539 in the app: a command to a memory card (Sio2.cpp, in whichever thread the IOP runs). Guitar Hero III stopped for good at "checking

@@ -14,6 +14,7 @@
 #include "Host.h"
 #include "R3000A.h"
 #include "Common.h"
+#include "ForjaParejo.h" // 541 in the app
 #include "IopBios.h"
 #include "IopHw.h"
 #include "IopDma.h"
@@ -174,12 +175,17 @@ static std::string cdvdGetNVRAMPath()
 	return Path::ReplaceExtension(BiosPath, "nvm");
 }
 
+static bool s_nvram_lent = false; // 542 in the app: the factory's, for this game: never written over the player's
+
 void cdvdLoadNVRAM()
 {
+	s_nvram_lent = ForjaParejo::On();
 	Error error;
 	const std::string nvmfile = cdvdGetNVRAMPath();
 	auto fp = FileSystem::OpenManagedCFileTryIgnoreCase(nvmfile.c_str(), "rb", &error);
-	if (!fp || std::fread(s_nvram, sizeof(s_nvram), 1, fp.get()) != 1)
+	if (s_nvram_lent) // 541 in the app: each console has its own
+		cdvdCreateNewNVM();
+	else if (!fp || std::fread(s_nvram, sizeof(s_nvram), 1, fp.get()) != 1)
 	{
 		ERROR_LOG("Failed to open or read NVRAM at {}: {}", Path::GetFileName(nvmfile), error.GetDescription());
 		cdvdCreateNewNVM();
@@ -218,6 +224,8 @@ void cdvdLoadNVRAM()
 
 void cdvdSaveNVRAM()
 {
+	if (s_nvram_lent) // 541 in the app; 542: also once Parejo is closed
+		return;
 	Error error;
 	const std::string nvmfile = cdvdGetNVRAMPath();
 	auto fp = FileSystem::OpenManagedCFileTryIgnoreCase(nvmfile.c_str(), "r+b", &error);
@@ -1008,7 +1016,7 @@ void cdvdReset()
 		gmtime_r(&input_time, &input_tm);
 #endif
 	}
-	else if (g_InputRecording.isActive())
+	else if (g_InputRecording.isActive() || ForjaParejo::On()) // 541 in the app
 	{
 		// Default input recording value (2020-03-04 00:00:00) if manual RTC is off. Well beyond any PS2 game's release date.
 		// Some games require a valid date in terms of when the PS2 / game actually came out (see: MGS3).

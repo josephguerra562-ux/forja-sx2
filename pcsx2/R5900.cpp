@@ -44,6 +44,7 @@
 #define fflush(f) ((void)0)
 
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "ForjaParejo.h" // 541 in the app
 
 #include "fmt/format.h"
 
@@ -103,6 +104,7 @@ void ForjaFpuLoaded(); // ditto
 void cpuReset()
 {
 	ForjaIop::Reinicio(true); // 336 in the app
+	ForjaParejo::Reinicio(); // 541 in the app
 	std::memset(&cpuRegs, 0, sizeof(cpuRegs));
 	std::memset(&fpuRegs, 0, sizeof(fpuRegs));
 	std::memset(&tlb, 0, sizeof(tlb));

@@ -13335,10 +13335,28 @@ int GSRendererHW::ForjaRepCompare(const ForjaRepSlot& s, const ForjaRepNow& n, G
 		m_conf.rt != rt->m_texture || m_conf.ds != (ds ? ds->m_texture : nullptr) || m_conf.tex2 || m_conf.pal2)
 		return -2 - StTargets;
 	// TEX0's addresses and the palette's load mode are not in the key: they can differ.
+	// 543 in the app: nor the bits the GS doesn't have (TEXA, TEST and ZBUF; the key has the others). A game that leaves something else in them had the short
+	// way off for the whole session after one draw: Ace Combat (13,000 repeated draws a second the long way), Budokai 3, Over the Hedge (2026-12-26).
 	const auto ctx_same = [](HWCachedCtx x, HWCachedCtx y) {
-		x.TEX0.U64 &= ~kForjaRepTex0Live;
-		y.TEX0.U64 &= ~kForjaRepTex0Live;
-		return std::memcmp(&x, &y, sizeof(HWCachedCtx)) == 0;
+		u64 raw[6];
+		const u64 all[6] = {x.TEX0.U64 ^ y.TEX0.U64, x.TEXA.U64 ^ y.TEXA.U64, x.CLAMP.U64 ^ y.CLAMP.U64, x.TEST.U64 ^ y.TEST.U64, x.FRAME.U64 ^ y.FRAME.U64,
+			x.ZBUF.U64 ^ y.ZBUF.U64};
+		static_assert(sizeof(HWCachedCtx) == sizeof(all));
+		static constexpr u64 counts[6] = {~kForjaRepTex0Live, TEXA_REG_MASK, ~0ull, 0xffffffffull, ~0ull, 0x1ffffffffull};
+		u64 any = 0;
+		for (u32 i = 0; i < 6; i++)
+			any |= raw[i] = all[i] & counts[i];
+		if (any == 0) [[likely]]
+			return true;
+		static u32 s_told = 0;
+		if (s_told < 4)
+		{
+			s_told++;
+			ProbeLog("GS repeated draw (543): the registers differ: tex0=%llx texa=%llx clamp=%llx test=%llx frame=%llx zbuf=%llx\n", static_cast<unsigned long long>(raw[0]),
+				static_cast<unsigned long long>(raw[1]), static_cast<unsigned long long>(raw[2]), static_cast<unsigned long long>(raw[3]),
+				static_cast<unsigned long long>(raw[4]), static_cast<unsigned long long>(raw[5]));
+		}
+		return false;
 	};
 	if (!ctx_same(s.ctx_pre, n.ctx_pre))
 		return -2 - StCtxPre;

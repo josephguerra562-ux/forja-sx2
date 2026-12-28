@@ -592,6 +592,12 @@ tr: Flüssig
 es: Generación de cuadros:  < %s >
 tr: Bildgenerierung:  < %s >
 
+es: 30 fijos
+tr: Feste 30
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: Hält das Spiel bei gleichmäßigen 30 und erzeugt die anderen 30 (25 und 25 bei europäischen 50-Hz-Spielen). Für Spiele zwischen 35 und 55; läuft es schon mit 60, sieht Nein besser aus.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: Füllt jedes Bild, das der Fernseher wiederholen würde (PAL-Spiele, ungleichmäßige Bilder).
 

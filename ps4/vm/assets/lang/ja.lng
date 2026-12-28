@@ -592,6 +592,12 @@ tr: スムーズ
 es: Generación de cuadros:  < %s >
 tr: フレーム生成：  < %s >
 
+es: 30 fijos
+tr: 30固定
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: ゲームを安定した30に保ち、残りの30を生成します（欧州版50 Hzは25と25）。35〜55で動くゲーム向け。すでに60で動くなら「いいえ」の方がきれいです。
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: テレビが繰り返すはずのリフレッシュを埋めます（PALのゲーム、不揃いなフレーム）。
 

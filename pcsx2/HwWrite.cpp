@@ -168,6 +168,8 @@ void _hwWrite32( u32 mem, u32 value )
 
 				mcase(SBUS_F230):
 					ForjaIop::Quitar(&psHu32(mem), value);
+					if (value & 0x40000) // 542 in the app: "the IOP is up" cleared: it is about to be restarted (sceSifResetIop)
+						ForjaIop::ReinicioDelIop();
 				return;
 
 				mcase(SBUS_F240):

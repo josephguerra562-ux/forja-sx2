@@ -189,7 +189,7 @@ void psxDma9(u32 madr, u32 bcr, u32 chcr)
 	// 336 in the app: from the IOP's thread, the EE does it (it writes the EE's memory), at its next event test.
 	if (ForjaIop::SoyElIop()) [[unlikely]]
 	{
-		ForjaIop::Avisar(ForjaIop::kAvisoDma9);
+		ForjaIop::AvisarDma(ForjaIop::kAvisoDma9, HW_DMA9_TADR, *reinterpret_cast<const u32*>(iopPhysMem(HW_DMA9_TADR))); // 542: SIF0 starts from its tag
 		return;
 	}
 
@@ -213,7 +213,7 @@ void psxDma10(u32 madr, u32 bcr, u32 chcr)
 	// 336 in the app: from the IOP's thread, the EE does it (it writes the EE's memory), at its next event test.
 	if (ForjaIop::SoyElIop()) [[unlikely]]
 	{
-		ForjaIop::Avisar(ForjaIop::kAvisoDma10);
+		ForjaIop::AvisarDma(ForjaIop::kAvisoDma10, madr, bcr);
 		return;
 	}
 

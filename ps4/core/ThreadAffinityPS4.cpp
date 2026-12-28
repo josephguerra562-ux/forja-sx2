@@ -174,6 +174,7 @@ namespace PS4ThreadAffinity
 	constexpr int WORKER_PRIORITY = 448;
 	constexpr int HELPER_PRIORITY = 767;
 	constexpr int DEFAULT_PRIORITY = 700;
+	constexpr int AUDIO_OUT_PRIORITY = 400; // 542
 
 	static bool PriorityEnabled()
 	{
@@ -208,13 +209,35 @@ namespace PS4ThreadAffinity
 			std::fflush(stdout);
 			return;
 		}
-		// (335: the GS's front thread shares its core with the audio's, which goes first)
+		// (335: the GS's front thread shares its core with the audio's; only with PRIORIDAD=1 does that go first: KeepAudioOut)
 		ApplyPriority(role, std::strcmp(role, "GSDELANTE") == 0 ? WORKER_PRIORITY + 1 : WORKER_PRIORITY);
 
 		const int requested = core;
 		core = ResolveCore(role, core);
-		const unsigned long long mask = 1ULL << core;
-		const int result = scePthreadSetaffinity(scePthreadSelf(), mask);
+		unsigned long long mask = 1ULL << core;
+		int result = scePthreadSetaffinity(scePthreadSelf(), mask);
+		if (result != 0 && core == 6) // 542 in the app: the system's share of core 6 isn't there on every console
+		{
+			// 543: a core no role of the plan names (5 is the GS's in the profiles that have the sound on 6), or the helpers'.
+			static const char* const roles[] = {"EE", "VU1", "GS", "GSDELANTE", "GRABAR", "IOP", "VIF", "AYUDANTES"};
+			const int denied = result;
+			const int helpers = ResolveCore("AYUDANTES", -1);
+			core = helpers >= 0 && helpers < 6 ? helpers : 5;
+			for (int c = 5; c >= 0; c--)
+			{
+				bool named = false;
+				for (const char* other : roles)
+					named = named || ResolveCore(other, -1) == c;
+				if (!named)
+				{
+					core = c;
+					break;
+				}
+			}
+			ProbeLog("PS4 thread affinity: %s can't go to core 6 (0x%x): %d\n", role, denied, core);
+			mask = 1ULL << core;
+			result = scePthreadSetaffinity(scePthreadSelf(), mask);
+		}
 		// (AI-assisted) Core placement needs proper testing across base/Pro consoles.
 		ProbeLog("PS4 thread affinity: %s core=%d%s%s mask=0x%llx sce_result=0x%x\n", role, core,
 			core != requested ? " " : "", core != requested ? PlanSource() : "", mask, result);
@@ -234,6 +257,24 @@ namespace PS4ThreadAffinity
 			ProbeLog("PS4 sampler: %s registered\n", role);
 			std::fflush(stdout);
 		}
+	}
+
+	// 542 in the app: the thread that hands the console its 10.7 ms blocks. In a report of Dragon Ball on a Slim (1.11) it gave 5-20 % fewer than it
+	// had to, at 100 % of the speed and with the queue full: with "Apoyo gráfico" the GS's front thread is on its core with the same priority. It
+	// works some microseconds per block, so it goes ahead of everything there. /data/ForjaSX2/vm-audio-sin-prioridad leaves it as it was.
+	void KeepAudioOut()
+	{
+		static thread_local bool t_placed = false;
+		if (t_placed && t_pinned_generation == s_plan_generation.load(std::memory_order_relaxed))
+			return;
+		t_placed = true;
+		PinCurrentThread("Audio", 5);
+		static const bool s_plain = access("/data/ForjaSX2/vm-audio-sin-prioridad", F_OK) == 0;
+		if (!IsEnabled() || s_plain)
+			return;
+		const int result = scePthreadSetprio(scePthreadSelf(), AUDIO_OUT_PRIORITY);
+		ProbeLog("PS4 thread priority: AudioOut prio=%d sce_result=0x%x\n", AUDIO_OUT_PRIORITY, result);
+		std::fflush(stdout);
 	}
 
 	void PlaceCurrentThreadAsGsFront(int core)
@@ -298,11 +339,8 @@ namespace PS4ThreadAffinity
 		std::fflush(stdout);
 	}
 
-	int PinCurrentThreadToRecorder()
+	static int RecorderCore()
 	{
-		if (!IsEnabled())
-			return -1;
-		ApplyPriority("GRABAR", WORKER_PRIORITY);
 		int core = ResolveCore("GRABAR", -1);
 		if (core < 0 || core > 5)
 		{
@@ -314,9 +352,18 @@ namespace PS4ThreadAffinity
 				if (c != ee && c != vu1 && c != gs && c != audio && c != helpers)
 					core = c;
 			}
-			if (core < 0)
-				return -1;
 		}
+		return core;
+	}
+
+	int PinCurrentThreadToRecorder()
+	{
+		if (!IsEnabled())
+			return -1;
+		ApplyPriority("GRABAR", WORKER_PRIORITY);
+		const int core = RecorderCore();
+		if (core < 0)
+			return -1;
 		const int result = scePthreadSetaffinity(scePthreadSelf(), 1ULL << core);
 		ProbeLog("PS4 thread affinity: GS recorder core=%d sce_result=0x%x\n", core, result);
 		std::fflush(stdout);
@@ -339,6 +386,18 @@ namespace PS4ThreadAffinity
 			}
 			if (core < 0)
 				core = (helpers >= 0 && helpers <= 5) ? helpers : 4;
+			// 543 in the app: "Normal" and the built-in cores have two free, 0 and 1: not the recorder's, which held the copy back (VifPriority).
+			if (helpers < 0 && core == RecorderCore())
+			{
+				for (int c = core + 1; c < 6; c++)
+				{
+					if (c != ee && c != vu1 && c != gs && c != audio)
+					{
+						core = c;
+						break;
+					}
+				}
+			}
 		}
 		return core;
 	}
@@ -386,7 +445,19 @@ namespace PS4ThreadAffinity
 	// 356 in the app: the VIF1's copy thread is late and the EE waits for it: a worker's priority while it finishes (from any thread).
 	static std::atomic<void*> s_vif_thread{nullptr};
 	static std::atomic<bool> s_vif_shares{false}; // 366 in the app
-	static int VifPriority() { return s_vif_shares.load(std::memory_order_acquire) ? DEFAULT_PRIORITY : HELPER_PRIORITY; }
+	// 542 in the app: with "Plan B", "Normal" and the built-in cores the copy is on the recorder's core (0), and behind it: it took 2-7 times longer, the
+	// game went on over a chain that was not copied yet, and Need for Speed Most Wanted stopped (2026-12-26). Just ahead of it there.
+	static int VifPriority()
+	{
+		if (s_vif_shares.load(std::memory_order_acquire))
+			return DEFAULT_PRIORITY;
+		// Without AYUDANTES the helpers (the disc reader, the log writer, the GS flip) go on cores 0 and 1 too: never ahead of those (the 197's hang).
+		if (ResolveCore("AYUDANTES", -1) < 0)
+			return DEFAULT_PRIORITY;
+		if (VifCore() != RecorderCore())
+			return HELPER_PRIORITY;
+		return (PriorityEnabled() ? WORKER_PRIORITY : DEFAULT_PRIORITY) - 10; // 543: the recorder's is the workers' with PRIORIDAD=1
+	}
 	bool VifSharesIop() { return s_vif_shares.load(std::memory_order_relaxed); }
 	void YieldCore() { scePthreadYield(); }
 	void HurryVif(bool hurry)
@@ -407,17 +478,21 @@ namespace PS4ThreadAffinity
 		if (!IsEnabled())
 			return -1;
 		s_vif_thread.store(scePthreadSelf(), std::memory_order_release);
+		t_pinned_generation = s_plan_generation.load(std::memory_order_acquire); // 542: RepinVifIfPlanChanged
 		// 198 in the app: the lowest priority always (not only with PRIORIDAD=1), and the core the GS recorder picks (the first one no
 		// worker and no helper has: core 0 with the usual plan, ~3 % busy). The 195-197 put it on the helpers' core above their
 		// priority: the disc reader, the log writer and the GS flip waited for it (the 197's hang). VIF=<core> in nucleos.txt still rules.
-		const int prio = VifPriority();
-		const int prio_result = scePthreadSetprio(scePthreadSelf(), prio);
+		int prio = VifPriority();
+		int prio_result = scePthreadSetprio(scePthreadSelf(), prio);
+		for (int now = VifPriority(); now != prio; now = VifPriority()) // 543: the EE's thread may share the core with the IOP right now (ShareVifCore)
+			prio_result = scePthreadSetprio(scePthreadSelf(), prio = now);
 		const int core = VifCore();
 		const int result = scePthreadSetaffinity(scePthreadSelf(), 1ULL << core);
 		ProbeLog("PS4 thread affinity: VIF core=%d prio=%d (sce_result 0x%x) sce_result=0x%x\n", core, prio, prio_result, result);
 		// 199 in the app: the sampling profiler's fourth thread (EE, VU1, GS and this one), with vm-sampler.
-		if (SamplerWanted())
+		if (!t_sampler_registered && SamplerWanted())
 		{
+			t_sampler_registered = true;
 			ps4_sampler_register_thread("VIF");
 			ps4_sampler_start();
 			ProbeLog("PS4 sampler: VIF registered\n");
@@ -451,6 +526,12 @@ namespace PS4ThreadAffinity
 	{
 		if (t_pinned_generation != s_plan_generation.load(std::memory_order_relaxed))
 			PinCurrentThread(role, core);
+	}
+
+	void RepinVifIfPlanChanged() // 542 in the app: its core and its priority follow a plan changed in the menu
+	{
+		if (t_pinned_generation != s_plan_generation.load(std::memory_order_relaxed))
+			PinCurrentThreadToVif();
 	}
 
 	void RepinHelperIfPlanChanged(const char* role)

@@ -592,6 +592,12 @@ tr: Fluida
 es: Generación de cuadros:  < %s >
 tr: Geração de quadros:  < %s >
 
+es: 30 fijos
+tr: 30 fixos
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: Mantém o jogo em 30 constantes e gera os outros 30 (25 e 25 nos europeus a 50 Hz). Para jogos que ficam entre 35 e 55; se já roda a 60, fica melhor em Não.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: Preenche cada atualização que a TV repetiria (jogos PAL, quadros irregulares).
 

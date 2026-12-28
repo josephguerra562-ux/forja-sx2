@@ -552,7 +552,11 @@ static __fi void Sio0TestEvent(IopEventId n)
 
 static __fi void _psxTestInterrupts()
 {
-	IopTestEvent(IopEvt_SIF0,		sif0Interrupt);	// SIF0
+	// 543 in the app: with the IOP in its own thread, after the others: sif0Interrupt frees the channel only when its interrupt is the next one taken, and
+	// one of the others may raise its own in this step.
+	const bool forja_sif0_last = ForjaIop::EnHilo();
+	if (!forja_sif0_last)
+		IopTestEvent(IopEvt_SIF0,	sif0Interrupt);	// SIF0
 	IopTestEvent(IopEvt_SIF1,		sif1Interrupt);	// SIF1
 	IopTestEvent(IopEvt_SIF2,		sif2Interrupt);	// SIF2
 	Sio0TestEvent(IopEvt_SIO);
@@ -574,6 +578,8 @@ static __fi void _psxTestInterrupts()
 		IopTestEvent(IopEvt_DEV9,		dev9Interrupt);
 		IopTestEvent(IopEvt_USB,		usbInterrupt);
 	}
+	if (forja_sif0_last)
+		IopTestEvent(IopEvt_SIF0,	sif0Interrupt);
 }
 
 __ri void iopEventTest()

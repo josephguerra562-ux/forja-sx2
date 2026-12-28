@@ -592,6 +592,12 @@ tr: Smooth
 es: Generación de cuadros:  < %s >
 tr: Frame generation:  < %s >
 
+es: 30 fijos
+tr: Locked 30
+
+es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
+tr: Keeps the game at an even 30 and generates the other 30 (25 and 25 in European 50 Hz games). For games that run between 35 and 55; if it already runs at 60, No looks better.
+
 es: Rellena cada refresco que la tele repetiría (juegos PAL, cuadros desparejos).
 tr: Fills every refresh the TV would repeat (PAL games, uneven frames).
 

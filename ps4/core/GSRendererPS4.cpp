@@ -29,6 +29,7 @@
 #include "IconsFontAwesome.h"
 #include "ps4/core/ForjaSkipGuard.h"
 #include "ps4/core/ForjaFlipThread.h" // 223 in the app, "Generado de una vez"
+#include "ps4/core/framegen/ForjaFgCap.h" // 540 in the app, "30 fijos"
 
 #include <algorithm>
 #include <array>
@@ -178,6 +179,10 @@ static u32 s_forja_pace_run = 0;
 // EE thread empties with exchange). The frame pacing counts every frame of the game, drawn or not: left_out says how many weren't drawn.
 // Both on the GS thread, never reset.
 static u32 s_forja_left_out_total = 0, s_forja_left_out_logged = 0;
+// 540 in the app, "30 fijos" ([Forja] FrameGen = 3; ForjaFgCap.h): asked for (main.cpp, ApplyGameProfile), and holding the game's frames now
+// (UIVM.cpp's FPS box). The grid is the GS thread's.
+std::atomic<bool> g_forja_fg_cap{false}, g_forja_fg_cap_on{false};
+static orbis_fg::Cap s_forja_cap;
 
 void ForjaLogFramePacing()
 {
@@ -197,6 +202,13 @@ void ForjaLogFramePacing()
 	const u32 top = *std::max_element(counts, counts + 6);
 	ProbeLog("Frame pacing: game frames that lasted 1/2/3/4/5/6+ vsyncs: %u %u %u %u %u %u (even: %.0f %%) left_out=%u\n", counts[0],
 		counts[1], counts[2], counts[3], counts[4], counts[5], 100.0 * top / frames, left_out);
+	if (g_forja_fg_cap.load(std::memory_order_relaxed)) // 540 in the app
+	{
+		u32 shown, waited, dropped;
+		s_forja_cap.Take(&shown, &waited, &dropped);
+		ProbeLog("30 fijos (540): %s; shown %u of %u game frames, %u waited a vsync, %u not shown\n",
+			g_forja_fg_cap_on.load(std::memory_order_relaxed) ? "holding" : "letting them through", shown, frames, waited, dropped);
+	}
 }
 
 // 321 in the app: the frames left out so far, for the session's summary (HostVM.cpp, on the GS thread too).
@@ -945,6 +957,9 @@ std::atomic<u32> g_forja_presents{0}; // every frame shown in a game, the game's
 // presented in its place; at a new frame the generated one goes first and the game's own on the next refresh.
 extern bool g_orbis_fg_wanted;
 extern bool g_orbis_fg_engaged;
+extern int ps4_gnm_more_soon; // 549 in the app: ps4/runtime/ps4_runtime.cpp
+std::atomic<bool> g_forja_fg_one_notice{false}; // ...[Forja] FGAvisoUnico (main.cpp)
+extern bool g_orbis_fg_resting, g_orbis_fg_movie; // GSDeviceVK.cpp (540 in the app: "30 fijos")
 u32 OrbisVkFrameGenRecord(GSTexture* current, const GSVector4& src_uv, const GSVector4& draw_rect, PresentShader shader, float shader_time,
 	Filter filter, u32 vsyncs, u32 already, double ps2_hz, float speed, bool nominal);
 void OrbisVkFrameGenDraw();
@@ -1095,10 +1110,10 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 
 	const int fb_sprite_blits = g_perfmon.GetDisplayFramebufferSpriteBlits();
 	const bool fb_sprite_frame = (fb_sprite_blits > 0);
+	bool pace_new_frame = true; // 540 in the app: "30 fijos" asks too
 
 	// Forja SX2 (compilation 65): the frame pacing meter (ForjaLogFramePacing): how many PS2 vsyncs each frame of the game lasted.
 	{
-		bool pace_new_frame = true;
 		switch (PerformanceMetrics::GetInternalFPSMethod())
 		{
 			case PerformanceMetrics::InternalFPSMethod::GSPrivilegedRegister:
@@ -1131,7 +1146,31 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 	// made at every refresh and only its presentation was left out.
 	bool forja_repeat_skipped = false;
 #if !defined(PCSX2_GS_RENDERER_PROBE)
-	if ((GSConfig.SkipDuplicateFrames || fg_skips_repeats) && !GSCapture::IsCapturingVideo())
+	// 540 in the app, "30 fijos" (ForjaFgCap.h): while frames may be generated, and not in a movie (30 at most by itself, and in the fluid
+	// mode) nor while they rest (the safety net's pause, given up, held): the game would stay at 30 with nothing in between.
+	// 542: nor at a speed where none is generated ("Límite de velocidad": Sin límite).
+	const float fg_target = VMManager::GetTargetSpeed();
+	const bool fg_nominal = VMManager::GetLimiterMode() == LimiterModeType::Nominal && fg_target > 0.5f && fg_target < 1.35f && // compilation 101: at the 130 % of Límite de velocidad too (fg_speed below is relative to it)
+	                        !GSCapture::IsCapturingVideo();
+	const bool forja_cap = g_forja_fg_cap.load(std::memory_order_relaxed) && g_orbis_fg_wanted && !g_orbis_fg_resting && !g_orbis_fg_movie &&
+		PerformanceMetrics::GetInternalFPSMethod() != PerformanceMetrics::InternalFPSMethod::None && fg_nominal;
+	const orbis_fg::Cap::Turn forja_turn = s_forja_cap.Vsync(forja_cap, pace_new_frame);
+	g_forja_fg_cap_on.store(forja_cap, std::memory_order_relaxed);
+	if (forja_cap)
+	{
+		// A picture that doesn't change is still shown now and then, as below. Every refresh is composed (Merge), so an interlaced game's
+		// fields are all there.
+		if (forja_turn == orbis_fg::Cap::Turn::Wait && m_skipped_duplicate_frames < MAX_SKIPPED_DUPLICATE_FRAMES)
+		{
+			m_skipped_duplicate_frames++;
+			skip_frame = true;
+		}
+		else
+		{
+			m_skipped_duplicate_frames = 0;
+		}
+	}
+	else if ((GSConfig.SkipDuplicateFrames || fg_skips_repeats) && !GSCapture::IsCapturingVideo())
 	{
 		bool is_unique_frame;
 		switch (PerformanceMetrics::GetInternalFPSMethod())
@@ -1286,6 +1325,10 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			g_forja_gs_skip_stats[5].fetch_add(1, std::memory_order_relaxed);
 	}
 
+#if !defined(PCSX2_GS_RENDERER_PROBE)
+	if (skip_frame && forja_turn == orbis_fg::Cap::Turn::Show) // 540 in the app: Saltar cuadros hid it
+		s_forja_cap.Again();
+#endif
 	// 147 in the app: with an interlaced output (SMODE2.INT) every refresh is the other field, and the deinterlacers that keep a picture
 	// (weave, blend: GSDevice::Interlace weaves this field's lines into m_weavebob, the other field's lines stay as they were)
 	// need each refresh made. Compilation 130 left out the Merge of a refresh "Refrescos sin repetir" leaves out: that field's lines then
@@ -1390,6 +1433,8 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			default:
 				break;
 		}
+		if (forja_cap) // 540 in the app: the frame shown now may be the one that came a vsync ago
+			fg_new_frame = forja_turn == orbis_fg::Cap::Turn::Show;
 		if (current && !blank_frame && g_orbis_fg_wanted && fg_new_frame)
 		{
 			const float fg_time = static_cast<float>(
@@ -1398,9 +1443,6 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 			const u32 fg_already = s_orbis_fg_presents;
 			s_orbis_fg_vsyncs = 0;
 			s_orbis_fg_presents = 0;
-			const float fg_target = VMManager::GetTargetSpeed();
-			const bool fg_nominal = VMManager::GetLimiterMode() == LimiterModeType::Nominal && fg_target > 0.5f && fg_target < 1.35f && // compilation 101: at the 130 % of Límite de velocidad too (fg_speed below is relative to it)
-			                        !GSCapture::IsCapturingVideo();
 			const float fg_speed = fg_target > 0.0f ? PerformanceMetrics::GetSpeed() / fg_target : PerformanceMetrics::GetSpeed();
 			const u32 generated_presents = OrbisVkFrameGenRecord(current, src_uv, draw_rect, s_tv_shader_indices[GSConfig.TVShader],
 				fg_time, BilnIf(GSConfig.LinearPresent != GSPostBilinearMode::Off), fg_vsyncs, fg_already, GetVerticalFrequency(),
@@ -1416,6 +1458,9 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 				}
 				s_orbis_fg_guard = 1;
 			}
+			// 549 in the app: the game's own frame follows at once, and its submission gives the system the frame's notice.
+			__atomic_store_n(&ps4_gnm_more_soon, generated_presents > 0 && g_forja_fg_one_notice.load(std::memory_order_relaxed) ? 1 : 0,
+				__ATOMIC_RELEASE);
 			// 223 in the app, "Generado de una vez": with the flip thread holding it (ForjaFlipThread::hold_mode), a generated frame
 			// that gets several refreshes is presented once, one submission of the GS instead of one per refresh.
 			if (generated_presents > 1 && ForjaFlipThread::hold_mode.load(std::memory_order_relaxed))
@@ -1440,6 +1485,7 @@ void GSRenderer::VSync(u32 field, bool registers_written, bool idle_frame)
 					g_forja_presents.fetch_add(1, std::memory_order_relaxed);
 				}
 			}
+			__atomic_store_n(&ps4_gnm_more_soon, 0, __ATOMIC_RELEASE); // 549
 		}
 #endif
 

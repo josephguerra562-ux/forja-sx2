@@ -5,6 +5,7 @@
 #include "Host/AudioStream.h"
 #include "common/Error.h"
 #include "common/Threading.h"
+#include "common/Timer.h"
 #include "3rdparty/cubeb/subprojects/speex/speex_resampler.h"
 
 #include <algorithm>
@@ -54,6 +55,9 @@ namespace
 		std::atomic<u64> refill_pending{0};
 		std::atomic<u32> underruns{0}, cushion_q4{4};
 		std::atomic<u64> concealed{0};
+		std::atomic<u64> port_gaps{0}, port_gap_us{0}; // 542
+		std::atomic<s64> port_lost_us{0}; // 543
+		std::atomic<u32> port_longest_us{0};
 		std::atomic<u32> queue_min{0}, queue_max{0};
 		std::atomic<u32> peak_q15{0}, rms_q15{0};
 		std::atomic<u64> invalid_samples{0}, clipped_samples{0};
@@ -123,6 +127,10 @@ namespace
 			s_output.paused.store(0, std::memory_order_relaxed);
 			s_output.refill_pending.store(0, std::memory_order_relaxed);
 			s_output.underruns.store(0, std::memory_order_relaxed);
+			s_output.port_gaps.store(0, std::memory_order_relaxed);
+			s_output.port_gap_us.store(0, std::memory_order_relaxed);
+			s_output.port_lost_us.store(0, std::memory_order_relaxed);
+			s_output.port_longest_us.store(0, std::memory_order_relaxed);
 			s_output.cushion_q4.store(4, std::memory_order_relaxed);
 			s_output.concealed.store(0, std::memory_order_relaxed);
 			s_output.queue_min.store(0, std::memory_order_relaxed);
@@ -343,7 +351,11 @@ namespace
 		void Run()
 		{
 			Threading::SetNameOfCurrentThread("PS4 AudioOut");
-			PS4ThreadAffinity::PinCurrentThread("Audio", 5);
+			PS4ThreadAffinity::KeepAudioOut(); // 542: with its priority
+			// 542 in the app: the console was left without a block (two are in flight: 21 ms). None of the other counts sees it: they are this thread's.
+			Common::Timer::Value last_out = 0, port_start = 0;
+			u64 port_gaps = 0, port_gap_us = 0;
+			u32 port_longest_us = 0;
 			u64 buffers = 0, pcm_buffers = 0, input_short = 0, paused_buffers = 0;
 			u64 invalid_samples = 0, clipped_samples = 0;
 			u64 limited_frames = 0;  // Forja 1.06
@@ -411,6 +423,26 @@ namespace
 					Fail("sceAudioOutOutput submit", result, nullptr);
 					return;
 				}
+				if (const Common::Timer::Value now_out = Common::Timer::GetCurrentValue(); true)
+				{
+					const double us = last_out ? Common::Timer::ConvertValueToNanoseconds(now_out - last_out) / 1000.0 : 0.0;
+					last_out = now_out;
+					// 543: what the console went without since the block 100, in a lump or a little in each block.
+					if (buffers == 100)
+						port_start = now_out;
+					else if (buffers > 100 && port_start)
+						s_output.port_lost_us.store(static_cast<s64>(Common::Timer::ConvertValueToNanoseconds(now_out - port_start) / 1000.0 -
+							static_cast<double>(buffers - 100) * (GRAIN * 1.0e6 / OUTPUT_RATE)), std::memory_order_relaxed);
+					if (us > 16000.0 && buffers > 100)
+					{
+						port_gaps++;
+						port_gap_us += static_cast<u64>(us - 10667.0);
+						port_longest_us = std::max(port_longest_us, static_cast<u32>(std::min(us, 4.0e9)));
+						s_output.port_gaps.store(port_gaps, std::memory_order_relaxed);
+						s_output.port_gap_us.store(port_gap_us, std::memory_order_relaxed);
+						s_output.port_longest_us.store(port_longest_us, std::memory_order_relaxed);
+					}
+				}
 				current_buffer ^= 1;
 				buffers++;
 				if (buffers == 1)
@@ -448,6 +480,7 @@ namespace
 						RefreshPortState();
 					window_frames = 0;
 					window_peak = window_energy = 0.0f;
+					PS4ThreadAffinity::KeepAudioOut(); // 542: a plan changed in the menu
 				}
 			}
 			const int result = sceAudioOutOutput(m_handle, nullptr);
@@ -494,6 +527,11 @@ void PS4Audio::LogStatus()
 		s_output.underruns.load(std::memory_order_relaxed),
 		static_cast<unsigned long long>(s_output.concealed.load(std::memory_order_relaxed)),
 		s_output.cushion_q4.load(std::memory_order_relaxed) * 25);
+	ProbeLog("PS4 audio port: lost_ms=%lld gaps=%llu gap_ms=%llu longest_ms=%.1f\n", // 542: since the stream opened
+		static_cast<long long>(s_output.port_lost_us.load(std::memory_order_relaxed) / 1000),
+		static_cast<unsigned long long>(s_output.port_gaps.load(std::memory_order_relaxed)),
+		static_cast<unsigned long long>(s_output.port_gap_us.load(std::memory_order_relaxed) / 1000),
+		s_output.port_longest_us.load(std::memory_order_relaxed) / 1000.0);
 	ProbeLog("PS4 audio signal: peak_q15=%u rms_q15=%u invalid_samples=%llu clipped_samples=%llu limited_frames=%llu "
 			 "port_result=%#x output=%#x channels=%u volume_raw=%d flags=%#llx\n",
 		s_output.peak_q15.load(std::memory_order_relaxed), s_output.rms_q15.load(std::memory_order_relaxed),

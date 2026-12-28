@@ -24,9 +24,11 @@
 #include <immintrin.h>
 #include <pthread.h>
 #include <thread>
+#include <unistd.h>
 #include <x86intrin.h>
 
 extern void ProbeLog(const char* format, ...);
+void ForjaSif0Reinicio(); // Sif0.cpp
 extern std::atomic<u64> g_forja_disc_wait_us; // ps4/core/GSRendererPS4.cpp
 extern std::atomic<int> g_forja_cadena_mode; // MTVU.cpp: over 0, the VIF1's chain copy has a thread too
 
@@ -40,6 +42,13 @@ namespace ForjaIop
 	std::atomic<u64> g_us_en_hilo{0};
 	std::atomic<u32> g_tope{0};
 	alignas(64) std::atomic<u32> g_hblank_importa{0};
+	std::atomic<u32> g_sif0_retenidas{0}, g_sif0_soltadas{0}; // 542
+	static std::atomic<u32> s_sin_sif{0}; // 542
+	static std::atomic<u32> s_sin_preguntas{0}; // 543: the same without a DMA of the EE to the IOP: its pads may go on alone (Bully, 2026-12-23)
+	std::atomic<bool> g_hace_falta{false}, g_dejar_marca{false}; // 542
+	static u64 s_sif_hasta = 0; // 542: SifEnviado, the EE's
+	static bool s_iop_reiniciado = false, s_avalancha = false; // 542: ditto
+	static bool s_hubo_sif = false;
 
 	namespace
 	{
@@ -128,6 +137,28 @@ namespace ForjaIop
 		bool s_serie = false, s_estricto = false;
 		int s_modo_puesto = 0;
 		u32 s_largas = 0; // waits of more than 5 ms in this interval, without the disc
+		// 540 in the app: a SIF DMA the IOP asks for is done by the EE a little later, and the IOP goes on meanwhile. What it could have changed by
+		// then, since the game started: another address or size, the channel stopped (nothing is moved), or a second one asked for (one is lost).
+		struct DmaPedida
+		{
+			std::atomic<u32> madr{0}, bcr{0}, pendiente{0};
+		};
+		DmaPedida s_dma_pedida[2];
+		std::atomic<u32> s_dma_cambiada{0}, s_dma_parada{0}, s_dma_doble{0};
+
+		void RevisarDma(int cual, u32 madr, u32 bcr, bool en_marcha)
+		{
+			DmaPedida& d = s_dma_pedida[cual];
+			if (!d.pendiente.exchange(0, std::memory_order_acquire))
+				return;
+			const u32 madr0 = d.madr.load(std::memory_order_relaxed), bcr0 = d.bcr.load(std::memory_order_relaxed);
+			if (en_marcha && madr0 == madr && bcr0 == bcr)
+				return;
+			const u32 n = (en_marcha ? s_dma_cambiada : s_dma_parada).fetch_add(1, std::memory_order_relaxed);
+			if (n < 4)
+				ProbeLog("IOP parallel (540): SIF DMA %d %s before the EE did it: madr/tadr %08x -> %08x bcr/tag %08x -> %08x (EE pc %08x, IOP pc %08x)\n", cual + 9,
+					en_marcha ? "changed" : "stopped", madr0, madr, bcr0, bcr, cpuRegs.pc, psxRegs.pc);
+		}
 		u64 s_larga_ticks = 8000000;
 		u32 s_cruces = 0;
 		std::atomic<u32> s_ajenos{0}; // calls from a third thread
@@ -140,6 +171,8 @@ namespace ForjaIop
 				ProbeLog("IOP parallel (336): a third thread touched the IOP's side (site %s)\n", donde);
 		}
 		const char* s_veto = nullptr; // why it stays off for this game
+		bool s_sin_nucleo = false; // 542: ...because the plan has no core for it: another plan may
+		double s_lineas_hasta = 0.0; // 542: the EE's: no thread until this second of the game, as s_tarjeta_hasta
 		bool s_hilo_creado = false;
 
 		u32 s_siestas = 0; // of this wait
@@ -267,6 +300,7 @@ namespace ForjaIop
 		void Entrar(int modo, double segundos)
 		{
 			const int nucleo = PS4ThreadAffinity::IopCore();
+			s_sin_nucleo = nucleo < 0;
 			if (nucleo < 0)
 				s_veto = "no core of its own (IOP=<core> in nucleos.txt gives it one)";
 			else if (ForjaVifT::g_mode.load(std::memory_order_relaxed) > 0 && nucleo == PS4ThreadAffinity::VifCore())
@@ -320,6 +354,19 @@ namespace ForjaIop
 		{
 			if (intervalo < 0.5 || ticks == 0)
 				return;
+			// 542 in the app: God Hand and Gran Turismo 4 (reports of the 1.12): 800-20000 answers a second to nobody's question. Healthy games stay under 1600 (Guitar Hero III).
+			if (s_c.dma9 > 5000 * intervalo && s_c.dma9 > 10 * s_c.dma10)
+				s_avalancha = true;
+			if (s_c.dma9 + s_c.dma10 > 20 * intervalo) // 542: VentanasSinSif
+				s_hubo_sif = true;
+			if (s_c.dma9 + s_c.dma10 != 0 || !s_hubo_sif)
+				s_sin_sif.store(0, std::memory_order_relaxed);
+			else if (intervalo >= kRegistro)
+				s_sin_sif.fetch_add(1, std::memory_order_relaxed);
+			if (s_c.dma10 != 0 || !s_hubo_sif)
+				s_sin_preguntas.store(0, std::memory_order_relaxed);
+			else if (intervalo >= kRegistro)
+				s_sin_preguntas.fetch_add(1, std::memory_order_relaxed);
 			const double pct = 100.0 / static_cast<double>(ticks), us = intervalo * 1e6 / static_cast<double>(ticks);
 			u64 juntas = 0, esperas = 0, espera = 0;
 			for (int i = 0; i < kNumSitios; i++)
@@ -338,12 +385,14 @@ namespace ForjaIop
 				static_cast<double>(s_t.ticks_max) * us);
 			ProbeLog("IOP parallel (336): EE joins=%.0f waits=%.0f (per second) wait_pct=%.2f wait_us=%.2f wait_max_us=%.0f long_waits=%u "
 					 "by_site(per_second/wait_pct: %s) notices_per_second(sbus=%.0f dma9=%.0f dma10=%.0f) hblank_counts=%u lag_max=%llu "
-					 "cycle_errors=%u unseen_crossings=%u other_threads=%u\n",
+					 "cycle_errors=%u unseen_crossings=%u other_threads=%u dma_changed=%u dma_stopped=%u dma_twice=%u sif0_held=%u sif0_let_go=%u\n",
 				juntas / intervalo, esperas / intervalo, static_cast<double>(espera) * pct,
 				esperas ? static_cast<double>(espera) * us / static_cast<double>(esperas) : 0.0, static_cast<double>(s_c.espera_max) * us,
 				s_largas, sitios, s_c.sbus / intervalo, s_c.dma9 / intervalo, s_c.dma10 / intervalo,
 				g_hblank_importa.load(std::memory_order_relaxed), static_cast<unsigned long long>(s_c.atraso_max),
-				s_errores_ciclos.load(std::memory_order_relaxed), s_cruces, s_ajenos.load(std::memory_order_relaxed));
+				s_errores_ciclos.load(std::memory_order_relaxed), s_cruces, s_ajenos.load(std::memory_order_relaxed),
+				s_dma_cambiada.load(std::memory_order_relaxed), s_dma_parada.load(std::memory_order_relaxed), s_dma_doble.load(std::memory_order_relaxed),
+				g_sif0_retenidas.load(std::memory_order_relaxed), g_sif0_soltadas.load(std::memory_order_relaxed));
 		}
 
 		// ---- Mode 1: the same crossings, with the IOP in this thread, and the thread simulated ----
@@ -556,8 +605,23 @@ namespace ForjaIop
 		}
 	}
 
+	void SifEnviado()
+	{
+		if (EnHilo())
+			s_sif_hasta = cpuRegs.cycle + 300000;
+	}
+
+	void ReinicioDelIop()
+	{
+		s_iop_reiniciado = true;
+	}
+
 	void Tarjeta(bool datos)
 	{
+		// The lab's: the card with the thread on, to see that Sif0.cpp's cure is enough by itself.
+		static const bool s_sin_regla = access("/data/ForjaSX2/vm-iop-tarjeta-en-hilo", F_OK) == 0;
+		if (s_sin_regla)
+			return;
 		static u64 s_ultima = 0; // the IOP's
 		const u64 ahora = Ahora();
 		const bool uso = datos || ahora - s_ultima > s_larga_ticks * 1000; // 5 s
@@ -575,6 +639,17 @@ namespace ForjaIop
 			s_empujon = true;
 	}
 
+	void AvisarDma(Aviso aviso, u32 madr, u32 bcr)
+	{
+		DmaPedida& d = s_dma_pedida[aviso == kAvisoDma10 ? 1 : 0];
+		if (d.pendiente.load(std::memory_order_relaxed))
+			s_dma_doble.fetch_add(1, std::memory_order_relaxed);
+		d.madr.store(madr, std::memory_order_relaxed);
+		d.bcr.store(bcr, std::memory_order_relaxed);
+		d.pendiente.store(1, std::memory_order_release);
+		Avisar(aviso);
+	}
+
 	void AtenderAvisos()
 	{
 		if (!s_p.HayAvisos()) [[likely]]
@@ -582,6 +657,10 @@ namespace ForjaIop
 		u32 avisos = s_p.TomarAvisos();
 		JuntarHilo(kAvisos);
 		avisos |= s_p.TomarAvisos();
+		if (avisos & kAvisoDma9)
+			RevisarDma(0, HW_DMA9_TADR, *reinterpret_cast<const u32*>(iopPhysMem(HW_DMA9_TADR)), (HW_DMA9_CHCR & 0x01000000) != 0); // 540 in the app
+		if (avisos & kAvisoDma10)
+			RevisarDma(1, HW_DMA10_MADR, HW_DMA10_BCR, (HW_DMA10_CHCR & 0x01000000) != 0);
 		// What IopHw.h's DmaExec2 does, now: if the IOP stopped the channel meanwhile there is nothing to start.
 		if ((avisos & kAvisoDma9) && (HW_DMA9_CHCR & 0x01000000))
 		{
@@ -622,11 +701,12 @@ namespace ForjaIop
 		EEoCycle = cpuRegs.cycle;
 		if (s_p.EnTurno())
 		{
-			if (!g_forja_ahorro_on || s_p.AtrasoTope() + avance > Mundo::kTope) // 492 in the app: the real one only if it may be over the most
+			const u64 tope = cpuRegs.cycle < s_sif_hasta ? std::min<u64>(kAtrasoTope, Mundo::kTope) : Mundo::kTope; // 542: SifEnviado
+			if (!g_forja_ahorro_on || s_p.AtrasoTope() + avance > tope) // 492 in the app: the real one only if it may be over the most
 			{
 				const u64 atraso = s_p.AtrasoAlDia() + avance;
 				s_c.atraso_max = std::max(s_c.atraso_max, atraso);
-				if (atraso > Mundo::kTope)
+				if (atraso > tope)
 					JuntarHilo(kTope); // the protocol does it too: here it is counted
 			}
 		}
@@ -676,12 +756,65 @@ namespace ForjaIop
 		}
 		g_activo = 0;
 		s_corrido = 0.0;
+		s_sif_hasta = 0; // the EE's clock moves
+		ForjaSif0Reinicio();
 		if (juego_nuevo)
 		{
+			g_hace_falta.store(false, std::memory_order_relaxed);
+			s_iop_reiniciado = s_avalancha = false;
 			s_ultimo = 0.0;
-			s_tarjeta_hasta = 0.0;
+			s_tarjeta_hasta = s_lineas_hasta = 0.0;
+			s_hubo_sif = false;
+			s_sin_sif.store(0, std::memory_order_relaxed);
+			s_sin_preguntas.store(0, std::memory_order_relaxed);
+			s_sin_nucleo = false;
 			s_veto = nullptr;
 			s_cruces = 0;
+		}
+	}
+
+	u32 VentanasSinSif()
+	{
+		return EnHilo() ? std::max(s_sin_sif.load(std::memory_order_relaxed), s_sin_preguntas.load(std::memory_order_relaxed) / 2) : 0;
+	}
+
+	void EscribirParada()
+	{
+		ProbeLog("IOP stopped (542): DMA9 chcr=%08x DMA10 chcr=%08x dicr=%08x dicr2=%08x istat=%08x imask=%08x ictrl=%08x status=%08x thread=%d windows_without_SIF=%u "
+				 "sif0_held=%u sif0_let_go=%u\n",
+			HW_DMA9_CHCR, HW_DMA10_CHCR, HW_DMA_ICR, HW_DMA_ICR2, psxHu32(HW_ISTAT), psxHu32(HW_IMASK), psxHu32(HW_ICTRL), psxRegs.CP0.n.Status, g_activo,
+			VentanasSinSif(), g_sif0_retenidas.load(std::memory_order_relaxed), g_sif0_soltadas.load(std::memory_order_relaxed));
+		// SIFMAN in the kernel's list of modules: {next, name, version, ..., text at +24}; its data (2.02 and 2.03) at text + 0x1100: the envios waiting at +4,
+		// the lists of notices at +0x40c (in flight) and +0x410 (pending), each with its count at +0x100. Only numbers, and only inside the IOP's 2 MB.
+		if (!iopMem)
+			return;
+		const auto word = [](u32 at) -> u32 {
+			at &= 0x1fffffff;
+			u32 value = 0;
+			if (at < 0x200000 - 4 && !(at & 3))
+				std::memcpy(&value, iopMem->Main + at, sizeof(value));
+			return value;
+		};
+		static constexpr char name[] = "IOP_SIF_manager";
+		for (u32 at = 0; at < 0x200000 - sizeof(name); at += 4)
+		{
+			if (std::memcmp(iopMem->Main + at, name, sizeof(name) - 1) != 0)
+				continue;
+			for (u32 entry = 0x400; entry < 0x200000 - 40; entry += 4)
+			{
+				if ((word(entry + 4) & 0x1fffffff) != at)
+					continue;
+				const u32 text = word(entry + 24), version = word(entry + 8) & 0xffff;
+				if (text < 0x400 || text >= 0x200000)
+					continue;
+				const u32 data = text + 0x1100;
+				if (version == 0x0202 || version == 0x0203)
+					ProbeLog("IOP stopped (542): SIFMAN %x.%02x waiting=%u in_flight=%u pending=%u\n", version >> 8, version & 0xff, word(data + 4),
+						word(word(data + 0x40c) + 0x100), word(word(data + 0x410) + 0x100));
+				else
+					ProbeLog("IOP stopped (542): SIFMAN %x.%02x\n", version >> 8, version & 0xff);
+				return;
+			}
 		}
 	}
 
@@ -704,6 +837,7 @@ namespace ForjaIop
 			s_modo_visto = modo;
 			s_veto = nullptr;
 			s_cruces = 0;
+			s_avalancha = false;
 		}
 		// 539 in the app: the game uses a memory card.
 		static u32 s_tarjeta_vista = 0;
@@ -713,8 +847,32 @@ namespace ForjaIop
 			s_tarjeta_vista = tarjeta;
 			if (segundos >= s_tarjeta_hasta && segundos >= kArranque)
 				ProbeLog("IOP parallel (336): the game uses a memory card: the IOP in the EE's thread until 3 s after\n");
-			s_tarjeta_hasta = segundos + 3.0;
+			s_tarjeta_hasta = std::max(s_tarjeta_hasta, segundos + 3.0); // 543: not less than what a restart of the IOP asked for
 		}
+		if (s_iop_reiniciado) // 542 in the app: the disc's loader starts the game, or the game its own modules (Resident Evil 4's mod: SIF1 Overrun after it)
+		{
+			s_iop_reiniciado = false;
+			if (segundos >= kArranque)
+				ProbeLog("IOP parallel (336): the game restarts the IOP: the IOP in the EE's thread for 10 s\n");
+			s_tarjeta_hasta = std::max(s_tarjeta_hasta, segundos + kArranque);
+		}
+		// 542 in the app: a counter of the IOP counts the scanlines: the EE waits for the IOP's turn at each one, ~31000 a second. In the reports of
+		// Ace Combat: Distant Thunder and Dragon Ball Z: Budokai 3 (1.12, a Slim) that was 33-37 % of its time, for an IOP that works 16 %.
+		if (g_hblank_importa.load(std::memory_order_relaxed) && modo != 1)
+		{
+			if (segundos >= s_lineas_hasta && segundos >= kArranque)
+				ProbeLog("IOP parallel (336): the game counts scanlines: the IOP in the EE's thread until 5 s after\n");
+			s_lineas_hasta = segundos + 5.0;
+		}
+		// 542 in the app: "Plan B" tried from the menu left it off for the rest of the game.
+		if (s_sin_nucleo && s_veto && PS4ThreadAffinity::IopCore() >= 0)
+		{
+			s_sin_nucleo = false;
+			s_veto = nullptr;
+		}
+		// 543 in the app: another cores plan with the thread going (the L3+R3 menu): out now and in at the next look, on its new core or with s_sin_nucleo.
+		// It stayed on the core of the plan before: the VU1's or the GS's in the new one, or waiting behind the recorder until the veto for long waits.
+		const bool otro_reparto = EnHilo() && PS4ThreadAffinity::IopCore() != s_nucleo_pedido;
 		const bool ps2 = PSXCLK == 36864000 && !(psxHu32(HW_ICFG) & (1 << 3));
 		if (EnHilo())
 		{
@@ -722,6 +880,7 @@ namespace ForjaIop
 							  s_cruces									  ? "unseen crossing" :
 							  s_largas > 3								  ? "more than 3 waits over 5 ms in 5 s" :
 							  !ps2										  ? "PS1 mode" :
+							  s_avalancha								  ? "a flood of answers from the IOP" :
 																			nullptr;
 			if (mal)
 			{
@@ -730,12 +889,14 @@ namespace ForjaIop
 				s_veto = mal;
 				Salir(nullptr);
 				ProbeLog("IOP parallel (336): off for this game: %s\n", mal);
+				if (s_avalancha)
+					g_dejar_marca.store(true, std::memory_order_relaxed);
 			}
 		}
 		u8 quiere = 0;
-		if (ps2 && !s_veto && segundos >= kArranque && s_corrido >= kTrasEstado && segundos >= s_tarjeta_hasta)
+		if (ps2 && !s_veto && !otro_reparto && segundos >= kArranque && s_corrido >= kTrasEstado && segundos >= s_tarjeta_hasta && segundos >= s_lineas_hasta)
 		{
-			const bool hilo = modo == 2 || modo == 4 || modo == 5 || (modo == 3 && g_lado_pedido.load(std::memory_order_relaxed) != 0);
+			const bool hilo = modo == 2 || (modo == 6 && g_hace_falta.load(std::memory_order_relaxed)) || modo == 4 || modo == 5 || (modo == 3 && g_lado_pedido.load(std::memory_order_relaxed) != 0);
 			quiere = modo == 1 ? kMidiendo : hilo ? kEnHilo : 0;
 		}
 		if (quiere != g_activo)

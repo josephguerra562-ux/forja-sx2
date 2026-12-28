@@ -793,6 +793,9 @@ bool VKSwapChain::PresentCurrentImageAfterFence(VkFence fence)
 void VKSwapChain::WaitVideoOutFlipsUsing(VkFence fence)
 {
 #if defined(PCSX2_PS4)
+#if defined(PCSX2_PS4_VM_BOOT)
+	PS4_GS_SCOPE(FlipFence); // 548 in the app
+#endif
 	if (m_is_video_out && m_video_out)
 		m_video_out->WaitFlipsUsingFence(fence);
 #endif

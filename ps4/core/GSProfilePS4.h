@@ -31,6 +31,7 @@ namespace PS4GSProfile
 		VKState,
 		VKUpload,
 		VKSend,
+		FlipFence, // 548 in the app: a command buffer's fence that a queued flip still has to look at (VKSwapChain::WaitVideoOutFlipsUsing)
 		Count
 	};
 	struct Counter

@@ -613,6 +613,7 @@ public:
 	// and Gouraud gives the same); why ForjaAbSubmit refused (0 sent); each slot's texture alpha as CalcAlphaMinMax found it, and the
 	// union both passes use on the second try.
 	bool m_forja_ab_both_iip = false;
+	bool m_forja_ab_no_overlap = false; // 547: a joined second pass, one fragment a pixel (ForjaAbFlush, PrimitiveOverlap)
 	int m_forja_ab_submit_why = 0;
 	bool m_forja_ab_alpha_rec = false, m_forja_ab_alpha_ovr = false;
 	u32 m_forja_ab_alpha_pass = 0;
@@ -624,7 +625,8 @@ public:
 	bool ForjaAbSwitch();
 	void ForjaAbReset();
 	void ForjaAbSetSlot(u32 slot);
-	u32 ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 total, int slot, int seg);
+	u32 ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 total, int slot, int seg, u32 from = 0, u32 to = ~0u);
+	int ForjaAbFirstPass() const; // 545 in the app, "A/B por pasadas"
 	template <typename F>
 	void ForjaAbFlush(F&& draw_now);
 	// 333 in the app (test version), "Pares juntos" (pcsx2/ForjaGsPares.h): the draw goes on through A1 B1 A2 B2 ... (A opaque with one
