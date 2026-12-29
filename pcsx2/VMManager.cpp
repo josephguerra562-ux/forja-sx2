@@ -1074,6 +1074,21 @@ bool VMManager::UpdateGameSettingsLayer()
 				Console.Error("Failed to parse game settings ini '%s'", new_interface->GetFileName().c_str());
 				new_interface.reset();
 			}
+			// 568 in the app, "Parejo": of the player's file, only how the picture looks. "FPU exacto", the VU1's clamps or a gamefix in one
+			// console and not in the other are two different games from the first operation that rounds another way.
+			if (new_interface && ForjaParejo::On())
+			{
+				auto picture = std::make_unique<INISettingsInterface>(new_interface->GetFileName());
+				for (const char* const key : {"upscale_multiplier", "AspectRatio", "linear_present_mode", "CASMode", "CASSharpness", "deinterlace_mode",
+						 "filter", "MaxAnisotropy", "fxaa", "ShadeBoost", "ShadeBoost_Brightness", "ShadeBoost_Contrast", "ShadeBoost_Saturation"})
+				{
+					std::string value;
+					if (new_interface->GetStringValue("EmuCore/GS", key, &value))
+						picture->SetStringValue("EmuCore/GS", key, value.c_str());
+				}
+				picture->ClearDirty(); // it is never saved over the player's
+				new_interface = std::move(picture);
+			}
 		}
 		else
 		{
@@ -1128,6 +1143,16 @@ bool VMManager::UpdateGameSettingsLayer()
 			if (!merged->IsEmpty())
 				new_interface = std::move(merged);
 		}
+	}
+
+	// 568 in the app: a disc with no serial or no CRC has "Parejo"'s keys too. 569: also with something of its own already there.
+	if (ForjaParejo::On() && (!new_interface || GetSerialForGameSettings().empty()))
+	{
+		if (!new_interface)
+			new_interface = std::make_unique<INISettingsInterface>(Path::Combine(EmuFolders::GameSettings, "parejo.ini")); // never saved
+		ForjaParejo::Ajustes(*new_interface, GetSerialForGameSettings());
+		ForjaGameProfile::MergeLab(*new_interface);
+		new_interface->ClearDirty();
 	}
 
 	std::string input_profile_name;
@@ -2489,6 +2514,13 @@ extern bool ForjaCodeAheadTick(double budget_ms) __attribute__((weak)); // x86/i
 extern void ForjaSkipInstantVsync(double work_ms, double budget_ms) __attribute__((weak));
 static u64 s_forja_throttle_exit = 0;
 
+// 569 in the app, "Jugar en línea": this console is ahead of the others: it waits here, and the limiter counts the frame from later.
+void VMManager::ForjaFrenar(u32 us)
+{
+	Threading::SleepUntil(GetCPUTicks() + static_cast<u64>(us) * GetTickFrequency() / 1000000ull);
+	s_limiter_frame_start += static_cast<u64>(us) * GetTickFrequency() / 1000000ull;
+}
+
 void VMManager::Internal::Throttle()
 {
 	struct OrbisThrottleTimer
@@ -2965,7 +2997,7 @@ void VMManager::InitializeCPUProviders()
 	// marker vm-vif-rapido while it was tested, and Joseph's console has had that marker since compilation 77 (2026-10-23): a month of
 	// every build and game measured with it, with no fault (God of War II: part of 51 -> 61 %; the lab's notes already called it "the
 	// normal"), while everyone else ran the slower unpacks. /data/ForjaSX2/vm-vif-lento turns it off.
-	newVifDynaRec = access("/data/ForjaSX2/vm-vif-lento", F_OK) != 0;
+	newVifDynaRec = !ForjaParejo::Marca("/data/ForjaSX2/vm-vif-lento");
 	printf("Forja SX2: VIF unpack recompiler %s\n", newVifDynaRec ? "ON (205: for every game)" : "off (vm-vif-lento)");
 	fflush(stdout);
 #endif
@@ -3489,7 +3521,7 @@ void VMManager::CheckForConfigChanges(const Pcsx2Config& old_config)
 
 void VMManager::ReloadPatches(bool reload_files, bool reload_enabled_list, bool verbose, bool verbose_if_changed)
 {
-	if (!HasValidVM())
+	if (!HasValidVM() || ForjaParejo::On()) // 569 in the app: the ones it started with stay
 		return;
 
 	Patch::ReloadPatches(s_disc_serial, HasBootedELF() ? s_current_crc : 0, reload_files, reload_enabled_list, verbose, verbose_if_changed);

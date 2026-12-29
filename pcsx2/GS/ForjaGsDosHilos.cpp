@@ -2,6 +2,7 @@
 // Forja SX2 (335 in the app): "GS en dos hilos". See ForjaGsDosHilos.h.
 
 #include "GS/ForjaGsDosHilos.h"
+#include "ForjaGsPares.h"
 
 #if defined(PCSX2_PS4)
 
@@ -26,6 +27,7 @@
 #include "ps4/core/ThreadCPUMetricsPS4.h"
 #endif
 
+#include "GS/ForjaStripInOrder.h"
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -43,9 +45,10 @@ namespace ForjaGsDos
 	std::atomic<int> g_core{4};
 	std::atomic<int> g_front_at{0};
 	std::atomic<int> g_trace{0};
-	unsigned long long g_trace_checked = 0, g_trace_wrong = 0, g_trace_taken = 0;
+	__attribute__((used)) BackCounters g_back;
+	static std::atomic<bool> s_run_off{false}; // one came out different: no more runs' traces this session (the plain draws' go on)
 	std::atomic<bool> g_ee_reads{false};
-	std::atomic<u64> g_vu_look_ns{0};
+	__attribute__((section(".data.forja_front"))) std::atomic<u64> g_vu_look_ns{0}; // with the front's others (GSState.cpp): it writes it
 	alignas(64) int g_mode = Off; // read by both threads for every packet
 
 	// ---------------------------------------------------------------------------------------------------------------------------------
@@ -108,6 +111,8 @@ namespace ForjaGsDos
 		u32 ctx[2];
 		u32 has_b, slot;
 		PkAbSlot env[2];
+		alignas(32) GSVertexTrace::ForjaResult trace[2]; // 573: each slot's whole piece of the run
+		alignas(32) u32 has_trace[2];
 	};
 
 	struct alignas(32) PkClut
@@ -149,14 +154,23 @@ namespace ForjaGsDos
 	{
 		u64 head = 0;
 		u64 tail_seen = 0;
+		u64 told = 0; // up to where the back knows of (s_head)
+		u64 asked = 0; // 575: up to where the lines were asked for (Commit)
+		bool inside = false; // of a GIF packet: what is small waits for its end to be told
 	};
 	struct alignas(64) Consumer
 	{
 		u64 tail = 0;
 	};
-	static u8* s_ring = nullptr;
-	static Producer s_prod;
-	static Consumer s_cons;
+	struct alignas(64) Ring
+	{
+		u8* at = nullptr;
+	};
+	// "used": without it the compiler takes these apart, and the front's position, written for every packet, ended up in the line of the
+	// queue's address, which the back reads for every packet.
+	__attribute__((used)) static Ring s_ring;
+	__attribute__((used)) static Producer s_prod;
+	__attribute__((used)) static Consumer s_cons;
 	// Bytes ever written and ever run: what is between waits. A line each (one thread writes, the other reads).
 	struct alignas(64) Position
 	{
@@ -294,6 +308,15 @@ namespace ForjaGsDos
 	// ---------------------------------------------------------------------------------------------------------------------------------
 	static bool Consume();
 
+	static void Tell()
+	{
+		s_prod.told = s_prod.head;
+		// In this order for both (BackWait does the opposite pair): either the back sees the packet or this sees it asleep.
+		s_head.at.store(s_prod.head, std::memory_order_seq_cst);
+		if (s_threads->back_asleep.on.load(std::memory_order_seq_cst) != 0) [[unlikely]]
+			WakeBack();
+	}
+
 	// Room for bytes more: waiting for the back, or running what waits when it is the same thread.
 	static void WaitRoom(u32 bytes)
 	{
@@ -303,6 +326,8 @@ namespace ForjaGsDos
 		s_prod.tail_seen = s_tail.at.load(std::memory_order_acquire);
 		if (fits())
 			return;
+		if (g_mode == Threads && s_prod.told != s_prod.head)
+			Tell(); // nothing frees room for what the back doesn't know of
 		s_count.room_waits++;
 		const Common::Timer::Value start = Common::Timer::GetCurrentValue();
 		if (g_mode != Threads)
@@ -341,12 +366,14 @@ namespace ForjaGsDos
 		if (g_mode != Threads)
 		{
 			s_head.at.store(s_prod.head, std::memory_order_release);
+			s_prod.told = s_prod.head;
 			return;
 		}
-		// In this order for both (BackWait does the opposite pair): either the back sees the packet or this sees it asleep.
-		s_head.at.store(s_prod.head, std::memory_order_seq_cst);
-		if (s_threads->back_asleep.on.load(std::memory_order_seq_cst) != 0) [[unlikely]]
-			WakeBack();
+		// 573: palettes and small uploads (four of every five packets in Battlefield 2) don't cost a trip of s_head's line to the back and
+		// home each: they are told with the draw behind them, and always before the front leaves the GIF packet or waits.
+		if (s_prod.inside && s_prod.head - s_prod.told < 1024)
+			return;
+		Tell();
 	}
 
 	static u8* Reserve(u32 bytes)
@@ -360,11 +387,11 @@ namespace ForjaGsDos
 		{
 			WaitRoom(to_end);
 			const Header h = {OpWrap, to_end};
-			std::memcpy(s_ring + pos, &h, sizeof(h));
+			std::memcpy(s_ring.at + pos, &h, sizeof(h));
 			Publish(to_end);
 		}
 		WaitRoom(bytes);
-		return s_ring + (s_prod.head & (RING_BYTES - 1));
+		return s_ring.at + (s_prod.head & (RING_BYTES - 1));
 	}
 
 	static void Commit(u32 bytes)
@@ -377,12 +404,11 @@ namespace ForjaGsDos
 		s_count.bytes += bytes;
 		Publish(bytes);
 		// The next packet's lines, asked for with write intent: they come from memory (the ring is bigger than the cache).
-		const u8* const next = s_ring + (s_prod.head & (RING_BYTES - 1));
-		if (next + 1024 <= s_ring + RING_BYTES)
-		{
-			for (u32 i = 0; i < 1024; i += 64)
-				__builtin_prefetch(next + i, 1, 3);
-		}
+		// 575: each one once: most packets are of 64 to 192 bytes, and all sixteen were asked for again behind each of them.
+		const u64 to = (s_prod.head + 1024) & ~static_cast<u64>(63);
+		for (u64 i = std::max(s_prod.asked, s_prod.head & ~static_cast<u64>(63)); i < to; i += 64)
+			__builtin_prefetch(s_ring.at + (i & (RING_BYTES - 1)), 1, 3);
+		s_prod.asked = to;
 	}
 
 	// ---------------------------------------------------------------------------------------------------------------------------------
@@ -403,7 +429,9 @@ namespace ForjaGsDos
 		bool IsCoverageAlphaSupported() override { return false; }
 	};
 	static GSDelante* s_front = nullptr;
-	alignas(16) static u16 s_front_used[65536]; // 378 in the app: the front's own list for GSVertexTrace::Update
+	static constexpr u32 MAX_FRONT_SLOT = 65536;
+	static u16 s_front_slot[MAX_FRONT_SLOT]; // 573: the indices of one slot of a run
+	alignas(16) static u16 s_front_used[65536 + 8]; // 378 in the app: the front's own list for GSVertexTrace::Update
 
 	// Compare: whether "A/B en un dibujo" leaves a pair of textures alone depends on a table the draws write (GSState::ForjaAbJoinCut): the
 	// front takes the renderer's answers in order.
@@ -460,7 +488,9 @@ void GSState::ForjaNoteDraw()
 	p->prev_fb = ctx.offset.fb;
 	p->prev_zb = ctx.offset.zb;
 	p->has_trace = 0;
-	if (m_forja_role == ForjaFront && nsegs == 0 && ni != 0 && g_trace.load(std::memory_order_relaxed) > 0)
+	// 573: and of a piece that waited for the other slot's and never got it: the back draws it from these same buffers (ForjaAbFlush).
+	const bool alone = nsegs == 1 && !m_forja_ab.has_b && g_forja_gs_ab_regs.load(std::memory_order_relaxed) && ForjaAbAloneAsIs();
+	if (m_forja_role == ForjaFront && (nsegs == 0 || alone) && ni != 0 && g_trace.load(std::memory_order_relaxed) > 0)
 	{
 		// 378 in the app, "Traza delante": the draw's vertex trace, here with what the back will draw it with (m_prev_env, ForjaRunDraw).
 		const GSDrawingEnvironment* const env_was = m_draw_env;
@@ -469,7 +499,7 @@ void GSState::ForjaNoteDraw()
 		PRIM = &m_prev_env.PRIM;
 		UpdateContext();
 		m_vt.m_forja_used_buffer = s_front_used;
-		m_vt.Update(m_vertex->buff, m_index->buff, m_vertex->tail, ni, GSUtil::GetPrimClass(PRIM->PRIM));
+		m_vt.Update(m_vertex->buff, m_index->buff, alone ? m_vertex->next : m_vertex->tail, ni, GSUtil::GetPrimClass(PRIM->PRIM));
 		m_vt.ForjaGive(p->trace);
 		p->has_trace = 1;
 		m_draw_env = env_was;
@@ -493,6 +523,75 @@ void GSState::ForjaNoteDraw()
 		}
 		a->has_b = ab.has_b;
 		a->slot = ab.slot;
+		a->has_trace[0] = a->has_trace[1] = 0;
+		if (m_forja_role == ForjaFront && ab.has_b && ni <= MAX_FRONT_SLOT && g_forja_gs_ab_passes.load(std::memory_order_relaxed) > 0 &&
+			g_forja_gs_ab_regs.load(std::memory_order_relaxed) && !s_run_off.load(std::memory_order_relaxed) &&
+			g_trace.load(std::memory_order_relaxed) > 0 && ForjaAbGoesByPasses())
+		{
+			// 573: a run that may go whole by passes is two draws, one for each slot: their traces here too. ForjaAbFlush gives every slot
+			// its own copy of the vertices it uses; only the correction of a flat draw looks at the others, and those are left to the back.
+			const GIFRegPRIM* const prim_was = PRIM;
+			m_vt.m_forja_used_buffer = s_front_used;
+			// 574: each piece nearly always goes through its vertices in order (ForjaStripInOrder), after the piece before's: then the ones that
+			// each slot uses are ranges, and Update doesn't have to look for them.
+			bool ordered = g_forja_gs_lotes.load(std::memory_order_relaxed) != 0;
+			u32 past = 0;
+			for (u32 k = 0; ordered && k < nsegs; k++)
+			{
+				const u32 begin = ab.segs[k].start, end = k + 1 < nsegs ? ab.segs[k + 1].start : ni;
+				if (begin >= end)
+					continue;
+				ordered = m_index->buff[begin] >= past && ForjaStripInOrder(m_index->buff, begin, end);
+				past = m_index->buff[end - 1] + 1u;
+			}
+			for (u32 s = 0; s < 2; s++)
+			{
+				u32 n = 0, unique = 0;
+				PRIM = &m_forja_ab.prim[s];
+				m_context = &m_forja_ab.env[s];
+				m_vt.m_forja_flat = false;
+				if (ordered && m_vt.ForjaWantsUsed())
+				{
+					for (u32 k = 0; k < nsegs; k++)
+					{
+						if (ab.segs[k].slot != s)
+							continue;
+						const u32 begin = ab.segs[k].start, end = k + 1 < nsegs ? ab.segs[k + 1].start : ni;
+						if (begin >= end)
+							continue;
+						const u32 first = m_index->buff[begin], count = m_index->buff[end - 1] + 1u - first;
+						__m128i x = _mm_add_epi16(_mm_set1_epi16(static_cast<s16>(first)), _mm_setr_epi16(0, 1, 2, 3, 4, 5, 6, 7));
+						for (u32 j = 0; j < count; j += 8, x = _mm_add_epi16(x, _mm_set1_epi16(8)))
+							_mm_storeu_si128(reinterpret_cast<__m128i*>(s_front_used + unique + j), x);
+						unique += count;
+						n += end - begin;
+					}
+				}
+				if (n >= 6 && unique * 3 <= n * 2)
+					m_vt.m_forja_used_given = unique;
+				else
+				{
+					n = 0;
+					for (u32 k = 0; k < nsegs; k++)
+					{
+						if (ab.segs[k].slot != s)
+							continue;
+						const u32 begin = ab.segs[k].start, count = (k + 1 < nsegs ? ab.segs[k + 1].start : ni) - begin;
+						std::memcpy(s_front_slot + n, m_index->buff + begin, count * sizeof(u16));
+						n += count;
+					}
+				}
+				if (n == 0)
+					continue;
+				m_vt.Update(m_vertex->buff, s_front_slot, m_vertex->tail, n, GSUtil::GetPrimClass(PRIM->PRIM));
+				if (m_vt.m_forja_flat)
+					continue;
+				m_vt.ForjaGive(a->trace[s]);
+				a->has_trace[s] = 1;
+			}
+			PRIM = prim_was;
+			UpdateContext();
+		}
 		std::memcpy(a + 1, ab.segs.data(), nsegs * sizeof(ForjaAbSeg));
 		out += ab_bytes;
 	}
@@ -638,16 +737,37 @@ bool GSState::ForjaTraceTake()
 	if (mode <= 0)
 		return false;
 	static u32 s_turn = 0;
-	if (mode == 1 || g_trace_checked < 4096 || (++s_turn & 255) == 0)
+	if (m_forja_trace == m_forja_ab_trace[0] || m_forja_trace == m_forja_ab_trace[1]) // 573
+	{
+		static u32 s_run_turn = 0;
+		if (s_run_off.load(std::memory_order_relaxed))
+			return false;
+		if (mode == 1 || g_back.run_checked < 4096 || (++s_run_turn & 255) == 0)
+		{
+			m_vt.Update(m_vertex->buff, m_index->buff, m_vertex->tail, m_index->tail, GSUtil::GetPrimClass(PRIM->PRIM));
+			g_back.run_checked++;
+			if (!m_vt.ForjaSame(*m_forja_trace, tme) ||
+				(tme && m_context->TEX1.MXL != 0 && std::memcmp(&m_vt.m_lod, &m_forja_trace->lod, sizeof(m_vt.m_lod)) != 0))
+			{
+				g_back.run_wrong++;
+				s_run_off.store(true, std::memory_order_relaxed);
+			}
+			return true;
+		}
+		m_vt.ForjaTake(*m_forja_trace, tme);
+		g_back.run_taken++;
+		return true;
+	}
+	if (mode == 1 || g_back.trace_checked < 4096 || (++s_turn & 255) == 0)
 	{
 		m_vt.Update(m_vertex->buff, m_index->buff, m_vertex->tail, m_index->tail, GSUtil::GetPrimClass(PRIM->PRIM));
-		g_trace_checked++;
-		if (!m_vt.ForjaSame(*m_forja_trace, tme) && ++g_trace_wrong && mode == 2)
+		g_back.trace_checked++;
+		if (!m_vt.ForjaSame(*m_forja_trace, tme) && ++g_back.trace_wrong && mode == 2)
 			g_trace.store(1, std::memory_order_relaxed); // only comparing from now on
 		return true;
 	}
 	m_vt.ForjaTake(*m_forja_trace, tme);
-	g_trace_taken++;
+	g_back.trace_taken++;
 	return true;
 }
 
@@ -657,7 +777,8 @@ void GSState::ForjaRunDraw(const void* packet)
 	const u8* in = reinterpret_cast<const u8*>(p + 1);
 	m_vertex->tail = m_vertex->next = m_vertex->head = 0;
 	m_index->tail = 0;
-	while (m_max_vertex_count < p->nv || m_max_vertex_count * 6 < p->ni)
+	// (With pieces of two slots, a vertex per index too: a draw that has to take its indices apart would grow them while they are another's.)
+	while (m_max_vertex_count < std::max(p->nv, p->nsegs ? p->ni : 0u) || m_max_vertex_count * 6 < p->ni)
 		GrowVertexBuffer();
 
 	std::memcpy(&m_env, p->env, ENV_GLOBALS);
@@ -698,11 +819,26 @@ void GSState::ForjaRunDraw(const void* packet)
 		}
 		const ForjaAbSeg* const segs = reinterpret_cast<const ForjaAbSeg*>(a + 1);
 		ab.segs.assign(segs, segs + p->nsegs);
+		for (u32 s = 0; s < 2; s++)
+			m_forja_ab_trace[s] = a->has_trace[s] ? &a->trace[s] : nullptr; // 573
 		in += sizeof(PkAb) + Align32(p->nsegs * sizeof(ForjaAbSeg));
 	}
 
-	std::memcpy(m_vertex->buff, in, p->nv * sizeof(GSVertex));
-	std::memcpy(m_index->buff, in + p->nv * sizeof(GSVertex), p->ni * sizeof(u16));
+	// 575 in the app: a run with its two slots is never drawn from these buffers: each part is copied apart (ForjaAbCompact), only reading
+	// from here. It reads them from the packet, which stays in the ring until this comes back.
+	GSVertex* const own_vertices = m_vertex->buff;
+	u16* const own_indices = m_index->buff;
+	const bool lent = p->nsegs != 0 && m_forja_ab.has_b && (reinterpret_cast<uintptr_t>(in) & 31) == 0 && g_forja_gs_ab_regs.load(std::memory_order_relaxed);
+	if (lent)
+	{
+		m_vertex->buff = const_cast<GSVertex*>(reinterpret_cast<const GSVertex*>(in));
+		m_index->buff = const_cast<u16*>(reinterpret_cast<const u16*>(in + p->nv * sizeof(GSVertex)));
+	}
+	else
+	{
+		std::memcpy(m_vertex->buff, in, p->nv * sizeof(GSVertex));
+		std::memcpy(m_index->buff, in + p->nv * sizeof(GSVertex), p->ni * sizeof(u16));
+	}
 	m_vertex->head = p->head;
 	m_vertex->tail = p->tail;
 	m_vertex->next = p->next;
@@ -715,6 +851,12 @@ void GSState::ForjaRunDraw(const void* packet)
 	m_forja_trace = p->has_trace ? &p->trace : nullptr; // 378 in the app
 	FlushPrimDraw();
 	m_forja_trace = nullptr;
+	m_forja_ab_trace[0] = m_forja_ab_trace[1] = nullptr;
+	if (lent)
+	{
+		m_vertex->buff = own_vertices;
+		m_index->buff = own_indices;
+	}
 
 	m_draw_env = &m_env;
 	PRIM = &m_env.PRIM;
@@ -742,6 +884,57 @@ void GSState::ForjaRunClut(const void* packet)
 	clut.Write(TEX0, TEXCLUT);
 	if (p->flags & ForjaClutKeepAfter)
 		clut.ForjaSave(m_forja_ab_clut[(p->flags >> ForjaClutSlotShift) & 1]);
+}
+
+// 573 in the app: a palette load with another one right behind it (OpClut, OpClut) that writes over all of its entries: true to leave it out.
+// Between the two nobody reads the table nor changes the GS's memory, and the second begins by putting back its own registers (`before`).
+// The first 4,096 and then one of every 256 are done both ways and compared.
+bool GSState::ForjaSkipClut(const void* packet, const void* next)
+{
+	const PkClut* const a = static_cast<const PkClut*>(packet);
+	const PkClut* const b = static_cast<const PkClut*>(next);
+	if (b->h.op != OpClut || (a->flags & ForjaClutKeepAfter) || (b->flags & ForjaClutKeepBefore) || g_back.clut_wrong != 0 ||
+		!g_forja_gs_ab_regs.load(std::memory_order_relaxed))
+		return false;
+	GIFRegTEX0 A, B;
+	A.U64 = a->tex0;
+	B.U64 = b->tex0;
+	const auto four = [](u32 psm) { return psm == PSMT4 || psm == PSMT4HL || psm == PSMT4HH; };
+	const auto eight = [](u32 psm) { return psm == PSMT8 || psm == PSMT8H; };
+	if (A.CSM != 0 || B.CSM != 0 || A.CPSM != PSMCT32 || B.CPSM != PSMCT32 || A.CSA != B.CSA)
+		return false;
+	if (four(B.PSM) ? !four(A.PSM) : (!eight(B.PSM) || (!eight(A.PSM) && !(four(A.PSM) && B.CSA == 0))))
+		return false;
+	static u32 turn = 0;
+	if (g_back.clut_checked < 4096 || (++turn & 255) == 0)
+	{
+		static GSClut::ForjaSaved start, both, one;
+		GSClut& clut = m_mem.m_clut;
+		const bool finish = m_channel_shuffle_finish;
+		GSClut::ForjaSaved* const slots = m_forja_ab_clut;
+		static GSClut::ForjaSaved apart[3];
+		m_forja_ab_clut = apart; // the second keeps its table for a run (ForjaClutKeepAfter) when its turn comes, not here
+		clut.ForjaSave(start);
+		ForjaRunClut(a);
+		ForjaRunClut(b);
+		clut.ForjaSave(both);
+		clut.ForjaRestore(start);
+		ForjaRunClut(b);
+		clut.ForjaSave(one);
+		clut.ForjaRestore(start);
+		m_forja_ab_clut = slots;
+		m_channel_shuffle_finish = finish;
+		g_back.clut_checked++;
+		if (std::memcmp(both.clut, one.clut, sizeof(one.clut)) != 0 || both.write.TEX0.U64 != one.write.TEX0.U64 ||
+			both.write.TEXCLUT.U64 != one.write.TEXCLUT.U64 || both.write.dirty != one.write.dirty || both.write.next_tex0 != one.write.next_tex0 ||
+			both.cbp[0] != one.cbp[0] || both.cbp[1] != one.cbp[1])
+			g_back.clut_wrong++;
+		return false; // done as always
+	}
+	if (a->flags & ForjaClutNewAddress)
+		m_channel_shuffle_finish = true;
+	g_back.clut_skipped++;
+	return true;
 }
 
 void GSState::ForjaRunTransfer(const void* packet)
@@ -989,14 +1182,16 @@ namespace ForjaGsDos
 		ForjaGsPhase::Scope phase(ForjaGsPhase::Transfer); // Draw sets its own
 		while (s_cons.tail != head)
 		{
-			const u8* const at = s_ring + (s_cons.tail & (RING_BYTES - 1));
+			const u8* const at = s_ring.at + (s_cons.tail & (RING_BYTES - 1));
 			const Header h = *reinterpret_cast<const Header*>(at);
 			if (s_cons.tail + h.size != head) // the next packet's first lines come from the front's cache while this one runs
 			{
-				const u8* const next = s_ring + ((s_cons.tail + h.size) & (RING_BYTES - 1));
-				if (next + 1024 <= s_ring + RING_BYTES)
+				const u8* const next = s_ring.at + ((s_cons.tail + h.size) & (RING_BYTES - 1));
+				// Only what the front has finished: 573, further on it is writing, and asking for those lines took them from it.
+				const u32 ready = static_cast<u32>(std::min<u64>(1024, head - (s_cons.tail + h.size)));
+				if (next + 1024 <= s_ring.at + RING_BYTES)
 				{
-					for (u32 i = 0; i < 1024; i += 64)
+					for (u32 i = 0; i < ready; i += 64)
 						_mm_prefetch(reinterpret_cast<const char*>(next + i), _MM_HINT_T1);
 				}
 			}
@@ -1008,8 +1203,14 @@ namespace ForjaGsDos
 					r->ForjaRunDraw(at);
 					break;
 				case OpClut:
+				{
+					// 573: another load right behind that covers this one whole: nobody can read this one (more than half of Battlefield 2's).
+					const u64 after = s_cons.tail + h.size;
+					if (after != head && r->ForjaSkipClut(at, s_ring.at + (after & (RING_BYTES - 1))))
+						break;
 					r->ForjaRunClut(at);
 					break;
+				}
 				case OpTrxInit:
 				case OpData:
 				case OpFlushWrite:
@@ -1293,11 +1494,11 @@ namespace ForjaGsDos
 
 	static bool Prepare(int want)
 	{
-		if (!s_ring)
-			s_ring = static_cast<u8*>(_aligned_malloc(RING_BYTES, 64));
+		if (!s_ring.at)
+			s_ring.at = static_cast<u8*>(_aligned_malloc(RING_BYTES, 64));
 		if (!s_front)
 			s_front = new GSDelante();
-		return s_ring && s_front && (want != Threads || StartThread());
+		return s_ring.at && s_front && (want != Threads || StartThread());
 	}
 
 	static void SetMode(int mode, const char* why)
@@ -1368,8 +1569,8 @@ namespace ForjaGsDos
 					 "taken=%llu checked=%llu wrong=%llu\n", ForjaClearOnce::g_mode.load(std::memory_order_relaxed),
 				static_cast<unsigned long long>(ForjaClearOnce::s_written), static_cast<unsigned long long>(ForjaClearOnce::s_skipped),
 				static_cast<unsigned long long>(ForjaClearOnce::s_checked), static_cast<unsigned long long>(ForjaClearOnce::s_wrong),
-				static_cast<unsigned long long>(ForjaClearOnce::s_resets), g_trace.load(std::memory_order_relaxed), g_trace_taken,
-				g_trace_checked, g_trace_wrong);
+				static_cast<unsigned long long>(ForjaClearOnce::s_resets), g_trace.load(std::memory_order_relaxed), g_back.trace_taken,
+				g_back.trace_checked, g_back.trace_wrong);
 		s_count.queue_max = 0;
 #if defined(PCSX2_PS4_VM_BOOT)
 		const u64 front_us = PS4ThreadCPUMetrics::Read(PS4ThreadCPUMetrics::Role::GSFront);
@@ -1439,7 +1640,11 @@ namespace ForjaGsDos
 		}
 		if (g_mode == Threads) [[likely]]
 		{
+			s_prod.inside = true;
 			Run(*s_front, path, mem, qwc);
+			s_prod.inside = false;
+			if (s_prod.told != s_prod.head)
+				Tell();
 			return;
 		}
 		{
@@ -1466,6 +1671,8 @@ namespace ForjaGsDos
 			c->fn = fn;
 			c->arg = arg;
 			Commit(sizeof(PkCall));
+			if (s_prod.told != s_prod.head)
+				Tell();
 			g_front_at.store(1, std::memory_order_relaxed);
 			s_threads->called.Wait(); // from here g_mode may be another one
 			g_front_at.store(0, std::memory_order_relaxed);
@@ -1501,8 +1708,8 @@ namespace ForjaGsDos
 		g_ee_reads.store(false, std::memory_order_relaxed);
 		delete s_front;
 		s_front = nullptr;
-		_aligned_free(s_ring);
-		s_ring = nullptr;
+		_aligned_free(s_ring.at);
+		s_ring.at = nullptr;
 		s_prod = {};
 		s_cons = {};
 		s_head.at.store(0, std::memory_order_release);

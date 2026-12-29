@@ -6,6 +6,8 @@
 #include "ForjaLibraryStyle.h" // compilation 143
 #include "ForjaGameProfile.h" // compilation 146: a game's settings from the library
 #include "ForjaImportar.h" // 565 in the app
+#include "ForjaJugadores.h" // 569 in the app
+#include "ForjaSala.h" // 569 in the app
 #include "InGameMenuState.h"
 #include "PhysicalDisc.h"
 #include "DiscCopy.h"
@@ -68,6 +70,12 @@ extern std::atomic<bool> g_forja_menu_active;
 #define FORJA_VERSION_MINOR 0
 #endif
 
+// main.cpp (569 in the app): the PS4's keyboard over the library. Busy: open, or it has just closed (done: with something written).
+bool ForjaKeyboardOpen(const char* title, const std::string& current, int kind = 0); // 570: 1 a user's name, 2 a password
+bool g_from_room = false; // the game that the library starts now comes from a room
+bool ForjaKeyboardBusy(std::string& text, bool& done);
+unsigned ForjaLibraryButtons(); // the lab's hands over the library: what its script presses now
+
 namespace PS4GameMenu
 {
 	// Forja SX2 (compilation 42, 44 for every row): the text of the rows whose values are names (the patches, the VU1 filter,
@@ -114,17 +122,18 @@ namespace PS4GameMenu
 			Disc,
 			Recent,
 			Favorites,
+			Online, // 569 in the app: a room for the games of two or more in one console
 			// Compilation 97 (Joseph: "estamos acumulando muchas configuraciones"): the Settings page became three.
 			Storage,
 			GameSettings,
 			EmulatorSettings,
 			Styles, // compilation 143: Clásico / Nuevo and the color
 		};
-		constexpr unsigned LibraryViewCount = 8;
+		constexpr unsigned LibraryViewCount = 9;
 		constexpr bool IsSettingsView(LibraryView view)
 		{
 			return view == LibraryView::Storage || view == LibraryView::GameSettings || view == LibraryView::EmulatorSettings ||
-			       view == LibraryView::Styles;
+			       view == LibraryView::Styles || view == LibraryView::Online;
 		}
 		struct CoverImage
 		{
@@ -141,6 +150,7 @@ namespace PS4GameMenu
 			bool favorite = false;
 			std::string serial;
 			GamePlatform platform = GamePlatform::Unknown;
+			u32 crc = 0; // 569 in the app: its program's
 		};
 		struct CoverTexture
 		{
@@ -228,6 +238,9 @@ namespace PS4GameMenu
 			SET_COLOR,
 			SET_GAME_LANGUAGE, // 557 in the app
 			SET_IMPORT_SAVE, // 565 in the app
+			SET_ONLINE_CREATE, // 569 in the app
+			SET_ONLINE_JOIN,
+			SET_ACHIEVEMENTS, // 570 in the app
 			SettingsRows
 		};
 
@@ -240,21 +253,25 @@ namespace PS4GameMenu
 		constexpr SettingRow GameSettingsRows[] = {SET_EE_RATE, SET_CPU_AUTO, SET_UPSCALE, SET_ASPECT, SET_GAME_LANGUAGE};
 		constexpr SettingRow EmulatorSettingsRows[] = {SET_LANGUAGE, SET_ASK_LANGUAGE, SET_FAST_BOOT, SET_MENU_BUTTON, SET_OVERLAY, SET_STICK};
 		constexpr SettingRow StylesRows[] = {SET_STYLE, SET_COLOR}; // compilation 143
+		constexpr SettingRow OnlineRows[] = {SET_ONLINE_CREATE, SET_ONLINE_JOIN, SET_ACHIEVEMENTS}; // 569 in the app; 570
 
 		unsigned PageRowCount(LibraryView view)
 		{
 			return view == LibraryView::Storage ? static_cast<unsigned>(std::size(StorageRows)) :
 			       view == LibraryView::GameSettings ? static_cast<unsigned>(std::size(GameSettingsRows)) :
 			       view == LibraryView::Styles ? static_cast<unsigned>(std::size(StylesRows)) :
+			       view == LibraryView::Online ? static_cast<unsigned>(std::size(OnlineRows)) :
 			                                     static_cast<unsigned>(std::size(EmulatorSettingsRows));
 		}
 
 		SettingRow PageRow(LibraryView view, unsigned index)
 		{
 			const SettingRow* const rows = view == LibraryView::Storage ? StorageRows : view == LibraryView::GameSettings ? GameSettingsRows :
-			                               view == LibraryView::Styles ? StylesRows : EmulatorSettingsRows;
+			                               view == LibraryView::Styles ? StylesRows : view == LibraryView::Online ? OnlineRows : EmulatorSettingsRows;
 			return rows[std::min(index, PageRowCount(view) - 1)];
 		}
+
+		std::string s_account_gs; // 570 in the app: the RetroAchievements user, for its row (GS thread's copy)
 
 		// What the Storage page shows (GS thread's copy).
 		unsigned s_storage_internal_gs = 0, s_storage_folder_gs = 0, s_storage_usb_gs = 0;
@@ -267,7 +284,7 @@ namespace PS4GameMenu
 				N_("Saltar el logo de la PS2"), N_("Lecturas de la gráfica (readbacks)"), N_("Modo video automático"),
 				N_("Generación de cuadros (30 a 60 FPS)"), N_("Botón del menú del emulador"), N_("Qué juegos mostrar"), N_("Juegos en la memoria interna"), N_("Juegos en la carpeta elegida"),
 				N_("Memorias USB conectadas"), N_("Diseño de la biblioteca"), N_("Color de la biblioteca"), N_("Idioma de los juegos"),
-				N_("Importar una partida")};
+				N_("Importar una partida"), N_("Crear una sala"), N_("Entrar con un código"), N_("Logros (RetroAchievements)")};
 			return T(labels[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -296,7 +313,10 @@ namespace PS4GameMenu
 				N_("Original de Forja: cinco portadas por fila con su nombre debajo. Carrusel: el juego elegido grande en el centro y los demás girando a los lados"),
 				N_("El color de las secciones y del juego elegido, en los dos diseños"),
 				N_("Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS"),
-				N_("Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla")};
+				N_("Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla"),
+				N_("Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego"),
+				N_("Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego"),
+				N_("Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar")};
 			return T(help[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -358,6 +378,9 @@ namespace PS4GameMenu
 					break;
 				case SET_USB_DRIVES: std::snprintf(out, size, "%u", s_storage_usb_gs); break;
 				case SET_IMPORT_SAVE: std::snprintf(out, size, "%s", T("Elegir")); break;
+				case SET_ONLINE_CREATE: std::snprintf(out, size, "%s", T("Elegir el juego")); break; // 569 in the app
+				case SET_ONLINE_JOIN: std::snprintf(out, size, "%s", T("Escribirlo")); break;
+				case SET_ACHIEVEMENTS: std::snprintf(out, size, "%s", s_account_gs.empty() ? T("Entrar") : s_account_gs.c_str()); break; // 570
 				case SET_GAME_LANGUAGE: std::snprintf(out, size, "%s", GameLanguageName(v.game_language).c_str()); break;
 				case SET_STYLE: // compilation 143
 				{
@@ -398,7 +421,10 @@ namespace PS4GameMenu
 				case SET_INTERNAL_GAMES:
 				case SET_FOLDER_GAMES:
 				case SET_USB_DRIVES:
-				case SET_IMPORT_SAVE: break;
+				case SET_IMPORT_SAVE:
+				case SET_ONLINE_CREATE:
+				case SET_ONLINE_JOIN:
+				case SET_ACHIEVEMENTS: break;
 				case SET_ASK_LANGUAGE: v.ask_language = !v.ask_language; break;
 				case SET_EE_RATE: v.ee_rate = step(v.ee_rate, -6, 1); break; // 219 in the app: up to 130 % (what PCSX2's database asks for some games)
 				case SET_CPU_AUTO: v.cpu_auto = -step(-v.cpu_auto, 0, 6); break; // right: a lower floor
@@ -719,6 +745,24 @@ namespace PS4GameMenu
 		std::vector<ImportRow> s_import_rows;
 		unsigned s_import_focus = 0;
 
+		void PublishImportDialog(bool visible, const std::string& title, const std::string& subtitle, const std::string& action,
+			const std::vector<ImportRow>& all, size_t focus)
+		{
+			const size_t first = focus >= ImportRowsVisible ? focus - ImportRowsVisible + 1 : 0;
+			std::vector<ImportRow> rows;
+			for (size_t i = first; i < all.size() && i < first + ImportRowsVisible; i++)
+				rows.push_back(all[i]);
+			const unsigned shown = static_cast<unsigned>(focus - first);
+			MTGS::RunOnGSThread([visible, title, subtitle, action, rows, shown]() {
+				s_import_visible = visible;
+				s_import_title = title;
+				s_import_subtitle = subtitle;
+				s_import_action = action;
+				s_import_rows = rows;
+				s_import_focus = shown;
+			});
+		}
+
 		class SaveImport
 		{
 		public:
@@ -803,9 +847,35 @@ namespace PS4GameMenu
 				m_subtitle = roots.size() > 2 ? T("Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2") :
 				                                T("Conecta una memoria USB con la partida y vuelve a entrar");
 				m_rows.push_back({T("Carpeta de la PS4"), ForjaImportar::DropFolder, T("Para las que copias por FTP")});
+				if (!Backups().empty()) // 570 in the app: the way back that the last page promises
+					m_rows.push_back({T("Copias de tu memory card"), ForjaImportar::CardsFolder, T("Las que Forja guardó antes de importar")});
 				m_places.clear();
 				for (const ImportRow& row : m_rows)
 					m_places.push_back(row.value);
+			}
+
+			struct Backup
+			{
+				std::string name, when;
+				int slot = 0;
+				unsigned number = 0;
+			};
+			// The cards' copies, the newest of each first.
+			static std::vector<Backup> Backups()
+			{
+				std::vector<Backup> all;
+				if (DIR* const dir = opendir(ForjaImportar::CardsFolder))
+				{
+					while (const dirent* const entry = readdir(dir))
+						if (Backup one; ForjaImportar::IsBackupName(entry->d_name, one.slot, one.number, one.when))
+						{
+							one.name = entry->d_name;
+							all.push_back(one);
+						}
+					closedir(dir);
+				}
+				std::sort(all.begin(), all.end(), [](const Backup& a, const Backup& b) { return a.slot != b.slot ? a.slot < b.slot : a.number > b.number; });
+				return all;
 			}
 
 			void ShowFolder(const std::string& path)
@@ -816,6 +886,17 @@ namespace PS4GameMenu
 				m_names.clear();
 				m_focus = 0;
 				m_title = path;
+				if (path == ForjaImportar::CardsFolder)
+				{
+					m_title = T("Copias de tu memory card");
+					m_subtitle = T("Las que Forja guardó antes de importar");
+					for (const Backup& one : Backups())
+					{
+						m_rows.push_back({ForjaLang::F(TF("Ranura %d"), one.slot + 1) + "  ·  " + one.when, {}, {}});
+						m_names.push_back(one.name);
+					}
+					return;
+				}
 				unsigned games = 0, saves = 0;
 				for (const std::string& folder : ListFolders(path, games))
 				{
@@ -850,7 +931,9 @@ namespace PS4GameMenu
 				m_page = Page::Saves;
 				m_rows.clear();
 				m_focus = 0;
-				m_title = m_file;
+				Backup copy;
+				m_title = ForjaImportar::IsBackupName(m_file, copy.slot, copy.number, copy.when) ?
+				              ForjaLang::F(TF("Ranura %d"), copy.slot + 1) + "  ·  " + copy.when : m_file;
 				m_subtitle = ForjaLang::F(TF("Memory card con %u partidas"), static_cast<unsigned>(m_saves.size()));
 				for (const ForjaPartidas::Partida& save : m_saves)
 					m_rows.push_back({Name(save), Kilobytes(save.Tamano()), save.carpeta});
@@ -864,12 +947,14 @@ namespace PS4GameMenu
 				for (int slot = 0; slot < 2; slot++)
 					m_cards[slot] = ForjaImportar::Look(CardName(slot), save.carpeta);
 				m_slot = m_cards[0].good || !m_cards[1].good ? 0 : 1;
+				if (Backup copy; ForjaImportar::IsBackupName(m_file, copy.slot, copy.number, copy.when) && m_cards[copy.slot].good)
+					m_slot = copy.slot; // back to where it was
 				const std::string serial = ForjaPartidas::Serie(save.carpeta);
 				m_game = serial.empty() ? save.carpeta :
 				         std::find(serials.begin(), serials.end(), serial) != serials.end() ?
 				                          ForjaLang::F(TF("Es de %s, que está en tu biblioteca"), serial.c_str()) :
 				                          ForjaLang::F(TF("Es de %s: solo la ve el juego de esa misma región"), serial.c_str());
-				m_focus = 1;
+				m_focus = m_cards[m_slot].has ? 0 : 1; // pressing X twice in a hurry replaces nothing
 				ShowConfirm();
 			}
 
@@ -951,7 +1036,10 @@ namespace PS4GameMenu
 					}
 					m_file = name;
 					const ForjaPartidas::Fallo result = ForjaImportar::Read(m_path + "/" + name, m_saves, m_is_card);
-					if (result != ForjaPartidas::Fallo::Ninguno)
+					Backup copy;
+					if (result == ForjaPartidas::Fallo::NoEsPartida && ForjaImportar::IsBackupName(name, copy.slot, copy.number, copy.when))
+						m_message = Why(ForjaPartidas::Fallo::SinArchivos); // the copy of a card that nothing had formatted yet
+					else if (result != ForjaPartidas::Fallo::Ninguno)
 						m_message = Why(result);
 					else if (m_is_card)
 						ShowSaves();
@@ -966,13 +1054,14 @@ namespace PS4GameMenu
 				else if (m_page == Page::Confirm)
 				{
 					std::string backup;
-					const ForjaPartidas::Fallo result = ForjaImportar::Import(CardName(m_slot), m_saves[m_index], m_cards[m_slot].has, backup);
+					const ForjaPartidas::Fallo result = ForjaImportar::Import(CardName(m_slot), m_saves[m_index], m_cards[m_slot].has, m_file, backup);
 					if (result != ForjaPartidas::Fallo::Ninguno)
 					{
 						m_message = Why(result);
 						return;
 					}
-					status = ForjaLang::F(TF("Partida importada en la memory card %d. Abre el juego y cárgala."), m_slot + 1);
+					status = ForjaLang::F(m_cards[m_slot].has ? TF("Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.") :
+																TF("Partida importada en la memory card %d. Abre el juego y cárgala."), m_slot + 1);
 					m_page = Page::Closed;
 					m_saves.clear();
 				}
@@ -980,23 +1069,8 @@ namespace PS4GameMenu
 
 			void Publish() const
 			{
-				const size_t count = m_rows.size();
-				const size_t first = m_focus >= ImportRowsVisible ? m_focus - ImportRowsVisible + 1 : 0;
-				std::vector<ImportRow> rows;
-				for (size_t i = first; i < count && i < first + ImportRowsVisible; i++)
-					rows.push_back(m_rows[i]);
-				const bool visible = Visible();
-				const std::string subtitle = m_message.empty() ? m_subtitle : m_message, title = m_title;
-				const std::string action = m_page != Page::Confirm ? T("Entrar") : T("Aceptar");
-				const unsigned focus = static_cast<unsigned>(m_focus - first);
-				MTGS::RunOnGSThread([visible, title, subtitle, action, rows, focus]() {
-					s_import_visible = visible;
-					s_import_title = title;
-					s_import_subtitle = subtitle;
-					s_import_action = action;
-					s_import_rows = rows;
-					s_import_focus = focus;
-				});
+				PublishImportDialog(Visible(), m_title, m_message.empty() ? m_subtitle : m_message, m_page != Page::Confirm ? T("Entrar") : T("Aceptar"),
+					m_rows, m_focus);
 			}
 
 			Page m_page = Page::Closed;
@@ -1008,6 +1082,556 @@ namespace PS4GameMenu
 			bool m_is_card = false;
 			ForjaImportar::Card m_cards[2];
 			int m_slot = 0;
+		};
+
+		// 569 in the app, En línea: a room for the games of two or more players in one console (ForjaEnLinea.h). Who makes it picks the game and
+		// gives its code; the others write it. The same dialog as the saves'.
+		class OnlineRoom
+		{
+		public:
+			bool Visible() const { return m_page != Page::Closed || m_typing != Typing::No; }
+
+			void Create(const std::vector<Item>& library)
+			{
+				m_games.clear();
+				for (const Item& item : library)
+					if (item.platform != GamePlatform::PS1 && !item.path.empty())
+					{
+						const int listed = ForjaJugadores::Leer(ForjaJugadores::kLista, item.serial);
+						m_games.push_back({item, listed ? listed : ForjaJugadores::Leer(ForjaJugadores::kVistos, item.serial) == 4 ? 4 : 2});
+					}
+				// The ones for one player at the end: the emulator knows them, and nobody has to look for theirs among them.
+				std::stable_partition(m_games.begin(), m_games.end(), [](const Game& game) { return game.players > 1; });
+				m_page = Page::Games;
+				m_focus = 0;
+				m_to_last = false;
+				m_message.clear();
+				Refresh(library, true);
+			}
+
+			bool Write(bool back) // the keyboard: the code of a room, or the one that a friend sends back
+			{
+				if (!ForjaKeyboardOpen(back ? T("Código que te devolvió tu amigo") : T("Código de la sala"), {}))
+					return false;
+				m_typing = back ? Typing::Back : Typing::Room;
+				return true;
+			}
+
+			// The loop's, before the buttons. True: they are the keyboard's.
+			bool Typed(const std::vector<Item>& library)
+			{
+				if (m_typing == Typing::No)
+					return false;
+				std::string text;
+				bool done = false;
+				if (ForjaKeyboardBusy(text, done) && !done)
+				{
+					// Busy says true once more when it closes; with nothing written, done stays false and the next look says that it isn't open.
+					return true;
+				}
+				const Typing what = m_typing;
+				m_typing = Typing::No;
+				if (!done)
+					return true;
+				if (what == Typing::Back)
+					m_message = ForjaEnLinea::Vuelta(text) ? T("Llamando a tu amigo...") : T("Ese código no es de esta sala. Revisa las letras.");
+				else
+				{
+					ForjaEnLinea::Casa house;
+					m_message.clear();
+					m_mine = {};
+					m_looked = m_to_last = false;
+					m_page = Page::Room;
+					if (!ForjaSala::MiCasa(User(), house))
+						End(T("Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios"));
+					else
+						ForjaEnLinea::Entrar(text, house);
+				}
+				m_focus = 0;
+				Refresh(library, true);
+				return true;
+			}
+
+			void Press(u32 direction, u32 pressed, const std::vector<Item>& library)
+			{
+				if (direction && m_page != Page::Ended)
+					m_message.clear();
+				if (direction == ORBIS_PAD_BUTTON_UP && m_focus > 0)
+					m_focus--;
+				else if (direction == ORBIS_PAD_BUTTON_DOWN && m_focus + 1 < m_rows.size())
+					m_focus++;
+				if (pressed & ORBIS_PAD_BUTTON_CIRCLE)
+				{
+					if (m_page == Page::Room)
+						ForjaEnLinea::Salir();
+					m_page = Page::Closed;
+				}
+				else if (pressed & ORBIS_PAD_BUTTON_CROSS)
+					Accept();
+				if (direction || pressed)
+					Refresh(library, true);
+			}
+
+			// The loop's: what changed in the room. True: everybody opens the game, this one.
+			bool Starts(const std::vector<Item>& library, std::string& path)
+			{
+				if (m_page != Page::Room)
+					return false;
+				const ForjaEnLinea::Vista v = ForjaEnLinea::Ver();
+				if (v.estado == ForjaEnLinea::Estado::Dentro && !m_looked)
+				{
+					m_looked = true;
+					for (const Item& item : library) // of two copies (one of them translated, say), the one like the room's
+						if (item.crc == v.juego.crc && item.serial == v.juego.serie && !item.path.empty() &&
+							(m_mine.path.empty() || ForjaSala::Megas(item.path) == v.juego.megas))
+							m_mine = item;
+					if (m_mine.path.empty())
+						for (const Item& item : library)
+							if (item.serial == v.juego.serie)
+								m_mine.serial = item.serial; // another version of it
+					ForjaEnLinea::TengoElJuego(!m_mine.path.empty());
+					ProbeLog("En linea: the room's game is %s %08X; %s\n", v.juego.serie, v.juego.crc,
+						!m_mine.path.empty() ? "it's here" : m_mine.serial.empty() ? "it isn't in this library" : "there's another version of it here");
+				}
+				if (v.estado == ForjaEnLinea::Estado::Empezando && !m_mine.path.empty())
+				{
+					path = m_mine.path;
+					m_page = Page::Closed;
+					Refresh(library, true);
+					return true;
+				}
+				Refresh(library, false);
+				return false;
+			}
+
+		private:
+			enum class Page
+			{
+				Closed,
+				Games,
+				Room,
+				Ended,
+			};
+			enum class Typing
+			{
+				No,
+				Room,
+				Back,
+			};
+			enum class Does
+			{
+				Nothing,
+				Back,
+				Start,
+				Close,
+			};
+			struct Game
+			{
+				Item item;
+				int players = 2;
+			};
+
+			static int User()
+			{
+				OrbisUserServiceUserId user = ORBIS_USER_SERVICE_USER_ID_INVALID;
+				sceUserServiceGetInitialUser(&user);
+				return user;
+			}
+
+			static std::string Players(int count)
+			{
+				return count == 1 ? T("1 jugador") : count == 4 ? T("Hasta 4 jugadores") : T("2 jugadores");
+			}
+
+			void End(const std::string& why)
+			{
+				m_page = Page::Ended;
+				m_message = why;
+				m_focus = 0;
+			}
+
+			void Accept()
+			{
+				if (m_page == Page::Games && m_focus < m_games.size())
+				{
+					const Game& game = m_games[m_focus];
+					m_message.clear();
+					struct stat info{};
+					ForjaEnLinea::Casa house;
+					if (game.players == 1)
+						m_message = T("Ese juego es para un solo jugador: elige otro.");
+					else if (game.item.crc == 0 || stat(game.item.path.c_str(), &info) != 0)
+						m_message = T("No se pudo leer ese juego: elige otro.");
+					else if (!ForjaSala::MiCasa(User(), house))
+						m_message = T("Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios");
+					else
+					{
+						m_mine = game.item;
+						m_looked = m_to_last = true;
+						m_page = Page::Room;
+						// Three or four need the multitap; which port, the game's profile says (main.cpp, ChooseMultitap).
+						ForjaEnLinea::Crear(ForjaSala::Ficha(m_mine.serial, m_mine.crc, m_mine.name, m_mine.path), game.players, 3, house);
+					}
+				}
+				else if (m_focus < m_does.size() && m_does[m_focus] == Does::Back)
+				{
+					if (!Write(true))
+						m_message = T("El teclado de la PS4 no abrió");
+				}
+				else if (m_focus < m_does.size() && m_does[m_focus] == Does::Start)
+				{
+					if (!ForjaEnLinea::Empezar())
+						m_message = T("Todavía no: tiene que entrar otro jugador, y todos tener el juego.");
+				}
+				else if (m_page == Page::Ended)
+					m_page = Page::Closed;
+			}
+
+			void Refresh(const std::vector<Item>& library, bool now)
+			{
+				(void)library;
+				using ForjaEnLinea::Estado;
+				std::string title, subtitle, action = T("Aceptar");
+				std::vector<ImportRow> rows;
+				std::vector<Does> does;
+				if (m_page == Page::Games)
+				{
+					if (!now)
+						return;
+					title = T("Crear una sala: elige el juego");
+					subtitle = m_games.empty() ? T("No hay juegos de PS2 en la biblioteca") : T("Los de pelea son de dos; en los que admiten más, hasta cuatro consolas");
+					for (const Game& game : m_games)
+						rows.push_back({game.item.name, Players(game.players), game.item.serial});
+				}
+				else if (m_page == Page::Room)
+				{
+					const ForjaEnLinea::Vista v = ForjaEnLinea::Ver();
+					if (v.estado == Estado::Cerrado)
+					{
+						End(ForjaSala::PorQue(v));
+						Refresh(library, true);
+						return;
+					}
+					const char* const game = v.anfitrion ? m_mine.name.c_str() : v.juego.titulo;
+					if (v.estado == Estado::Abriendo)
+					{
+						title = T("Abriendo la sala...");
+						subtitle = game;
+					}
+					else if (v.estado == Estado::Llamando)
+					{
+						title = T("Llamando a la sala...");
+						subtitle = v.llamando_s >= 8 && !v.codigo.empty() ?
+						               ForjaLang::F(TF("¿No entra? Pásale este código a quien creó la sala: %s"), v.codigo.c_str()) :
+						               std::string(T("Quien la creó tiene que tenerla abierta"));
+					}
+					else
+					{
+						title = v.anfitrion ? ForjaLang::F(TF("Código:  %s"), v.codigo.c_str()) : ForjaLang::F(TF("Sala de %s"), ForjaSala::Nombre(v, 0).c_str());
+						subtitle = game;
+						const bool wants = v.anfitrion && v.personas < v.lugares;
+						if (wants)
+							subtitle += std::string("  ·  ") + (v.solo_casa ? T("Internet no responde: este código solo sirve dentro de tu casa") : T("Pásales el código a tus amigos"));
+						if (v.estado == Estado::Dentro && m_mine.path.empty())
+							subtitle = m_mine.serial.empty() ? ForjaLang::F(TF("No tienes este juego: %s (%s)"), v.juego.titulo, v.juego.serie) :
+							                                   ForjaLang::F(TF("Tu copia de este juego (%s) es otra versión: usen el mismo archivo"), v.juego.serie);
+						else if (v.estado == Estado::Dentro)
+							subtitle += std::string("  ·  ") + ForjaLang::F(TF("%s empieza la partida"), ForjaSala::Nombre(v, 0).c_str());
+						for (int i = 0; i < v.lugares; i++)
+						{
+							const ForjaEnLinea::Persona& p = v.persona[i];
+							ImportRow row;
+							row.label = p.esta ? ForjaLang::F("%d.  %s", i + 1, ForjaSala::Nombre(v, i).c_str()) : ForjaLang::F("%d.  %s", i + 1, T("Lugar libre"));
+							if (p.esta && i == v.yo)
+								row.label += std::string("  ") + T("(tú)");
+							row.value = !p.esta ? "" : p.tiene_juego ? T("Listo") : T("No tiene el juego");
+							if (i == v.yo && !v.anfitrion) // the host reads it at "Empezar"
+								row.help = T("El juego se abre en todas las consolas. Se juega sin memory card");
+							if (p.esta && i != v.yo && p.ping >= 0 && (v.anfitrion || i == 0))
+								row.help = ForjaLang::F(p.ping <= 90 ? TF("Conexión buena: %d ms") : p.ping <= 160 ? TF("Conexión regular: %d ms") :
+								                                                                                     TF("Conexión lenta: %d ms, se sentirá tarde"),
+									(p.ping + 2) / 5 * 5);
+							rows.push_back(row);
+							does.push_back(Does::Nothing);
+						}
+						if (v.anfitrion)
+						{
+							if (wants)
+							{
+								rows.push_back({T("Mi amigo no logra entrar"), {},
+									v.dificil ? T("Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala") :
+									            T("A él le sale otro código en su pantalla: escríbelo aquí")});
+								does.push_back(Does::Back);
+							}
+							rows.push_back({T("Empezar"), {}, T("El juego se abre en todas las consolas. Se juega sin memory card")});
+							does.push_back(Does::Start);
+						}
+					}
+				}
+				else if (m_page == Page::Ended)
+				{
+					title = T("La sala se cerró");
+					subtitle = m_message;
+					rows.push_back({T("Volver"), {}, {}});
+					does.push_back(Does::Close);
+				}
+				if (m_page == Page::Room) // somebody came in, left or found the game: what was said before is old
+				{
+					const ForjaEnLinea::Vista v = ForjaEnLinea::Ver();
+					int who = static_cast<int>(v.estado);
+					for (const ForjaEnLinea::Persona& p : v.persona)
+						who = who * 4 + p.esta * 2 + p.tiene_juego;
+					if (std::exchange(m_who, who) != who)
+						m_message.clear();
+				}
+				if (m_page != Page::Ended && !m_message.empty())
+					subtitle = m_message;
+				std::string all = title + '\n' + subtitle;
+				for (const ImportRow& row : rows)
+					all += '\n' + row.label + '\t' + row.value + '\t' + row.help;
+				// On the same thing, though a row appears or goes above it.
+				if (m_page == Page::Room && m_focus < m_does.size() && (m_does[m_focus] == Does::Start || m_does[m_focus] == Does::Back))
+				{
+					const auto same = std::find(does.begin(), does.end(), m_does[m_focus]);
+					m_focus = same != does.end() ? static_cast<size_t>(same - does.begin()) : rows.size();
+				}
+				if (m_focus >= rows.size() || (m_to_last && !rows.empty())) // a new room: on "Empezar"
+				{
+					m_focus = rows.empty() ? 0 : rows.size() - 1;
+					m_to_last = m_to_last && rows.empty();
+				}
+				if (!now && all == m_shown)
+					return;
+				m_shown = std::move(all);
+				m_rows = rows;
+				m_does = does;
+				PublishImportDialog(m_page != Page::Closed, title, subtitle, action, rows, m_focus);
+			}
+
+			Page m_page = Page::Closed;
+			Typing m_typing = Typing::No;
+			std::string m_message, m_shown;
+			std::vector<ImportRow> m_rows;
+			std::vector<Does> m_does;
+			std::vector<Game> m_games;
+			Item m_mine; // the game to open
+			bool m_looked = false, m_to_last = false;
+			int m_who = 0;
+			size_t m_focus = 0;
+		};
+
+		// 570 in the app, En línea > Logros: the RetroAchievements account (ForjaLogros.h). The same dialog as the rooms'.
+		class AchievementsAccount
+		{
+		public:
+			bool Visible() const { return m_open || m_typing != Typing::No; }
+
+			void Open()
+			{
+				m_open = true;
+				m_focus = 0;
+				m_message.clear();
+				Refresh();
+			}
+
+			// The loop's, with the dialog closed: the answer of an entrance that was left going. True: status is what to say.
+			bool Closed(std::string& status)
+			{
+				m_message.clear();
+				Look();
+				if (m_message.empty())
+					return false;
+				status = std::exchange(m_message, {});
+				return true;
+			}
+
+			// The loop's, before the buttons. True: they are the keyboard's.
+			bool Typed(double now)
+			{
+				if (m_again_at > 0.0) // the keyboard once more, for the password: the first one is still closing
+				{
+					if (now < m_again_at)
+						return true;
+					m_again_at = 0.0;
+					m_message.clear();
+					Write(Typing::Password);
+					if (m_typing == Typing::No && ++m_tries < 4)
+						m_again_at = now + 0.6;
+					Refresh();
+					return true;
+				}
+				if (m_typing == Typing::No)
+				{
+					Look();
+					return false;
+				}
+				std::string text;
+				bool done = false;
+				if (ForjaKeyboardBusy(text, done) && !done)
+					return true;
+				const Typing what = std::exchange(m_typing, Typing::No);
+				if (done && what == Typing::User)
+				{
+					while (!text.empty() && text.back() == ' ') // the keyboard's own, after a suggested word
+						text.pop_back();
+					m_user = text;
+					m_tries = 0;
+					if (!m_user.empty())
+						m_again_at = now + 0.6;
+				}
+				else if (!done || text.empty())
+					m_message = T("No se entró. En el teclado, R2 acepta lo escrito");
+				else
+				{
+					ForjaLogros::Entrar(m_user, text);
+					std::fill(text.begin(), text.end(), '\0');
+				}
+				Refresh();
+				return true;
+			}
+
+			void Press(u32 direction, u32 pressed)
+			{
+				ForjaLogros::Cuenta account = ForjaLogros::Leer();
+				const Does does = m_focus < m_does.size() ? m_does[m_focus] : Does::Nothing;
+				if (direction == ORBIS_PAD_BUTTON_UP && m_focus > 0)
+					m_focus--;
+				else if (direction == ORBIS_PAD_BUTTON_DOWN && m_focus + 1 < m_does.size())
+					m_focus++;
+				else if (pressed & ORBIS_PAD_BUTTON_CIRCLE)
+					m_open = false;
+				else if ((pressed & ORBIS_PAD_BUTTON_CROSS) || direction == ORBIS_PAD_BUTTON_LEFT || direction == ORBIS_PAD_BUTTON_RIGHT)
+				{
+					const bool cross = (pressed & ORBIS_PAD_BUTTON_CROSS) != 0;
+					m_message.clear();
+					if (does == Does::Enter && cross)
+						Write(Typing::User);
+					else if (does == Does::On || does == Does::Sound)
+					{
+						bool& value = does == Does::On ? account.activo : account.sonido;
+						value = !value;
+						if (!ForjaLogros::Guardar(account))
+							m_message = T("No se pudo guardar: revisa el espacio libre");
+					}
+					else if (does == Does::Leave && cross)
+					{
+						account.token.clear(); // the name stays, for the next time
+						m_message = ForjaLogros::Guardar(account) ? T("Saliste de la cuenta en esta PS4") : T("No se pudo guardar: revisa el espacio libre");
+						m_focus = 0;
+					}
+				}
+				Refresh();
+			}
+
+			static void Publish() // the page's row
+			{
+				const ForjaLogros::Cuenta account = ForjaLogros::Leer();
+				MTGS::RunOnGSThread([user = account.token.empty() ? std::string() : account.usuario]() { s_account_gs = user; });
+			}
+
+		private:
+			enum class Typing
+			{
+				No,
+				User,
+				Password,
+			};
+			enum class Does
+			{
+				Nothing,
+				Enter,
+				On,
+				Sound,
+				Leave,
+			};
+
+			void Write(Typing what)
+			{
+				if (m_user.empty())
+					m_user = ForjaLogros::Leer().usuario;
+				if (ForjaKeyboardOpen(what == Typing::User ? T("Tu usuario de RetroAchievements") : T("Tu contraseña de RetroAchievements"),
+						what == Typing::User ? m_user : std::string(), what == Typing::User ? 1 : 2))
+					m_typing = what;
+				else
+					m_message = T("El teclado de la PS4 no abrió");
+			}
+
+			void Look() // how the entrance goes
+			{
+				std::string said;
+				const ForjaLogros::Entrada now = ForjaLogros::ComoVa(said);
+				if (now == m_seen)
+					return;
+				m_seen = now;
+				switch (now)
+				{
+					case ForjaLogros::Entrada::Dentro:
+						m_message = T("¡Listo! Abre un juego de PS2 y empieza a ganar logros");
+						m_focus = 0;
+						break;
+					case ForjaLogros::Entrada::ClaveMala: m_message = T("El usuario o la contraseña no coinciden. Prueba otra vez"); break;
+					case ForjaLogros::Entrada::SinGuardar: m_message = T("No se pudo guardar: revisa el espacio libre"); break;
+					case ForjaLogros::Entrada::SinRed: m_message = T("No se pudo hablar con RetroAchievements. Revisa el internet de la PS4"); break;
+					case ForjaLogros::Entrada::Fallo:
+						m_message = said.empty() ? std::string(T("RetroAchievements no respondió bien. Prueba más tarde")) :
+						                           ForjaLang::F(TF("RetroAchievements dice: %s"), said.substr(0, 160).c_str());
+						break;
+					default: break;
+				}
+				if (now != ForjaLogros::Entrada::Entrando && now != ForjaLogros::Entrada::Nada)
+				{
+					Publish();
+					ForjaLogros::Olvidar();
+					m_seen = ForjaLogros::Entrada::Nada;
+				}
+				if (m_open)
+					Refresh();
+			}
+
+			void Refresh()
+			{
+				const ForjaLogros::Cuenta account = ForjaLogros::Leer();
+				std::string said;
+				const bool going = ForjaLogros::ComoVa(said) == ForjaLogros::Entrada::Entrando;
+				std::vector<ImportRow> rows;
+				m_does.clear();
+				const auto add = [&](Does does, const char* label, std::string value, const char* help, bool arrows = false) {
+					rows.push_back({label, std::move(value), help, arrows});
+					m_does.push_back(does);
+				};
+				const auto yes_no = [](bool on) { return std::string(on ? T("Sí") : T("No")); };
+				std::string subtitle;
+				if (going)
+				{
+					subtitle = T("Entrando a tu cuenta...");
+					add(Does::Nothing, T("Un momento"), {}, T("La PS4 habla con retroachievements.org"));
+				}
+				else if (account.token.empty())
+				{
+					subtitle = T("Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora");
+					add(Does::Enter, T("Entrar con mi cuenta"), {}, T("Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña"));
+				}
+				else
+				{
+					subtitle = ForjaLang::F(TF("Cuenta: %s"), account.usuario.c_str());
+					add(Does::On, T("Logros al jugar"), yes_no(account.activo), T("Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan"), true);
+					add(Does::Sound, T("Sonido al ganar uno"), yes_no(account.sonido), T("Dos notas cortas sobre el sonido del juego"), true);
+					add(Does::Leave, T("Salir de la cuenta"), {}, T("Borra la sesión de esta PS4. Tus logros siguen en tu cuenta"));
+				}
+				if (!m_message.empty())
+					subtitle = m_message;
+				m_focus = std::min(m_focus, rows.size() - 1);
+				PublishImportDialog(m_open, T("Logros (RetroAchievements)"), subtitle, T("Aceptar"), rows, m_focus);
+			}
+
+			bool m_open = false;
+			Typing m_typing = Typing::No;
+			ForjaLogros::Entrada m_seen = ForjaLogros::Entrada::Nada;
+			double m_again_at = 0.0;
+			int m_tries = 0;
+			std::string m_user, m_message;
+			std::vector<Does> m_does;
+			size_t m_focus = 0;
 		};
 
 		// Japanese is drawn with the font that has its own shapes first (UIVM.cpp).
@@ -1070,6 +1694,71 @@ namespace PS4GameMenu
 			}
 			draw->AddText(font, pixels, position, color, shown);
 		}
+		// 570 in the app: the same in two lines when it doesn't fit in one (what an achievement asks for). How many it took.
+		int DrawTwoLines(ImDrawList* draw, ImFont* font, float pixels, ImVec2 position, ImU32 color, const std::string& text, float max_width)
+		{
+			const char* const end = text.c_str() + text.size();
+			if (text.empty() || TextWidth(font, pixels, text.c_str()) <= max_width)
+			{
+				DrawText(draw, font, pixels, position, color, text.c_str());
+				return 1;
+			}
+			const char* const cut = font->CalcWordWrapPosition(pixels, text.c_str(), end, max_width);
+			DrawText(draw, font, pixels, position, color, std::string(text.c_str(), cut).c_str(), max_width);
+			const char* rest = cut;
+			while (rest < end && (*rest == ' ' || *rest == '\n'))
+				rest++;
+			DrawText(draw, font, pixels, ImVec2(position.x, position.y + pixels * 1.25f), color, rest, max_width);
+			return 2;
+		}
+
+		// 570 in the app: the game's achievements, on the right of the pause panel. The GS thread's copy, only the rows on the page.
+		constexpr size_t AchievementRows = 8;
+		bool s_achievements_visible = false;
+		std::string s_achievements_game, s_achievements_summary, s_achievements_place;
+		std::vector<ForjaLogros::Logro> s_achievements;
+		size_t s_achievements_focus = 0;
+
+		void DrawAchievementList(ImDrawList* draw, ImFont* font, float scale)
+		{
+			if (!s_achievements_visible)
+				return;
+			const auto point = [scale](float x, float y) { return ImVec2(x * scale, y * scale); };
+			const ImU32 white = IM_COL32(239, 246, 253, 255), muted = IM_COL32(152, 176, 196, 255), accent = IM_COL32(45, 153, 255, 255),
+						gold = IM_COL32(255, 200, 87, 255);
+			constexpr float X = 884, W = 1000, Y = 34, H = 1012, TOP = 164, PITCH = 104, ROW = 96;
+			draw->AddRectFilled(point(X, Y), point(X + W, Y + H), IM_COL32(7, 20, 34, 238), 14.0f * scale);
+			draw->AddRect(point(X, Y), point(X + W, Y + H), IM_COL32(36, 127, 204, 200), 14.0f * scale, 1.5f * scale, 0);
+			DrawText(draw, font, 30.0f * scale, point(X + 30, Y + 22), white, s_achievements_game.c_str(), (W - 60.0f) * scale);
+			DrawText(draw, font, 19.0f * scale, point(X + 30, Y + 70), gold, s_achievements_summary.c_str(), (W - 220.0f) * scale);
+			const float place_w = TextWidth(font, 17.0f * scale, s_achievements_place.c_str()) / scale;
+			DrawText(draw, font, 17.0f * scale, point(X + W - 30 - place_w, Y + 71), muted, s_achievements_place.c_str());
+			draw->AddLine(point(X + 30, Y + 112), point(X + W - 30, Y + 112), IM_COL32(38, 103, 157, 150), 1.0f * scale);
+			for (size_t i = 0; i < s_achievements.size(); i++)
+			{
+				const ForjaLogros::Logro& one = s_achievements[i];
+				const float y = TOP + static_cast<float>(i) * PITCH;
+				const bool focused = i == s_achievements_focus;
+				draw->AddRectFilled(point(X + 18, y), point(X + W - 18, y + ROW), focused ? IM_COL32(20, 77, 125, 235) : IM_COL32(16, 36, 56, 200), 10.0f * scale);
+				if (focused)
+					draw->AddRect(point(X + 18, y), point(X + W - 18, y + ROW), accent, 10.0f * scale, 2.0f * scale, 0);
+				if (ImTextureData* const badge = ForjaLogros::Textura(one.icono))
+					draw->AddImage(badge->GetTexRef(), point(X + 30, y + 12), point(X + 102, y + 84));
+				else
+					draw->AddRectFilled(point(X + 30, y + 12), point(X + 102, y + 84), IM_COL32(38, 60, 82, 255), 6.0f * scale);
+				const std::string points = ForjaLang::F(TF("%u puntos"), one.puntos);
+				const std::string state = one.ganado ? std::string(T("Ganado")) : one.avance;
+				const float side = 150.0f;
+				DrawText(draw, font, 22.0f * scale, point(X + 120, y + 9), one.ganado ? gold : white, one.titulo.c_str(), (W - 180.0f - side) * scale);
+				DrawTwoLines(draw, font, 16.0f * scale, point(X + 120, y + 44), muted, one.detalle, (W - 180.0f - side) * scale);
+				const float points_w = std::min(TextWidth(font, 18.0f * scale, points.c_str()) / scale, side);
+				DrawText(draw, font, 18.0f * scale, point(X + W - 34 - points_w, y + 17), white, points.c_str(), side * scale);
+				const float state_w = std::min(TextWidth(font, 17.0f * scale, state.c_str()) / scale, side);
+				DrawText(draw, font, 17.0f * scale, point(X + W - 34 - state_w, y + 52), one.ganado ? gold : accent, state.c_str(), side * scale);
+			}
+			DrawText(draw, font, 17.0f * scale, point(X + 30, Y + H - 38), muted, T("Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver"), (W - 60.0f) * scale);
+		}
+
 		bool s_loading_visible = false;
 		bool s_loading_carousel = false;
 		unsigned s_loading_progress = 0;
@@ -1172,6 +1861,7 @@ namespace PS4GameMenu
 			}
 			item.platform = entry.type == GameList::EntryType::PS1Disc ? GamePlatform::PS1 :
 				entry.type == GameList::EntryType::PS2Disc ? GamePlatform::PS2 : GamePlatform::Unknown;
+			item.crc = entry.crc;
 			item.serial = entry.serial;
 			std::transform(item.serial.begin(), item.serial.end(), item.serial.begin(), [](unsigned char c) {
 				return static_cast<char>(std::toupper(c));
@@ -1413,6 +2103,7 @@ namespace PS4GameMenu
 				                      view == LibraryView::Recent    ? T("No hay juegos recientes") :
 				                      view == LibraryView::Favorites ? T("No hay juegos favoritos") :
 				                      view == LibraryView::Storage   ? T("Memoria interna o USB") :
+				                      view == LibraryView::Online    ? T("En línea") :
 				                      view == LibraryView::GameSettings ? T("Ajustes de juegos (valen para todos)") :
 				                      view == LibraryView::EmulatorSettings ? T("Ajustes del emulador") :
 				                      view == LibraryView::Styles ? T("Estilos del menú") :
@@ -1876,7 +2567,7 @@ namespace PS4GameMenu
 		// Compilation 143: the library (ForjaLibraryStyle.h); 145: "Original de Forja" or "Carrusel", the old design gone. GS thread.
 		void DrawLibrary(ImDrawList* draw, ImFont* font, ImVec2 size, float scale, ImVec2 origin)
 		{
-			static constexpr const char* tab_labels[] = {N_("Biblioteca"), N_("Disco"), N_("Recientes"), N_("Favoritos"), N_("Memoria o USB"),
+			static constexpr const char* tab_labels[] = {N_("Biblioteca"), N_("Disco"), N_("Recientes"), N_("Favoritos"), N_("En línea"), N_("Memoria o USB"),
 				N_("Ajustes de juegos"), N_("Ajustes del emulador"), N_("Estilos")};
 			static_assert(std::size(tab_labels) == LibraryViewCount);
 			const char* tabs[LibraryViewCount];
@@ -1937,11 +2628,11 @@ namespace PS4GameMenu
 					rows[slot].value = values[slot];
 					rows[slot].help = SettingHelp(row);
 					rows[slot].focused = first_row + slot == focused_row;
-					rows[slot].arrows = s_library_view != LibraryView::Storage || row == SET_GAMES_SOURCE;
+					rows[slot].arrows = (s_library_view != LibraryView::Storage && s_library_view != LibraryView::Online) || row == SET_GAMES_SOURCE;
 					page.row_count = slot + 1;
 				}
 				page.rows = rows;
-				page.hints[0] = {'x', T("Cambiar")};
+				page.hints[0] = {'x', s_library_view == LibraryView::Online ? T("Entrar") : T("Cambiar")};
 				page.hints[1] = {'o', T("Secciones")};
 				page.hints[2] = {'l', T("Secciones")};
 				page.hint_count = 3;
@@ -2110,6 +2801,9 @@ namespace PS4GameMenu
 			PublishFolderDialog(true, folder_path, folder_rows, folder_focus, folder_games);
 		};
 		SaveImport save_import; // 565 in the app
+		OnlineRoom room; // 569 in the app
+		AchievementsAccount account; // 570 in the app
+		AchievementsAccount::Publish();
 		const auto change_setting = [&](int delta, bool wrap) {
 			const SettingRow row = PageRow(view, settings_row);
 			ChangeSetting(settings, row, delta, wrap);
@@ -2157,11 +2851,14 @@ namespace PS4GameMenu
 				status = T("Forja se cerró al abrir el sonido del último juego. Ahora el sonido se abrirá en modo sencillo");
 			else if (why == "forja-audio-2")
 				status = T("Forja se volvió a cerrar al abrir el sonido: en esta consola los juegos irán sin sonido");
+			else if (why.starts_with("forja-en-linea:")) // 569 in the app: a room that ended before the game
+				status = why.substr(std::strlen("forja-en-linea:"));
 			else
 				status = why.find("BIOS") != std::string::npos ?
 				             T("El juego no pudo iniciar: falta la BIOS de la PS2. Cópiala por FTP a /data/ForjaSX2/bios") :
 				             ForjaLang::F(TF("El juego no pudo iniciar: %s"), why.c_str());
-			ProbeLog("Game menu: the last game could not start: %s\n", why.c_str());
+			ProbeLog("Game menu: the last game could not start: %s\n",
+				why.starts_with("forja-en-linea:") ? "a room ended before the game" : why.c_str()); // that one has the names of players
 		}
 		DiscProbe disc_probe;
 		DiscCoverDownload disc_cover;
@@ -2411,7 +3108,7 @@ namespace PS4GameMenu
 			}
 			OrbisPadData data{};
 			const bool connected = pad >= 0 && scePadReadState(pad, &data) == 0 && data.connected;
-			const u32 buttons = connected ? data.buttons : 0;
+			const u32 buttons = (connected ? data.buttons : 0) | ForjaLibraryButtons();
 			const u32 pressed = buttons & ~previous;
 			previous = buttons;
 			// Forja SX2 (2026-10-19): the language picker, two columns: Up/Down in one, Left/Right to the other. X keeps the
@@ -2593,6 +3290,64 @@ namespace PS4GameMenu
 				Threading::Sleep(16);
 				continue;
 			}
+			if (room.Visible()) // 569 in the app
+			{
+				static constexpr u32 directions[] = {ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN};
+				u32 dialog_navigation = 0;
+				for (const u32 direction : directions)
+					if (!dialog_navigation && (buttons & direction))
+						dialog_navigation = direction;
+				if (connected && !dialog_navigation)
+					dialog_navigation = data.leftStick.y < 72 ? ORBIS_PAD_BUTTON_UP : data.leftStick.y > 184 ? ORBIS_PAD_BUTTON_DOWN : 0;
+				if (!room.Typed(library))
+				{
+					const bool moves = dialog_navigation && (dialog_navigation != held_direction || now >= next_repeat);
+					if (moves)
+						next_repeat = now + (dialog_navigation == held_direction ? 0.12 : 0.35);
+					const u32 chosen = pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE);
+					if (moves || chosen)
+						room.Press(moves ? dialog_navigation : 0, chosen, library);
+					if (room.Starts(library, path))
+					{
+						platform = GamePlatform::PS2;
+						start = true;
+						g_from_room = true;
+						ProbeLog("Game menu: the room starts %s\n", path.c_str());
+						break;
+					}
+				}
+				held_direction = dialog_navigation;
+				Present(selected, status, connected, sidebar_focused, false, false);
+				Threading::Sleep(16);
+				continue;
+			}
+			if (!account.Visible())
+				account.Closed(status);
+			else // 570 in the app
+			{
+				static constexpr u32 directions[] = {ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN, ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT};
+				u32 dialog_navigation = 0;
+				for (const u32 direction : directions)
+					if (!dialog_navigation && (buttons & direction))
+						dialog_navigation = direction;
+				if (connected && !dialog_navigation)
+					dialog_navigation = data.leftStick.y < 72 ? ORBIS_PAD_BUTTON_UP : data.leftStick.y > 184 ? ORBIS_PAD_BUTTON_DOWN : 0;
+				if (!account.Typed(now))
+				{
+					const bool moves = dialog_navigation && (dialog_navigation != held_direction || now >= next_repeat);
+					if (moves)
+						next_repeat = now + (dialog_navigation == held_direction ? 0.12 : 0.35);
+					const u32 chosen = pressed & (ORBIS_PAD_BUTTON_CROSS | ORBIS_PAD_BUTTON_CIRCLE);
+					if (moves || chosen)
+						account.Press(moves ? dialog_navigation : 0, chosen);
+					if (!account.Visible())
+						AchievementsAccount::Publish();
+				}
+				held_direction = dialog_navigation;
+				Present(selected, status, connected, sidebar_focused, false, false);
+				Threading::Sleep(16);
+				continue;
+			}
 			// Forja SX2: the updater. A newer build than this one is offered once per app run; OPTIONS offers it again.
 			if (!s_update_asked && !exit_dialog_visible && !language_dialog_visible && PS4Release::HasUpdate())
 			{
@@ -2758,7 +3513,7 @@ namespace PS4GameMenu
 					else if ((navigation == ORBIS_PAD_BUTTON_LEFT || navigation == ORBIS_PAD_BUTTON_RIGHT) && row == SET_LANGUAGE)
 						apply_language((ForjaLang::Current() + (navigation == ORBIS_PAD_BUTTON_LEFT ? ForjaLang::LanguageCount - 1 : 1)) %
 						               ForjaLang::LanguageCount);
-					else if (view == LibraryView::Storage)
+					else if (view == LibraryView::Storage || view == LibraryView::Online)
 					{
 						// Compilation 98: what to show is adjusted; the folder opens with X, and the rest are numbers.
 						if (row == SET_GAMES_SOURCE && (navigation == ORBIS_PAD_BUTTON_LEFT || navigation == ORBIS_PAD_BUTTON_RIGHT))
@@ -2866,6 +3621,21 @@ namespace PS4GameMenu
 					{
 						status.clear();
 						save_import.Open();
+					}
+					else if (row == SET_ONLINE_CREATE || row == SET_ONLINE_JOIN) // 569 in the app
+					{
+						status.clear();
+						if (PS4DiscCopy::Busy())
+							status = T("Hay una copia del disco en curso: espera a que termine o cancélala con □ en Disco.");
+						else if (row == SET_ONLINE_CREATE)
+							room.Create(library);
+						else if (!room.Write(false))
+							status = T("El teclado de la PS4 no abrió");
+					}
+					else if (row == SET_ACHIEVEMENTS) // 570 in the app
+					{
+						status.clear();
+						account.Open();
 					}
 					else if (row == SET_GAMES_SOURCE)
 						change_source(1, true);
@@ -3482,6 +4252,15 @@ namespace PS4GameMenu
 						draw->AddCircle(ip(7, -4), 4.0f * scale, icon_line, 16, lw);
 						draw->AddBezierQuadratic(ip(5, 5), ip(11, 0), ip(15, 12), icon_line, lw);
 						break;
+					case ROW_ACHIEVEMENTS: // a cup (570 in the app)
+						draw->AddLine(ip(-8, -13), ip(8, -13), icon_line, lw);
+						draw->AddBezierQuadratic(ip(-8, -13), ip(-8, 4), ip(0, 5), icon_line, lw);
+						draw->AddBezierQuadratic(ip(8, -13), ip(8, 4), ip(0, 5), icon_line, lw);
+						draw->AddBezierQuadratic(ip(-8, -10), ip(-17, -8), ip(-6, 0), icon_line, lw);
+						draw->AddBezierQuadratic(ip(8, -10), ip(17, -8), ip(6, 0), icon_line, lw);
+						draw->AddLine(ip(0, 5), ip(0, 13), icon_line, lw);
+						draw->AddLine(ip(-7, 13), ip(7, 13), icon_line, lw);
+						break;
 					case ROW_PATCH: // a bandage
 						draw->AddRect(ip(-15, -7), ip(15, 7), icon_line, 7 * scale, lw, 0);
 						draw->AddLine(ip(-4, -7), ip(-4, 7), icon_line, lw);
@@ -3614,7 +4393,9 @@ namespace PS4GameMenu
 					return T("ELEGIR");
 				if (row == ROW_NET_DNS || row == ROW_NET_HOST || row == ROW_NET_KEY)
 					return T("ESCRIBIR  ·  X  ·  CUADRADO");
-				if (row == ROW_RECOMMENDED || row == ROW_CHEAT_FETCH || row == ROW_CHEAT_WRITE) // 557: the last two
+				if (row == ROW_ACHIEVEMENTS) // 570
+					return T("ELEGIR  ·  X");
+				if (row == ROW_RECOMMENDED || row == ROW_CHEAT_FETCH || row == ROW_CHEAT_WRITE) // 557
 					return "X";
 				if (row == ROW_OVERLAY)
 					return T("CAMBIAR");
@@ -3738,6 +4519,7 @@ namespace PS4GameMenu
 			DrawText(draw, font, 19.0f * scale, point(514, 1042), white, T("Aceptar"), 140.0f * scale);
 			image("controle_bola", 664, 1040, 26, 26);
 			DrawText(draw, font, 19.0f * scale, point(698, 1042), muted, T("Volver"), 130.0f * scale);
+			DrawAchievementList(draw, font, scale); // 570 in the app
 			return true;
 		}
 		if (!s_visible || s_items.empty())
@@ -3892,6 +4674,96 @@ namespace PS4GameMenu
 			text(1156, 899, 16, muted, T("Atrás"), 170);
 		}
 		return true;
+	}
+
+	// 570 in the app: the achievements' notices, on the top left (the FPS box is on the right), three at a time. Each one comes in, stays its time
+	// and goes; the time counts from when it is first drawn, so one that came with the menu open isn't lost.
+	void DrawNotices()
+	{
+		std::vector<ForjaLogros::Aviso>& all = ForjaLogros::Avisos();
+		if (all.empty())
+			return;
+		ForjaLang::NewFrame();
+		ImDrawList* const draw = ImGui::GetBackgroundDrawList();
+		ImFont* const font = MenuFont();
+		const ImVec2 size = ImGui::GetIO().DisplaySize;
+		const float scale = std::min(size.x / 1920.0f, size.y / 1080.0f);
+		const Common::Timer::Value now = Common::Timer::GetCurrentValue();
+		constexpr float W = 660, H = 118, IN = 0.25f, OUT = 0.35f;
+		float y = 44;
+		size_t shown = 0;
+		for (size_t i = 0; i < all.size() && shown < 3;)
+		{
+			ForjaLogros::Aviso& one = all[i];
+			if (one.desde == 0)
+				one.desde = now;
+			const float t = static_cast<float>(Common::Timer::ConvertValueToSeconds(now - one.desde));
+			if (t >= one.segundos)
+			{
+				all.erase(all.begin() + static_cast<ptrdiff_t>(i));
+				continue;
+			}
+			const float in = std::clamp(t / IN, 0.0f, 1.0f), out = std::clamp((one.segundos - t) / OUT, 0.0f, 1.0f);
+			if (one.clave == "achievement_progress") // small, on the bottom right: it comes often, and says little
+			{
+				const auto fade = [&](int r, int g, int b, int a) { return IM_COL32(r, g, b, static_cast<int>(static_cast<float>(a) * std::min(in, out))); };
+				const float text_w = std::min(TextWidth(font, 20.0f * scale, one.texto.c_str()) / scale, 300.0f), w = 86.0f + text_w;
+				const float left = size.x / scale - 44.0f - w, top = size.y / scale - 44.0f - 64.0f;
+				const auto at = [&](float px, float py) { return ImVec2((left + px) * scale, (top + py) * scale); };
+				draw->AddRectFilled(at(0, 0), at(w, 64), fade(9, 20, 33, 215), 12.0f * scale);
+				if (ImTextureData* const badge = ForjaLogros::Textura(one.icono))
+					draw->AddImage(badge->GetTexRef(), at(8, 8), at(56, 56), ImVec2(0, 0), ImVec2(1, 1), fade(255, 255, 255, 255));
+				DrawText(draw, font, 20.0f * scale, at(70, 19), fade(240, 246, 252, 255), one.texto.c_str(), 300.0f * scale);
+				i++;
+				continue;
+			}
+			shown++;
+			const float x = 44.0f - (1.0f - in) * (1.0f - in) * 90.0f;
+			const auto color = [&](int r, int g, int b, int a) { return IM_COL32(r, g, b, static_cast<int>(static_cast<float>(a) * std::min(in, out))); };
+			const auto point = [&](float px, float py) { return ImVec2((x + px) * scale, (y + py) * scale); };
+			draw->AddRectFilled(point(0, 0), point(W, H), color(9, 20, 33, 226), 14.0f * scale);
+			draw->AddRectFilled(point(0, 14), point(5, H - 14), color(255, 200, 87, 255), 2.0f * scale);
+			draw->AddRect(point(0, 0), point(W, H), color(58, 112, 160, 170), 14.0f * scale, 1.5f * scale, 0);
+			float text_x = 24;
+			if (!one.icono.empty())
+			{
+				if (ImTextureData* const badge = ForjaLogros::Textura(one.icono))
+					draw->AddImage(badge->GetTexRef(), point(20, 19), point(100, 99), ImVec2(0, 0), ImVec2(1, 1), color(255, 255, 255, 255));
+				else
+					draw->AddRectFilled(point(20, 19), point(100, 99), color(38, 60, 82, 255), 6.0f * scale);
+				text_x = 118;
+			}
+			const float text_w = (W - text_x - 20.0f) * scale;
+			const bool three = !one.cabeza.empty();
+			if (three)
+				DrawText(draw, font, 17.0f * scale, point(text_x, 14), color(255, 200, 87, 255), one.cabeza.c_str(), text_w);
+			DrawText(draw, font, 23.0f * scale, point(text_x, three ? 36.0f : 20.0f), color(240, 246, 252, 255), one.titulo.c_str(), text_w);
+			DrawTwoLines(draw, font, 16.0f * scale, point(text_x, three ? 70.0f : 58.0f), color(176, 194, 210, 255), one.texto, text_w);
+			y += H + 14.0f;
+			i++;
+		}
+	}
+
+	void SetAchievementList(bool visible, const std::string& game, const std::string& summary, const std::vector<ForjaLogros::Logro>& all, size_t focus)
+	{
+		// The page that has the cursor, and the badges of this one and the next.
+		const size_t first = focus / AchievementRows * AchievementRows;
+		std::vector<ForjaLogros::Logro> rows;
+		for (size_t i = first; visible && i < std::min(all.size(), first + AchievementRows * 2); i++)
+		{
+			ForjaLogros::PedirIcono(all[i].icono, all[i].icono_url);
+			if (i < first + AchievementRows)
+				rows.push_back(all[i]);
+		}
+		const std::string place = all.empty() ? std::string() : std::to_string(focus + 1) + " / " + std::to_string(all.size());
+		MTGS::RunOnGSThread([=]() {
+			s_achievements_visible = visible;
+			s_achievements_game = game;
+			s_achievements_summary = summary;
+			s_achievements_place = place;
+			s_achievements = rows;
+			s_achievements_focus = focus - first;
+		});
 	}
 
 	void SetInGameMenu(const InGameMenuState& state)

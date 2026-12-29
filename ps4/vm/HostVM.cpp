@@ -222,6 +222,7 @@ extern u8 g_forja_iop_inline_on;
 extern int g_forja_ev_long_mode; // pcsx2/R5900.cpp (303 in the app, "Eventos a la larga")
 extern u8 g_forja_ev_long_on;
 extern u64 g_forja_ev_long_used, g_forja_ev_long_short;
+extern u64 g_forja_ab_replays, g_forja_ab_replay_segs; // pcsx2/GS/GSState.cpp (183): runs drawn piece by piece, and their pieces
 extern int g_forja_gif_join_mode; // pcsx2/R5900.cpp (306 in the app, "GIF en menos turnos")
 namespace ForjaGsDos { extern std::atomic<int> g_key, g_want; extern int g_mode; extern std::atomic<u64> g_vu_look_ns; } // pcsx2/GS/ForjaGsDosHilos.h (335, "GS en dos hilos")
 // 315/318 in the app, "Grabador despierto" (pcsx2/GS/Renderers/Vulkan/ForjaVkRecorder.h).
@@ -290,6 +291,7 @@ void Host::ReportInfoAsync(std::string_view, std::string_view)
 }
 
 extern "C" void forja_guard_mark(const char* reason); // ps4/runtime/ps4_crashlog.cpp (compilation 131)
+extern "C" char g_forja_guard_note[16]; // 572 in the app: the same file
 
 void Host::ReportErrorAsync(std::string_view title, std::string_view message)
 {
@@ -1051,6 +1053,32 @@ void Host::OnPerformanceMetricsUpdated()
 				ForjaGsDos::g_want.store(2, std::memory_order_relaxed);
 				s_full = 0.0;
 			}
+		}
+		// 571 in the app, GSABPorPasadas=5: "A/B por pasadas" from when the GS thread holds the game back and at least 5,000 pieces a second go one
+		// by one because their runs can't be one draw (Battlefield 2: Modern Combat: 35,000, each material and its light). For good, as above.
+		{
+			static u64 s_loose = 0;
+			static double s_loose_full = 0.0;
+			const u64 loose_now = g_forja_ab_replay_segs - g_forja_ab_replays;
+			if (g_forja_gs_ab_passes_auto.load(std::memory_order_relaxed) && profile_interval > 0.0 &&
+				g_forja_gs_ab_passes.load(std::memory_order_relaxed) == 0)
+			{
+				const double loose = static_cast<double>(loose_now - s_loose) / profile_interval;
+				// 572: with two threads the looking for the VU1's next packet is the front's, and GS_pct is the other's: nothing to take away.
+				const double look = ForjaGsDos::g_mode == 2 /* Threads */ ? 0.0 : static_cast<double>(two_look - s_two_look) / (profile_interval * 10000000.0);
+				const double work = gs_pct_now - look;
+				const bool needed = work >= 80.0 && loose >= 5000.0 && fps_now > 0.0 && fps_now < 0.9 * GetVerticalFrequency();
+				s_loose_full = needed ? s_loose_full + 1.0 : std::max(s_loose_full - 0.25, 0.0);
+				if (s_loose_full >= 1.7 || (needed && work >= 93.0))
+				{
+					ProbeLog("GS A/B by passes (571): on from now, the GS thread is full (%.1f %%) and %.0f pieces a second go one by one\n", work, loose);
+					g_forja_gs_ab_passes.store(1, std::memory_order_relaxed);
+					g_forja_gs_ab_passes_ceiling.store(true, std::memory_order_relaxed);
+					std::snprintf(g_forja_guard_note, sizeof(g_forja_guard_note), " (passes)");
+					s_loose_full = 0.0;
+				}
+			}
+			s_loose = loose_now;
 		}
 		s_two_look = two_look;
 		// 315 in the app, "Grabador despierto" A/B (318: here, with this Performance window): this window's side (A the old 50 us spin,

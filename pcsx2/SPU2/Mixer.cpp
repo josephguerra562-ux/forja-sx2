@@ -12,6 +12,7 @@
 
 #include <cstring>
 #include <unistd.h> // Forja SX2: access() for the PS4 test markers
+#include "ForjaParejo.h" // 568 in the app: Marca
 
 // LOOP/END sets the ENDX bit and sets NAX to LSA, and the voice is muted if LOOP is not set
 // LOOP seems to only have any effect on the block with LOOP/END set, where it prevents muting the voice
@@ -548,7 +549,7 @@ static void ForjaCatchUpVoices()
 static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx)
 {
 	V_Core& thiscore(Cores[coreidx]);
-	static const bool s_defer_voices = access("/data/ForjaSX2/vm-spu2-voces-exactas", F_OK) != 0;
+	static const bool s_defer_voices = !ForjaParejo::Marca("/data/ForjaSX2/vm-spu2-voces-exactas");
 	const bool defer = s_defer_voices && !Cores[0].IRQEnable && !Cores[1].IRQEnable;
 	if (defer)
 		g_forja_spu2_catch_up = &ForjaCatchUpVoices;

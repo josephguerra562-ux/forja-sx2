@@ -73,6 +73,15 @@ tr: Oyunların dili
 es: Importar una partida
 tr: Kayıt içe aktar
 
+es: Crear una sala
+tr: Oda oluştur
+
+es: Entrar con un código
+tr: Kodla gir
+
+es: Logros (RetroAchievements)
+tr: Başarımlar (RetroAchievements)
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: Tüm emülatörün dili. X dil listesini açar
 
@@ -142,6 +151,15 @@ tr: Birden çok dili olan oyunlar (neredeyse tüm PAL'ler) dili PS2'den alır. B
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: İndirilen veya başka konsoldan gelen bir kaydı USB bellekten hafıza kartına aktarır. Seçmek için X
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: Arkadaşlarınla, herkes kendi evinde, tek konsolda iki veya daha çok kişilik oyunları oyna: dövüş, yarış, ortak. Oyunu sen seçersin
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: Arkadaşının verdiği kodu yaz. Herkeste bu Forja sürümü, aynı BIOS ve aynı oyun kopyası olmalı
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: Ücretsiz retroachievements.org hesabınla PS2 oyunlarında başarım kazan. Giriş için X
+
 es: El de la BIOS
 tr: BIOS'unki
 
@@ -204,6 +222,15 @@ tr: Kapalı
 
 es: Elegir
 tr: Seç
+
+es: Elegir el juego
+tr: Oyunu seç
+
+es: Escribirlo
+tr: Yaz
+
+es: Entrar
+tr: Aç
 
 es: Original de Forja
 tr: Forja orijinal
@@ -313,11 +340,11 @@ tr: Dosya bozuk veya eksik. Yeniden indir.
 es: Está vacío: no trae ninguna partida.
 tr: Boş: içinde kayıt yok.
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: Bu hafıza kartında yarım kalmış bir kayıt var. Tamamlaması için bir oyun aç ve yeniden dene.
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: Bu hafıza kartı hasarlı ve değiştirilmedi. Diğerini dene.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: Bu hafıza kartında yarım kalmış bir kayıt var. Tamamlaması için bir oyun aç ve yeniden dene.
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: Bu hafıza kartına sığmıyor. İçinden bir şey sil veya diğerini kullan.
@@ -346,6 +373,15 @@ tr: PS4 klasörü
 es: Para las que copias por FTP
 tr: FTP ile kopyaladıkların için
 
+es: Copias de tu memory card
+tr: Hafıza kartının kopyaları
+
+es: Las que Forja guardó antes de importar
+tr: Forja'nın içe aktarmadan önce sakladıkları
+
+es: Ranura %d
+tr: Yuva %d
+
 es: Carpeta
 tr: Klasör
 
@@ -367,9 +403,6 @@ tr: %s için: yalnızca aynı bölgenin oyunu görür
 es: Memory card
 tr: Hafıza kartı
 
-es: Ranura %d
-tr: Yuva %d
-
 es: %u KB libres
 tr: %u KB boş
 
@@ -385,11 +418,209 @@ tr: Geri dönmek istersen diye önce hafıza kartının bir kopyası saklanır
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: Sıkıştırılmış: bilgisayarda aç ve içindeki kaydı kopyala.
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: %d. hafıza kartındaki kayıt değiştirildi. Eskisi şurada: Hafıza kartının kopyaları.
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: Kayıt %d. hafıza kartına aktarıldı. Oyunu aç ve yükle.
 
-es: Entrar
-tr: Aç
+es: Código que te devolvió tu amigo
+tr: Arkadaşının geri gönderdiği kod
+
+es: Código de la sala
+tr: Oda kodu
+
+es: Llamando a tu amigo...
+tr: Arkadaşın aranıyor...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: Bu kod bu odanın değil. Harfleri kontrol et.
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: PS2 BIOS'u eksik: FTP ile /data/ForjaSX2/bios içine kopyala
+
+es: 1 jugador
+tr: 1 oyuncu
+
+es: Hasta 4 jugadores
+tr: En çok 4 oyuncu
+
+es: 2 jugadores
+tr: 2 oyuncu
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: Bu oyun tek kişilik: başka bir oyun seç.
+
+es: No se pudo leer ese juego: elige otro.
+tr: Bu oyun okunamadı: başka bir oyun seç.
+
+es: El teclado de la PS4 no abrió
+tr: PS4 klavyesi açılmadı
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: Henüz değil: başka bir oyuncu girmeli ve oyun herkeste olmalı.
+
+es: Crear una sala: elige el juego
+tr: Oda oluştur: oyunu seç
+
+es: No hay juegos de PS2 en la biblioteca
+tr: Kütüphanede PS2 oyunu yok
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: Dövüş oyunları iki kişilik; daha fazlasına izin verenlerde dört konsola kadar
+
+es: Abriendo la sala...
+tr: Oda açılıyor...
+
+es: Llamando a la sala...
+tr: Oda aranıyor...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: Girilmiyor mu? Bu kodu odayı kurana ver: %s
+
+es: Quien la creó tiene que tenerla abierta
+tr: Odayı kuran onu açık tutmalı
+
+es: Código:  %s
+tr: Kod:  %s
+
+es: Sala de %s
+tr: Oda: %s
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: İnternet yanıt vermiyor: bu kod yalnızca evinin içinde çalışır
+
+es: Pásales el código a tus amigos
+tr: Kodu arkadaşlarına ver
+
+es: No tienes este juego: %s (%s)
+tr: Bu oyun sende yok: %s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: Sendeki kopya (%s) başka bir sürüm: aynı dosyayı kullanın
+
+es: %s empieza la partida
+tr: Oyunu %s başlatır
+
+es: Lugar libre
+tr: Boş yer
+
+es: (tú)
+tr: (sen)
+
+es: Listo
+tr: Hazır
+
+es: No tiene el juego
+tr: Oyun onda yok
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: Oyun bütün konsollarda açılır. Hafıza kartı olmadan oynanır
+
+es: Conexión buena: %d ms
+tr: Bağlantı iyi: %d ms
+
+es: Conexión regular: %d ms
+tr: Bağlantı orta: %d ms
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: Bağlantı yavaş: %d ms, gecikme hissedilir
+
+es: Mi amigo no logra entrar
+tr: Arkadaşım giremiyor
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: İnternetin bunu zorlaştırıyor: onun ekranındaki kodu yaz ya da odayı o kursun
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: Onun ekranında başka bir kod çıkar: buraya yaz
+
+es: Empezar
+tr: Başla
+
+es: La sala se cerró
+tr: Oda kapandı
+
+es: Volver
+tr: Geri
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: Giriş yapılmadı. Klavyede R2 yazılanı onaylar
+
+es: No se pudo guardar: revisa el espacio libre
+tr: Kaydedilemedi: boş alanı kontrol et
+
+es: Saliste de la cuenta en esta PS4
+tr: Bu PS4'te hesaptan çıktın
+
+es: Tu usuario de RetroAchievements
+tr: RetroAchievements kullanıcı adın
+
+es: Tu contraseña de RetroAchievements
+tr: RetroAchievements şifren
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: Hazır! Bir PS2 oyunu aç ve başarım kazanmaya başla
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: Kullanıcı adı ya da şifre yanlış. Tekrar dene
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: RetroAchievements'a ulaşılamadı. PS4'ün internetini kontrol et
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: RetroAchievements düzgün yanıt vermedi. Daha sonra dene
+
+es: RetroAchievements dice: %s
+tr: RetroAchievements diyor ki: %s
+
+es: Entrando a tu cuenta...
+tr: Hesabına giriliyor...
+
+es: Un momento
+tr: Bir dakika
+
+es: La PS4 habla con retroachievements.org
+tr: PS4, retroachievements.org ile konuşuyor
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: Ücretsiz. Hesabını telefonundan ya da bilgisayarından retroachievements.org adresinde aç
+
+es: Entrar con mi cuenta
+tr: Hesabımla gir
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: Kullanıcı adını, sonra şifreni yaz. Forja şifreyi saklamaz
+
+es: Cuenta: %s
+tr: Hesap: %s
+
+es: Logros al jugar
+tr: Oynarken başarımlar
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: Bir PS2 oyunu açılınca başarımlarını arar. Çevrimiçi oyunlarda sayılmaz
+
+es: Sonido al ganar uno
+tr: Kazanınca ses
+
+es: Dos notas cortas sobre el sonido del juego
+tr: Oyunun sesinin üstüne iki kısa nota
+
+es: Salir de la cuenta
+tr: Hesaptan çık
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: Bu PS4'teki oturumu siler. Başarımların hesabında kalır
+
+es: %u puntos
+tr: %u puan
+
+es: Ganado
+tr: Kazanıldı
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: Yukarı/Aşağı: seç     L1 / R1: başka sayfa     Daire: geri
 
 es: No se detectó ningún disco
 tr: Disk algılanmadı
@@ -402,6 +633,9 @@ tr: Favori oyun yok
 
 es: Memoria interna o USB
 tr: Dahili bellek veya USB
+
+es: En línea
+tr: Çevrimiçi
 
 es: Ajustes de juegos (valen para todos)
 tr: Oyun ayarları (tümü için)
@@ -886,9 +1120,6 @@ tr: Performans
 es: Extras
 tr: Ekstralar
 
-es: En línea
-tr: Çevrimiçi
-
 es: No tocar
 tr: Dokunma
 
@@ -927,9 +1158,6 @@ tr: Çözünürlük: 1x-%ux (3x ve üstü deneysel).   Görüntü ve Performans'
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: başka bölüm     Yukarı/Aşağı: seç     Sol/Sağ: değeri veya yuvayı değiştir
-
-es: Volver
-tr: Geri
 
 es: ¿Cerrar Forja SX2?
 tr: Forja SX2 kapatılsın mı?
@@ -1267,11 +1495,71 @@ tr: En çok 2
 es: Hasta 4
 tr: En çok 4
 
+es: Auto (este juego: %s)
+tr: Otomatik (bu oyun: %s)
+
 es: Jugadores en esta PS4:  < %s >
 tr: Bu PS4'teki oyuncular:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: Burada 3 veya 4 kişi oynamak için, izin veren oyunlarda: herkes kendi kolu ve kullanıcısıyla ya da misafir olarak girer. Otomatik, oyun açılırken 3 kol açıksa bunu etkinleştirir. Değişikliği görmesi için oyunu yeniden başlat
+
+es: %u de %u  ·  %u puntos
+tr: %u / %u  ·  %u puan
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: X bu oyunun başarım listesini, her biri için kalanla birlikte açar. Sol veya sağ, oyunu yeniden başlatmadan kapatır
+
+es: sin cuenta
+tr: hesap yok
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: Kütüphanede ücretsiz RetroAchievements hesabınla gir: Çevrimiçi > Başarımlar
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: Kapalı ve hiçbir şey harcamıyor. Sol veya sağ, oyunu yeniden başlatmadan açar
+
+es: no en esta partida
+tr: bu oyunda değil
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: Çevrimiçi oyunlarda sayılmaz. Tek başına oynarken sayılır
+
+es: conectando...
+tr: bağlanıyor...
+
+es: Forja está buscando los logros de este juego
+tr: Forja bu oyunun başarımlarını arıyor
+
+es: sin conexión
+tr: bağlantı yok
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: RetroAchievements yanıt vermedi. Sen oynarken Forja yeniden dener
+
+es: tu sesión venció
+tr: oturumun sona erdi
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: Kütüphaneden hesabına yeniden gir: Çevrimiçi > Başarımlar
+
+es: copia no reconocida
+tr: tanınmayan kopya
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: RetroAchievements bu kopyayı tanımıyor. Başka ülke sürümlerinde, çevirilerde ya da değiştirilmiş disklerde olur
+
+es: este juego no tiene
+tr: bu oyunda yok
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: RetroAchievements'ta henüz kimse bu oyun için başarım yapmadı
+
+es: Logros:  %s
+tr: Başarımlar:  %s
+
+es: Logros:  < %s >
+tr: Başarımlar:  < %s >
 
 es: Internet
 tr: İnternet
@@ -1552,8 +1840,32 @@ tr: Bir dövüş veya şarkı başlarken ya da biterken
 es: En los videos
 tr: Videolarda
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: Oda sona erdi. Kaydetmek veya ayarları değiştirmek için oyunu kütüphaneden yeniden aç.
+
+es: Esto no se cambia durante una partida en línea
+tr: Bu, çevrimiçi bir maç sırasında değiştirilemez
+
 es: %d/%m a las %H:%M
 tr: %d.%m, %H:%M
+
+es: El juego sigue solo contigo.
+tr: Oyun yalnız seninle sürüyor.
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: Hafıza kartı yok: şimdi oynadıkların kaydedilmez.
+
+es: Esperando a %s... Círculo para salir
+tr: %s bekleniyor... Çıkmak için Daire
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: %s bekleniyor. L3+R3: bu kişi olmadan devam et
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s menüyü açtı. L3+R3: odadan çık ve tek başına devam et
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: %s bekleniyor. L3+R3: odadan çık ve tek başına devam et
 
 es: Prueba automática: paso %d de %d
 tr: Otomatik test: adım %d / %d
@@ -1644,9 +1956,6 @@ tr: Sanal makine başlatılıyor...
 
 es: Encendiendo la PlayStation 2...
 tr: PlayStation 2 açılıyor...
-
-es: Listo
-tr: Hazır
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: Oyun %.0f / Ekran %.0f FPS (FG)
@@ -1744,9 +2053,6 @@ tr: %s kopyalanıyor: başlıyor... · iptal için □
 es: sin red
 tr: ağ yok
 
-es: sin conexión
-tr: bağlantı yok
-
 es: no se pudo preparar la conexión
 tr: bağlantı hazırlanamadı
 
@@ -1839,6 +2145,105 @@ tr: SYSTEM.CNF'de PS2'nin BOOT2 satırı yok.
 
 es: Los datos del disco no son válidos.
 tr: Diskin verileri geçersiz.
+
+es: Este juego todavía no tiene logros
+tr: Bu oyunun henüz başarımı yok
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: %u / %u başarım  ·  %u / %u puan
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: Başarım kazanıldı!  ·  %u puan
+
+es: ¡Logro ganado!
+tr: Başarım kazanıldı!
+
+es: ¡Todos los logros de este juego!
+tr: Bu oyunun bütün başarımları!
+
+es: Volvió la conexión
+tr: Bağlantı geri geldi
+
+es: Lo que ganaste ya está en tu cuenta
+tr: Kazandıkların artık hesabında
+
+es: Se fue la conexión
+tr: Bağlantı koptu
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: Kazandıkların bağlantı gelince gönderilir. Oyunu henüz kapatma
+
+es: Un logro no se guardó en tu cuenta
+tr: Bir başarım hesabına kaydedilmedi
+
+es: Vuelve a entrar a tu cuenta
+tr: Hesabına yeniden gir
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: Oturumun sona erdi. Kütüphanede: Çevrimiçi > Başarımlar
+
+es: Sin conexión con el servidor
+tr: Sunucuya bağlantı yok
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: Sen oynarken Forja yeniden dener
+
+es: el otro jugador
+tr: diğer oyuncu
+
+es: Jugador %d
+tr: Oyuncu %d
+
+es: La PS4 no tiene conexión a la red.
+tr: PS4'ün ağ bağlantısı yok.
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: Bu bir oda kodu değil. Harfleri kontrol et.
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: Oda başka bir Forja sürümü kullanıyor: herkeste aynısı olmalı.
+
+es: Esa sala ya está llena.
+tr: Bu oda dolu.
+
+es: Los demás siguieron la partida sin ti.
+tr: Diğerleri oyuna sensiz devam etti.
+
+es: Esa partida ya empezó.
+tr: Bu oyun çoktan başladı.
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: Oda kapandı: kuran kişi çıktı ya da bağlantısı koptu.
+
+es: %s salió o perdió la conexión.
+tr: %s çıktı ya da bağlantısı koptu.
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: Hız ayarları farklı: %s. Forja'yı yeniden başlatıp tekrar deneyin.
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: Oda %s BIOS'unu kullanıyor, sendeki farklı: herkeste aynısı olmalı.
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: PS2 BIOS'larınız aynı değil: herkeste aynısı olmalı.
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: Oyun kopyası farklı: %s. Hepiniz aynı dosyayı kullanın.
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: Oyun başka bir bellek modunda açıldı: %s. Forja'yı yeniden başlatıp tekrar deneyin.
+
+es: El juego de %s quedó en otro idioma.
+tr: Oyun başka bir dilde: %s.
+
+es: %s tardó demasiado en abrir el juego.
+tr: %s oyunu açmakta çok gecikti.
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: Oyunlar artık aynı değil: kütüphaneye dönün ve herkes aynı oyun dosyasını kullanarak yeni bir oda kurun.
+
+es: Saliste de la sala.
+tr: Odadan çıktın.
 
 es: Menos efectos: sombreado de personajes
 tr: Daha az efekt: karakter gölgelendirmesi

@@ -73,6 +73,15 @@ tr: ゲームの言語
 es: Importar una partida
 tr: セーブデータの取り込み
 
+es: Crear una sala
+tr: 部屋を作る
+
+es: Entrar con un código
+tr: コードで入る
+
+es: Logros (RetroAchievements)
+tr: 実績（RetroAchievements）
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: エミュレーター全体の言語。Xで言語の一覧を開きます
 
@@ -142,6 +151,15 @@ tr: 複数の言語があるゲーム（ほとんどの PAL 版）は PS2 の言
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: ダウンロードしたセーブや他の本体のセーブを、USB メモリーからメモリーカードに入れます。X で選択
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: 1台で2人以上で遊ぶゲームを、友だちとそれぞれの家から：格闘、レース、協力。ゲームはあなたが選びます
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: 友だちからもらったコードを入力します。全員が同じバージョンの Forja、同じ BIOS、同じゲームファイルが必要です
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: retroachievements.org の無料アカウントで PS2 ゲームの実績を獲得できます。X でログイン
+
 es: El de la BIOS
 tr: BIOS の言語
 
@@ -204,6 +222,15 @@ tr: オフ
 
 es: Elegir
 tr: 選択
+
+es: Elegir el juego
+tr: ゲームを選ぶ
+
+es: Escribirlo
+tr: 入力する
+
+es: Entrar
+tr: 開く
 
 es: Original de Forja
 tr: Forja オリジナル
@@ -313,11 +340,11 @@ tr: ファイルが壊れているか不完全です。もう一度ダウンロ�
 es: Está vacío: no trae ninguna partida.
 tr: 空です。セーブが入っていません。
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: このメモリーカードには途中で止まったセーブがあります。ゲームを起動して完了させてから、もう一度試してください。
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: このメモリーカードは壊れているため、変更していません。もう一方を試してください。
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: このメモリーカードには途中で止まったセーブがあります。ゲームを起動して完了させてから、もう一度試してください。
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: このメモリーカードには入りません。何か削除するか、もう一方を使ってください。
@@ -346,6 +373,15 @@ tr: PS4 のフォルダー
 es: Para las que copias por FTP
 tr: FTP でコピーしたセーブ用
 
+es: Copias de tu memory card
+tr: メモリーカードのコピー
+
+es: Las que Forja guardó antes de importar
+tr: 取り込む前に Forja が保存したもの
+
+es: Ranura %d
+tr: スロット %d
+
 es: Carpeta
 tr: フォルダー
 
@@ -367,9 +403,6 @@ tr: %s 用：同じリージョンのゲームだけが認識します
 es: Memory card
 tr: メモリーカード
 
-es: Ranura %d
-tr: スロット %d
-
 es: %u KB libres
 tr: 空き %u KB
 
@@ -385,11 +418,209 @@ tr: 元に戻せるように、先にメモリーカードのコピーを保存�
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: 圧縮ファイルです。PC で開いて、中のセーブをコピーしてください。
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: メモリーカード %d のセーブを置き換えました。前のセーブは「メモリーカードのコピー」にあります。
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: メモリーカード %d にセーブを取り込みました。ゲームを開いてロードしてください。
 
-es: Entrar
-tr: 開く
+es: Código que te devolvió tu amigo
+tr: 友だちから返ってきたコード
+
+es: Código de la sala
+tr: 部屋のコード
+
+es: Llamando a tu amigo...
+tr: 友だちを呼び出しています...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: このコードはこの部屋のものではありません。文字を確認してください。
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: PS2 の BIOS がありません：FTP で /data/ForjaSX2/bios にコピーしてください
+
+es: 1 jugador
+tr: 1人用
+
+es: Hasta 4 jugadores
+tr: 最大4人
+
+es: 2 jugadores
+tr: 2人用
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: このゲームは1人用です：別のゲームを選んでください。
+
+es: No se pudo leer ese juego: elige otro.
+tr: このゲームを読めませんでした：別のゲームを選んでください。
+
+es: El teclado de la PS4 no abrió
+tr: PS4 のキーボードが開きませんでした
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: まだです：もう1人が入り、全員がゲームを持っている必要があります。
+
+es: Crear una sala: elige el juego
+tr: 部屋を作る：ゲームを選ぶ
+
+es: No hay juegos de PS2 en la biblioteca
+tr: ライブラリに PS2 のゲームがありません
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: 格闘は2人用、もっと多く遊べるゲームは最大4台まで
+
+es: Abriendo la sala...
+tr: 部屋を開いています...
+
+es: Llamando a la sala...
+tr: 部屋を呼び出しています...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: 入れませんか？このコードを部屋を作った人に送ってください：%s
+
+es: Quien la creó tiene que tenerla abierta
+tr: 作った人は部屋を開いたままにしてください
+
+es: Código:  %s
+tr: コード：  %s
+
+es: Sala de %s
+tr: %s の部屋
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: インターネットの応答がありません：このコードは家の中でだけ使えます
+
+es: Pásales el código a tus amigos
+tr: 友だちにコードを送ってください
+
+es: No tienes este juego: %s (%s)
+tr: このゲームを持っていません：%s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: あなたのゲーム (%s) は別のバージョンです：同じファイルを使ってください
+
+es: %s empieza la partida
+tr: %s がゲームを始めます
+
+es: Lugar libre
+tr: 空き
+
+es: (tú)
+tr: （あなた）
+
+es: Listo
+tr: 準備完了
+
+es: No tiene el juego
+tr: ゲームを持っていません
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: 全員の本体でゲームが開きます。メモリーカードなしで遊びます
+
+es: Conexión buena: %d ms
+tr: 接続は良好：%d ms
+
+es: Conexión regular: %d ms
+tr: 接続は普通：%d ms
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: 接続が遅い：%d ms、遅れを感じます
+
+es: Mi amigo no logra entrar
+tr: 友だちが入れない
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: あなたの回線では難しいです：友だちの画面のコードを入力するか、友だちに部屋を作ってもらってください
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: 友だちの画面に別のコードが出ます：ここに入力します
+
+es: Empezar
+tr: 始める
+
+es: La sala se cerró
+tr: 部屋が閉じました
+
+es: Volver
+tr: 戻る
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: ログインしていません。キーボードでは R2 で入力を確定します
+
+es: No se pudo guardar: revisa el espacio libre
+tr: 保存できませんでした。空き容量を確認してください
+
+es: Saliste de la cuenta en esta PS4
+tr: この PS4 でログアウトしました
+
+es: Tu usuario de RetroAchievements
+tr: RetroAchievements のユーザー名
+
+es: Tu contraseña de RetroAchievements
+tr: RetroAchievements のパスワード
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: 準備完了！PS2 ゲームを開いて実績を獲得しましょう
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: ユーザー名またはパスワードが違います。もう一度お試しください
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: RetroAchievements に接続できませんでした。PS4 のインターネット接続を確認してください
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: RetroAchievements から正しい応答がありません。後でお試しください
+
+es: RetroAchievements dice: %s
+tr: RetroAchievements からの応答：%s
+
+es: Entrando a tu cuenta...
+tr: アカウントにログインしています...
+
+es: Un momento
+tr: お待ちください
+
+es: La PS4 habla con retroachievements.org
+tr: PS4 が retroachievements.org と通信しています
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: 無料です。スマホかパソコンから retroachievements.org でアカウントを作成してください
+
+es: Entrar con mi cuenta
+tr: 自分のアカウントでログイン
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: ユーザー名、次にパスワードを入力してください。Forja はパスワードを保存しません
+
+es: Cuenta: %s
+tr: アカウント：%s
+
+es: Logros al jugar
+tr: プレイ中の実績
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: PS2 ゲームを開くと実績を探します。オンライン対戦では対象外です
+
+es: Sonido al ganar uno
+tr: 獲得時のサウンド
+
+es: Dos notas cortas sobre el sonido del juego
+tr: ゲームの音に重ねて短い音を2つ鳴らします
+
+es: Salir de la cuenta
+tr: ログアウト
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: この PS4 のログイン情報を消します。実績はアカウントに残ります
+
+es: %u puntos
+tr: %u ポイント
+
+es: Ganado
+tr: 獲得済み
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: 上/下：選択     L1 / R1：ページ切替     丸：戻る
 
 es: No se detectó ningún disco
 tr: ディスクが見つかりません
@@ -402,6 +633,9 @@ tr: お気に入りのゲームはありません
 
 es: Memoria interna o USB
 tr: 内部メモリーまたは USB
+
+es: En línea
+tr: オンライン
 
 es: Ajustes de juegos (valen para todos)
 tr: ゲーム設定(すべてに適用)
@@ -886,9 +1120,6 @@ tr: パフォーマンス
 es: Extras
 tr: エクストラ
 
-es: En línea
-tr: オンライン
-
 es: No tocar
 tr: さわらない
 
@@ -927,9 +1158,6 @@ tr: 解像度：1x-%ux（3x以上は実験的）。   「画面」と「パフ�
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1：別のセクション     上/下：選ぶ     左/右：値やスロットを変える
-
-es: Volver
-tr: 戻る
 
 es: ¿Cerrar Forja SX2?
 tr: Forja SX2を閉じますか？
@@ -1267,11 +1495,71 @@ tr: 2人まで
 es: Hasta 4
 tr: 4人まで
 
+es: Auto (este juego: %s)
+tr: 自動 (このゲーム: %s人)
+
 es: Jugadores en esta PS4:  < %s >
 tr: この PS4 のプレイヤー:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: 対応するゲームをここで 3 人か 4 人で遊ぶには、各自のコントローラーとユーザー、またはゲストでログインします。自動は、ゲームを開くときにコントローラーが 3 台あればオンになります。変更はゲームを再起動すると有効です
+
+es: %u de %u  ·  %u puntos
+tr: %u / %u  ·  %u ポイント
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: X でこのゲームの実績一覧を開き、それぞれの進み具合を表示します。左右でオフにできます。ゲームの再起動は不要です
+
+es: sin cuenta
+tr: アカウントなし
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: ライブラリの「オンライン > 実績」で RetroAchievements の無料アカウントにログインしてください
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: オフになっていて、負荷はありません。左右でオンにできます。ゲームの再起動は不要です
+
+es: no en esta partida
+tr: この対戦では対象外
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: オンライン対戦では対象外です。1人で遊ぶときは対象です
+
+es: conectando...
+tr: 接続中...
+
+es: Forja está buscando los logros de este juego
+tr: Forja がこのゲームの実績を探しています
+
+es: sin conexión
+tr: 接続なし
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: RetroAchievements から応答がありません。プレイ中に Forja が再試行します
+
+es: tu sesión venció
+tr: ログインの期限切れ
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: ライブラリの「オンライン > 実績」でもう一度ログインしてください
+
+es: copia no reconocida
+tr: 未対応のディスク
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: RetroAchievements に登録のないディスクです。他の地域版、翻訳版、改造ディスクで起こります
+
+es: este juego no tiene
+tr: このゲームにはありません
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: RetroAchievements にはまだこのゲームの実績がありません
+
+es: Logros:  %s
+tr: 実績：  %s
+
+es: Logros:  < %s >
+tr: 実績：  < %s >
 
 es: Internet
 tr: インターネット
@@ -1552,8 +1840,32 @@ tr: 対戦や曲の始まりか終わり
 es: En los videos
 tr: 動画
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: 部屋は終了しました。セーブや設定変更をするには、ライブラリからゲームを開き直してください。
+
+es: Esto no se cambia durante una partida en línea
+tr: オンライン対戦中は変更できません
+
 es: %d/%m a las %H:%M
 tr: %m月%d日 %H:%M
+
+es: El juego sigue solo contigo.
+tr: ここからは1人で続きます。
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: メモリーカードがないため、ここからのプレイは保存されません。
+
+es: Esperando a %s... Círculo para salir
+tr: %s を待っています... 丸ボタンで退出
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: %s を待っています。L3+R3:この人を除いて続ける
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s がメニューを開きました。L3+R3:部屋を出て一人で続ける
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: %s を待っています。L3+R3:部屋を出て一人で続ける
 
 es: Prueba automática: paso %d de %d
 tr: 自動テスト：ステップ %d / %d
@@ -1644,9 +1956,6 @@ tr: 仮想マシンを起動中...
 
 es: Encendiendo la PlayStation 2...
 tr: プレイステーション2を起動中...
-
-es: Listo
-tr: 準備完了
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: ゲーム %.0f / 画面 %.0f FPS（FG）
@@ -1744,9 +2053,6 @@ tr: %sをコピー中：開始しています... · □で中止
 es: sin red
 tr: ネットワークなし
 
-es: sin conexión
-tr: 接続なし
-
 es: no se pudo preparar la conexión
 tr: 接続を準備できませんでした
 
@@ -1839,6 +2145,105 @@ tr: SYSTEM.CNFにPS2のBOOT2行がありません。
 
 es: Los datos del disco no son válidos.
 tr: ディスクのデータが正しくありません。
+
+es: Este juego todavía no tiene logros
+tr: このゲームにはまだ実績がありません
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: 実績 %u / %u  ·  ポイント %u / %u
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: 実績を獲得！  ·  %u ポイント
+
+es: ¡Logro ganado!
+tr: 実績を獲得！
+
+es: ¡Todos los logros de este juego!
+tr: このゲームの実績をすべて獲得！
+
+es: Volvió la conexión
+tr: 接続が回復しました
+
+es: Lo que ganaste ya está en tu cuenta
+tr: 獲得した実績はアカウントに反映されました
+
+es: Se fue la conexión
+tr: 接続が切れました
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: 獲得した実績は回復後に送信されます。まだゲームを閉じないでください
+
+es: Un logro no se guardó en tu cuenta
+tr: 実績がアカウントに保存されませんでした
+
+es: Vuelve a entrar a tu cuenta
+tr: もう一度ログインしてください
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: ログインの期限が切れました。ライブラリの「オンライン > 実績」へ
+
+es: Sin conexión con el servidor
+tr: サーバーに接続できません
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: プレイ中に Forja が再試行します
+
+es: el otro jugador
+tr: 相手のプレイヤー
+
+es: Jugador %d
+tr: プレイヤー %d
+
+es: La PS4 no tiene conexión a la red.
+tr: PS4 がネットワークに接続されていません。
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: 部屋のコードではありません。文字を確認してください。
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: 部屋の Forja は別のバージョンです：全員が同じものを使ってください。
+
+es: Esa sala ya está llena.
+tr: その部屋は満員です。
+
+es: Los demás siguieron la partida sin ti.
+tr: ほかの人はあなた抜きでゲームを続けました。
+
+es: Esa partida ya empezó.
+tr: そのゲームはもう始まっています。
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: 部屋が閉じました：作った人が退出したか、接続が切れました。
+
+es: %s salió o perdió la conexión.
+tr: %s が退出したか、接続が切れました。
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: %s のゲームは速度の設定が違います。Forja を再起動してもう一度試してください。
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: 部屋の BIOS は %s で、あなたのものと違います：全員が同じものが必要です。
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: PS2 の BIOS が同じではありません：全員が同じものが必要です。
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: %s のゲームのファイルが違います：全員が同じファイルを使ってください。
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: %s のゲームは別のメモリモードで開きました。Forja を再起動してもう一度試してください。
+
+es: El juego de %s quedó en otro idioma.
+tr: %s のゲームは別の言語になっています。
+
+es: %s tardó demasiado en abrir el juego.
+tr: %s がゲームを開くのに時間がかかりすぎました。
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: ゲームの同期がずれました。ライブラリに戻り、全員が同じゲームファイルを使って新しい部屋を作ってください。
+
+es: Saliste de la sala.
+tr: 部屋から出ました。
 
 es: Menos efectos: sombreado de personajes
 tr: エフェクト削減：キャラクターの陰影

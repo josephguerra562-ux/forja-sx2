@@ -55,6 +55,18 @@ static __fi s32* ForjaSemaWord(u32 off)
 	return reinterpret_cast<s32*>(eeMem->Main + off);
 }
 
+// 569 in the app, "Parejo": from the start of the game (or of a loaded state) everything is counted again: which calls are still checked by
+// the kernel, and the average that the rest adds, have to be the same ones in every console.
+void ForjaSemaReinicio()
+{
+	g_forja_sema = {};
+	for (int k = 0; k < 2; k++)
+		g_forja_sema_checked[k] = g_forja_sema_bad[k] = g_forja_sema_kcycles_sum[k] = g_forja_sema_kcycles_n[k] = 0;
+	g_forja_sema_irq_checked = g_forja_sema_learn_shots = 0;
+	if (s_sema_learn)
+		std::fill_n(s_sema_learn, 256, ForjaSemaLearnId{});
+}
+
 bool ForjaSemaSyscallSlow(u32 call)
 {
 	ForjaSemaState& s = g_forja_sema;

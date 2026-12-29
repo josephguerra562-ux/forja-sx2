@@ -11,6 +11,7 @@
 #include "ForjaGsTime.h" // "GS en la grafica" meter
 #include "ForjaGsPares.h" // 333 in the app (test version)
 #include "ForjaGsRepeat.h" // 340 in the app: "Dibujo repetido" (ForjaAbFlush)
+#include "ForjaParejo.h" // 569 in the app
 
 #include "common/Console.h"
 #include "common/BitUtils.h"
@@ -195,8 +196,50 @@ std::string GSState::GetDrawDumpPath(const char* format, ...)
 	return ret;
 }
 
+// 569 in the app, "Parejo": which blocks of the GS memory have something that the game drew. What a console has there depends on its resolution
+// and on what its GPU could do (the CPU's own draws, the clears), so a game that reads it (Dragon Ball does, in a fight) goes on by other cycles in
+// each one. What the game itself sent, or copied from that, is the same everywhere. So a read with any drawn block gives zeros in all of them.
+namespace ForjaDibujado
+{
+	static u32 s_bloques[GS_MAX_PAGES]; // a bit a block
+	static u32 s_lecturas = 0, s_dibujadas = 0;
+
+	static void Cero() { std::memset(s_bloques, 0, sizeof(s_bloques)); }
+
+	static bool Hay(const GSOffset& off, const GSVector4i& r)
+	{
+		bool hay = false;
+		off.loopBlocks(r, [&hay](u32 bloque) { hay |= ((s_bloques[(bloque % GS_MAX_BLOCKS) >> 5] >> (bloque & 31)) & 1) != 0; });
+		return hay;
+	}
+
+	// By pages: more than what it draws, but quick and the same everywhere.
+	static void Dibujo(const GSOffset& off, const GSVector4i& r)
+	{
+		off.loopPages(r, [](u32 pagina) { s_bloques[pagina % GS_MAX_PAGES] = ~0u; });
+	}
+
+	// The game sent (or copied) a picture: only the blocks that it fills are its own now.
+	static void Entero(const GSOffset& off, u32 psm, const GSVector4i& r, bool dibujado)
+	{
+		if (dibujado)
+		{
+			off.loopBlocks(r, [](u32 bloque) { s_bloques[(bloque % GS_MAX_BLOCKS) >> 5] |= 1u << (bloque & 31); });
+			return;
+		}
+		const GSLocalMemory::psm_t& p = GSLocalMemory::m_psm[psm];
+		if (p.trbpp != p.bpp) // 24 bits, or the 4 or 8 of above: the rest of each block stays
+			return;
+		const GSVector4i dentro((r.x + p.bs.x - 1) & ~(p.bs.x - 1), (r.y + p.bs.y - 1) & ~(p.bs.y - 1), r.z & ~(p.bs.x - 1), r.w & ~(p.bs.y - 1));
+		if (dentro.x < dentro.z && dentro.y < dentro.w)
+			off.loopBlocks(dentro, [](u32 bloque) { s_bloques[(bloque % GS_MAX_BLOCKS) >> 5] &= ~(1u << (bloque & 31)); });
+	}
+} // namespace ForjaDibujado
+
 void GSState::Reset(bool hardware_reset)
 {
+	if (hardware_reset)
+		ForjaDibujado::Cero();
 	Flush(GSFlushReason::RESET);
 
 	// FIXME: bios logo not shown cut in half after reset, missing graphics in GoW after first FMV
@@ -276,7 +319,9 @@ void GSState::SetPrimHandlers()
 	m_fpGIFRegHandlerXYZ[P][2] = &GSState::GIFRegHandlerXYZ2<P, 0, auto_flush>; \
 	m_fpGIFRegHandlerXYZ[P][3] = &GSState::GIFRegHandlerXYZ2<P, 1, auto_flush>; \
 	m_fpGIFPackedRegHandlerSTQRGBAXYZF2[P] = &GSState::GIFPackedRegHandlerSTQRGBAXYZF2<P, auto_flush>; \
-	m_fpGIFPackedRegHandlerSTQRGBAXYZ2[P] = &GSState::GIFPackedRegHandlerSTQRGBAXYZ2<P, auto_flush>;
+	m_fpGIFPackedRegHandlerSTQRGBAXYZ2[P] = &GSState::GIFPackedRegHandlerSTQRGBAXYZ2<P, auto_flush>; \
+	m_fpForjaVertices[P][0] = &GSState::ForjaVertices<P, auto_flush, false>; \
+	m_fpForjaVertices[P][1] = &GSState::ForjaVertices<P, auto_flush, true>;
 
 	SetHandlerXYZ(GS_POINTLIST, true);
 	SetHandlerXYZ(GS_LINELIST, auto_flush);
@@ -773,6 +818,7 @@ bool GSState::CanBufferNewDraw()
 void GSState::ResetHandlers()
 	{
 	std::fill(std::begin(m_fpGIFPackedRegHandlers), std::end(m_fpGIFPackedRegHandlers), &GSState::GIFPackedRegHandlerNull);
+	std::fill(std::begin(m_fpForjaVerticesNow), std::end(m_fpForjaVerticesNow), nullptr); // 574 in the app
 
 	m_fpGIFPackedRegHandlers[GIF_REG_PRIM] = (GIFPackedRegHandler)(GIFRegHandler)&GSState::GIFRegHandlerPRIM;
 	m_fpGIFPackedRegHandlers[GIF_REG_RGBA] = &GSState::GIFPackedRegHandlerRGBA;
@@ -1417,10 +1463,19 @@ void GSState::DumpTransferImages()
 }
 
 #if defined(PCSX2_PS4)
+// 573 in the app: with "GS en dos hilos" these run on the front thread, and the counters of the back's draws were on the same cache lines: each
+// one written took the line from the other thread, several times per draw. Two groups, on lines of their own.
+#define FORJA_FRONT_S __attribute__((section(".data.forja_front")))
+#define FORJA_BACK_S __attribute__((section(".data.forja_back")))
+alignas(64) __attribute__((used)) FORJA_FRONT_S static u64 s_forja_front_begins[8] = {};
+alignas(64) __attribute__((used)) FORJA_BACK_S static u64 s_forja_back_begins[8] = {};
 // Forja SX2 (compilation 128): why the game's draws are split. In Shadow of the Colossus' heavy view (2026-11-08) the game sends twice
 // the draws a frame (3,726 against 1,831) and each costs the GS thread ~17 us: these say, per draw cut, which registers changed
 // (GSRendererHW.cpp's "GS draw splits" line), and the other reasons a draw was flushed. GS thread only.
-u32 g_forja_split_regs[32] = {}, g_forja_split_reasons[16] = {}, g_forja_split_count = 0;
+// 576: GIF packets that came in two pieces, cut inside a loop of their tag: all, of the two formats with their own handler, and the pieces that
+// ended in there too (GSState::Transfer; the log's "GIF packets cut" line).
+FORJA_FRONT_S u64 g_forja_gif_cut[3] = {};
+FORJA_FRONT_S u32 g_forja_split_regs[32] = {}, g_forja_split_reasons[16] = {}, g_forja_split_count = 0;
 static inline void ForjaNoteDrawSplit(u32 dirty)
 {
 	g_forja_split_count++;
@@ -1455,15 +1510,15 @@ std::atomic<u32> g_forja_pal_detail{0};
 // XYOFFSET), the texture is T4/T8, and it is one of the run's two (A, or B the first time another shows up: TEX0 without its CLD bits,
 // the palette's address, format and offset included; the palettes' memory can't change inside a run: a GS write flushes and ends it).
 // Any other flush in between ends the run.
-u64 g_forja_ab_joinable = 0, g_forja_ab_runs = 0;
+FORJA_FRONT_S u64 g_forja_ab_joinable = 0, g_forja_ab_runs = 0;
 // 181 in the app, the count's second version (the 180 found ~3,200 joinable cuts a second of ~30,000, though 125 of the 216 cuts in its
 // details looked joinable): why each palette cut can't join (g_forja_ab_block[reason]), the cuts that would join if the scissor were
 // done per pixel (two scissor rectangles in the shader: g_forja_ab_joinable_sc), runs broken by another flush, and how long the runs are
 // (draws in a run: 1, 2, 3-4, 5-8, 9-16, 17+). A run goes on through exact joins and scissor-only ones. g_forja_draws_total counts
 // every draw (a flush with something pending), for the meter's draws a second.
-u64 g_forja_ab_joinable_sc = 0, g_forja_ab_broken = 0, g_forja_ab_block[12] = {}, g_forja_ab_len[6] = {};
-u64 g_forja_draws_total = 0;
-static u64 s_forja_ab_mark = ~0ull, s_forja_ab_draws = 0;
+FORJA_FRONT_S u64 g_forja_ab_joinable_sc = 0, g_forja_ab_broken = 0, g_forja_ab_block[12] = {}, g_forja_ab_len[6] = {};
+FORJA_FRONT_S u64 g_forja_draws_total = 0;
+FORJA_FRONT_S static u64 s_forja_ab_mark = ~0ull, s_forja_ab_draws = 0;
 // 183 in the app, "A/B en un dibujo": 0 off, 1 the joined draw always drawn back in its pieces (a check that the joining is right),
 // 2 one draw when the two configurations match. ps4/vm/main.cpp sets it from the profile ([Forja] GSDibujoAB) and the escapes.
 std::atomic<int> g_forja_gs_ab{0};
@@ -1474,25 +1529,30 @@ std::atomic<int> g_forja_gs_ab{0};
 // difference draws piece by piece. 1: that, and a slot goes on when its PRIM only changes from strip to fan or list (TestDrawChanged's
 // rule). 2: "Dibujo repetido" also follows antialiased draws (AA1) that blend: this renderer doesn't draw the antialiasing (GSRendererHW).
 std::atomic<int> g_forja_gs_ab_mix{0};
-u64 g_forja_ab_mix_switches = 0; // switches between slots of different formats
+FORJA_FRONT_S u64 g_forja_ab_mix_switches = 0; // switches between slots of different formats
 // 545 in the app, "A/B por pasadas" ([Forja] GSABPorPasadas): a run of the 183's whose two slots blend differently can never be one draw (Black:
 // the wall and its light, 0 of 3,079 runs a second, 46,000 pieces). When the first slot leaves the same whatever was there, tests Z with "greater
 // or equal" and writes it, and the other goes over the same triangles, the run is every piece of the first and then every piece of the
 // second, for "Pares juntos"'s reasons (333, below): a pixel ends with its nearest first pass and that piece's own second. Its rules are wider
 // (ForjaAbPassRules), and this goes with "GS en dos hilos" too.
 std::atomic<int> g_forja_gs_ab_passes{0};
-u64 g_forja_ab_pass_n[ForjaAbPassCount] = {};
-u64 g_forja_ab_switches = 0, g_forja_ab_flushes = 0, g_forja_ab_one_draws = 0, g_forja_ab_one_segs = 0, g_forja_ab_replays = 0,
+std::atomic<bool> g_forja_gs_ab_passes_auto{false};
+std::atomic<bool> g_forja_gs_ab_passes_ceiling{false};
+FORJA_BACK_S u64 g_forja_ab_pass_n[ForjaAbPassCount] = {};
+std::atomic<bool> g_forja_gs_ab_regs{true};
+std::atomic<int> g_forja_gs_lotes{1}; // 574 in the app: ForjaLotes.inl, ForjaStripInOrder.h
+FORJA_FRONT_S u64 g_forja_ab_switches = 0;
+FORJA_BACK_S u64 g_forja_ab_flushes = 0, g_forja_ab_one_draws = 0, g_forja_ab_one_segs = 0, g_forja_ab_replays = 0,
 	g_forja_ab_replay_segs = 0, g_forja_ab_capture_fail = 0, g_forja_ab_mismatch = 0;
-u64 g_forja_ab_alpha_retries = 0, g_forja_ab_alpha_retry_ok = 0; // 188: second tries with the union of the alpha ranges
-u64 g_forja_ab_skipped = 0; // 189: runs drawn piece by piece without trying, their pair having failed lately
-static u64 s_forja_ab_tex[2] = {};
-static u32 s_forja_ab_ctx[2] = {};
-static bool s_forja_ab_two = false;
+FORJA_BACK_S u64 g_forja_ab_alpha_retries = 0, g_forja_ab_alpha_retry_ok = 0; // 188: second tries with the union of the alpha ranges
+FORJA_FRONT_S u64 g_forja_ab_skipped = 0; // 189: runs drawn piece by piece without trying, their pair having failed lately
+FORJA_FRONT_S static u64 s_forja_ab_tex[2] = {};
+FORJA_FRONT_S static u32 s_forja_ab_ctx[2] = {};
+FORJA_FRONT_S static bool s_forja_ab_two = false;
 extern void ProbeLog(const char* format, ...); // ps4/core/ProbeLoggerPS4.cpp (compilation 139: the examples)
-u64 g_forja_pal_draws = 0, g_forja_pal_saved = 0, g_forja_pal_saved16 = 0;
-static bool s_forja_pal_join = false; // the draw this palette cut flushes could have gone on
-static u32 s_forja_pal_joins = 0, s_forja_pal_seen[16] = {}, s_forja_pal_seen_n = 0, s_forja_pal_over = 0;
+FORJA_FRONT_S u64 g_forja_pal_draws = 0, g_forja_pal_saved = 0, g_forja_pal_saved16 = 0;
+FORJA_FRONT_S static bool s_forja_pal_join = false; // the draw this palette cut flushes could have gone on
+FORJA_FRONT_S static u32 s_forja_pal_joins = 0, s_forja_pal_seen[16] = {}, s_forja_pal_seen_n = 0, s_forja_pal_over = 0;
 
 static inline void ForjaPalSeen(u32 key)
 {
@@ -1815,6 +1875,16 @@ void GSState::GIFPackedRegHandlerSTQRGBAXYZF2(const GIFPackedReg* RESTRICT r, u3
 
 	CheckFlushes();
 
+	if constexpr (prim == GS_TRIANGLESTRIP || prim == GS_TRIANGLELIST) // 574 in the app
+	{
+		static constexpr ForjaFormat f = {0, 3, 3, 1, 0, 1, 0, 0, 2, true, true, false, false, true, true, true};
+		if ((!auto_flush || ForjaNoAutoFlush(prim)) && ForjaBatch<prim, false>(r, size / 3, f, false)) [[likely]]
+		{
+			m_q = (r + size)[-3].STQ.Q; // size can be 0, after a packet that came cut
+			return;
+		}
+	}
+
 	const GIFPackedReg* RESTRICT r_end = r + size;
 
 	while (r < r_end)
@@ -1848,6 +1918,16 @@ void GSState::GIFPackedRegHandlerSTQRGBAXYZ2(const GIFPackedReg* RESTRICT r, u32
 	pxAssert(size > 0 && size % 3 == 0);
 
 	CheckFlushes();
+
+	if constexpr (prim == GS_TRIANGLESTRIP || prim == GS_TRIANGLELIST) // 574 in the app
+	{
+		static constexpr ForjaFormat f = {0, 3, 3, 1, 0, 1, 0, 0, 2, true, true, false, false, false, true, true};
+		if ((!auto_flush || ForjaNoAutoFlush(prim)) && ForjaBatch<prim, false>(r, size / 3, f, false)) [[likely]]
+		{
+			m_q = (r + size)[-3].STQ.Q; // size can be 0, after a packet that came cut
+			return;
+		}
+	}
 
 	const GIFPackedReg* RESTRICT r_end = r + size;
 
@@ -2979,6 +3059,8 @@ void GSState::FlushWriteData()
 	}
 
 	m_tr.start += len;
+	if (ForjaParejo::On() && m_tr.start >= m_tr.total) [[unlikely]]
+		ForjaDibujado::Entero(m_mem.GetOffset(m_tr.m_blit.DBP, m_tr.m_blit.DBW, m_tr.m_blit.DPSM), m_tr.m_blit.DPSM, m_tr.rect, false);
 
 	g_perfmon.Put(GSPerfMon::Swizzle, len);
 	s_transfer_n++;
@@ -3056,8 +3138,8 @@ u32 GSState::CalcMask(int exp, int max_exp)
 
 // Forja 1.06: the vertex trace's cost (one draw in 8 of those that run it, timed with the TSC) and the draws left out before
 // it (ForjaLeaveOutEarly); GSRendererHW.cpp writes them in its "GS groups" line and starts them over. Measured on the PS4 only.
-u64 g_forja_trace_ticks = 0;
-u32 g_forja_trace_samples = 0;
+FORJA_BACK_S u64 g_forja_trace_ticks = 0;
+FORJA_BACK_S u32 g_forja_trace_samples = 0;
 u32 g_forja_early_left_out = 0;
 #if defined(PCSX2_PS4)
 static u32 s_forja_trace_number = 0;
@@ -3145,8 +3227,8 @@ struct ForjaAbUnionEntry
 static ForjaAbUnionEntry s_forja_ab_union[256] = {};
 
 // 185 in the app: why a switch wasn't taken (the meter writes it) and the first few cases in full.
-u64 g_forja_ab_switch_fail[8] = {}; // 0 nothing pending, 1 another context, 2 a global register, 3 PRIM, 4 TEX0, 5 palette, 6 shared, 7 slot
-static u32 s_forja_ab_fail_examples = 0;
+FORJA_FRONT_S u64 g_forja_ab_switch_fail[8] = {}; // 0 nothing pending, 1 another context, 2 a global register, 3 PRIM, 4 TEX0, 5 palette, 6 shared, 7 slot
+FORJA_FRONT_S static u32 s_forja_ab_fail_examples = 0;
 
 void GSState::ForjaAbReset()
 {
@@ -3366,6 +3448,67 @@ u32 GSState::ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 t
 	const u32 nsegs = static_cast<u32>(ab.segs.size());
 	sc.Reserve(total * 2 + 16, total + 16, std::max(vb.tail, vb.next) + 16);
 	u32 ni = 0, nv = 0;
+	// 573: a piece's vertices are nearly always its own, one after another. Its indices are copied eight at a time and looked at on the way: they
+	// begin at the lowest, end at the highest, never leave those two and never go up by more than one, so none is left out (a clipped fan
+	// does) and they come in the order the map gives; and after the piece before's. Then the vertices are one block, and what comes out is the same.
+	{
+		bool tight = g_forja_gs_ab_regs.load(std::memory_order_relaxed);
+		u32 past = 0;
+		for (u32 k = from; tight && k < std::min(nsegs, to); k++)
+		{
+			if ((slot >= 0 && ab.segs[k].slot != static_cast<u32>(slot)) || (seg >= 0 && k != static_cast<u32>(seg)))
+				continue;
+			const u32 begin = ab.segs[k].start;
+			const u32 end = (k + 1 < nsegs) ? ab.segs[k + 1].start : total;
+			if (begin >= end)
+				continue;
+			const u16* RESTRICT in = ib.buff + begin;
+			u16* RESTRICT out = sc.i + ni;
+			const u32 n = end - begin, lo = in[0], hi = in[n - 1];
+			if (hi < lo || hi - lo > 32766 || lo < past)
+			{
+				tight = false;
+				break;
+			}
+			const u32 top = hi - lo;
+			const __m128i vlo = _mm_set1_epi16(static_cast<s16>(lo)), vadd = _mm_set1_epi16(static_cast<s16>(nv));
+			const __m128i vtop = _mm_set1_epi16(static_cast<s16>(top)), one = _mm_set1_epi16(1);
+			__m128i bad = _mm_setzero_si128();
+			u32 sbad = 0, j = 0;
+			const auto single = [&](u32 i) {
+				const u32 r = static_cast<u32>(in[i]) - lo;
+				sbad |= static_cast<u32>(r > top) | static_cast<u32>(i != 0 && static_cast<s32>(in[i]) - static_cast<s32>(in[i - 1]) > 1);
+				out[i] = static_cast<u16>(r + nv);
+			};
+			for (; j < n && j < 8; j++)
+				single(j);
+			for (; j + 8 <= n; j += 8)
+			{
+				const __m128i x = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + j));
+				const __m128i before = _mm_loadu_si128(reinterpret_cast<const __m128i*>(in + j - 1));
+				const __m128i r = _mm_sub_epi16(x, vlo);
+				bad = _mm_or_si128(bad, _mm_or_si128(_mm_cmpgt_epi16(_mm_sub_epi16(x, before), one), _mm_subs_epu16(r, vtop)));
+				_mm_storeu_si128(reinterpret_cast<__m128i*>(out + j), _mm_add_epi16(r, vadd));
+			}
+			for (; j < n; j++)
+				single(j);
+			if (sbad != 0 || !_mm_testz_si128(bad, bad))
+			{
+				tight = false;
+				break;
+			}
+			std::memcpy(&sc.v[nv], &vb.buff[lo], (top + 1) * sizeof(GSVertex));
+			ni += n;
+			nv += top + 1;
+			past = hi + 1;
+		}
+		if (tight)
+		{
+			m_forja_ab_scratch_nv = nv;
+			return ni;
+		}
+		ni = nv = 0; // the map, as always
+	}
 	for (u32 k = from; k < std::min(nsegs, to); k++) // 545: from, to
 	{
 		if ((slot >= 0 && ab.segs[k].slot != static_cast<u32>(slot)) || (seg >= 0 && k != static_cast<u32>(seg)))
@@ -3392,6 +3535,25 @@ u32 GSState::ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 t
 	return ni;
 }
 
+// 573: whether a piece that waited alone draws the same from its own buffers as from a copy of what it uses (ForjaAbCompact): no vertex left
+// out, from the first of the buffer to the last one used. Some of what a draw decides (whether it covers itself, a flat piece's Z) counts them
+// all. (The ones sent after it, of a strip that goes on, are left out by who asks: ForjaAbFlush, ForjaNoteDraw.)
+bool GSState::ForjaAbAloneAsIs() const
+{
+	const u32 total = m_index->tail;
+	if (total == 0 || m_forja_ab.segs[0].start != 0)
+		return false;
+	const u16* RESTRICT ib = m_index->buff;
+	u32 next = 0, bad = 0;
+	for (u32 j = 0; j < total; j++)
+	{
+		const u32 x = ib[j];
+		bad |= x > next;
+		next += x == next;
+	}
+	return bad == 0 && next == m_vertex->next;
+}
+
 // 545 in the app, "A/B por pasadas". Slot a is a pass whose result doesn't depend on what was there, but for its Z test, and that leaves its
 // own Z: no destination colour or alpha in its blend (Black: Cs * FIX), an alpha test that nothing fails. Slot b goes over it with the same
 // Z test; what it writes and how it blends is its own business, as every pixel gets it once, over its a. (Their target, depth buffer
@@ -3415,6 +3577,83 @@ struct ForjaAbPassEntry
 	u32 left;
 };
 static ForjaAbPassEntry s_forja_ab_pass[256] = {};
+
+// 573 in the app: whether a run's two slots can be one draw is up to their registers far more than to their textures, and a game has few sets of
+// registers: Battlefield 2 prepared 11,000 draws a second to find out, again and again, that a material and its light blend differently (the
+// table above has 256 places and a frame has 182 pairs, so they push each other out). Three failed tries in a row set the registers aside for
+// 255 runs, then twice as many each time, up to 4,095; the try after that is a whole one, so a set that starts to join is found. Registers
+// that ever joined need 32 failures. It only picks between ways of drawing that were already there.
+struct ForjaAbRegsEntry
+{
+	u64 key;
+	u16 fails, top, left, joined;
+};
+static ForjaAbRegsEntry s_forja_ab_regs[1024] = {};
+// And only a pair that was refused itself is taken for known: one that would join (an object of two materials) always gets its try.
+// Two to a place: with one, 13 of the 330 pairs of a frame of Battlefield 2 threw each other out, and each was tried again.
+static u64 s_forja_ab_refused[2048][2] = {};
+static __fi u64* ForjaAbRefusedAt(u64 pair)
+{
+	return s_forja_ab_refused[(pair ^ (pair >> 29) ^ (pair >> 47)) & 2047];
+}
+static __fi bool ForjaAbWasRefused(u64 pair)
+{
+	const u64* const at = ForjaAbRefusedAt(pair);
+	return at[0] == pair || at[1] == pair;
+}
+static __fi void ForjaAbNoteRefused(u64 pair, bool refused)
+{
+	u64* const at = ForjaAbRefusedAt(pair);
+	if (!refused)
+	{
+		at[0] = at[0] == pair ? 0 : at[0];
+		at[1] = at[1] == pair ? 0 : at[1];
+	}
+	else if (at[0] != pair)
+	{
+		at[1] = at[0];
+		at[0] = pair;
+	}
+}
+
+// The pairs whose runs went by passes: taken apart, each piece would be a draw of its own again, so they don't get the 189's 15 runs of rest.
+struct ForjaAbWentEntry
+{
+	u64 key;
+	u32 left;
+};
+static ForjaAbWentEntry s_forja_ab_went[1024] = {};
+
+// What the configurations of the two slots take from their registers. 0 when both are the same: nothing says they won't join.
+// (Without TEX1's K, each object's own bias of the level: with it Battlefield 2 has 220 sets instead of 22. Only whether both have the same.)
+u64 GSState::ForjaAbRegsKey() const
+{
+	const auto mix = [](u64 h, u64 k) {
+		h = (h ^ k) * 0x9E3779B97F4A7C15ull;
+		return h ^ (h >> 32);
+	};
+	u64 k[2];
+	for (u32 s = 0; s < 2; s++)
+	{
+		const GIFRegPRIM& p = m_forja_ab.prim[s];
+		const GSDrawingContext& c = m_forja_ab.env[s];
+		u64 h = mix(0, p.U32[0] & PRIM_REG_MASK & ~(7u | (1u << 9))); // but the kind of triangle and the context's number
+		h = mix(h, p.ABE ? c.ALPHA.U64 : 0);
+		h = mix(h, c.TEST.U64);
+		h = mix(h, c.TEX1.U32[0]);
+		k[s] = mix(h, u64(c.FBA.FBA) | (u64(c.CLAMP.WMS) << 1) | (u64(c.CLAMP.WMT) << 3) | (u64(c.TEX0.PSM) << 5) | (u64(c.TEX0.TFX) << 11) |
+					  (u64(c.TEX0.TCC) << 13) | (u64(c.ZBUF.ZMSK) << 14));
+	}
+	const u64 same_k = m_forja_ab.env[0].TEX1.K == m_forja_ab.env[1].TEX1.K;
+	return k[0] == k[1] && same_k ? 0 : (mix(mix(k[0], k[1]), u64(m_prev_env.COLCLAMP.CLAMP) | (u64(m_prev_env.PABE.PABE) << 1) | (same_k << 2)) | 1);
+}
+
+// 573: by the registers alone (the front asks too, for the runs' vertex traces).
+bool GSState::ForjaAbGoesByPasses() const
+{
+	const ForjaAbState& ab = m_forja_ab;
+	return ForjaAbPassRules(ab.prim[0], ab.env[0], ab.prim[1], ab.env[1]) || ForjaAbPassRules(ab.prim[1], ab.env[1], ab.prim[0], ab.env[0]);
+}
 
 // The slot that goes first in the run in hand, or -1 when its two slots aren't a pass and another over it.
 int GSState::ForjaAbFirstPass() const
@@ -3454,8 +3693,34 @@ template <typename F>
 void GSState::ForjaAbFlush(F&& draw_now)
 {
 	ForjaAbState& ab = m_forja_ab;
+	const bool use_regs = g_forja_gs_ab_regs.load(std::memory_order_relaxed);
+	if (!ab.has_b && ab.segs.size() == 1 && (m_forja_trace || (use_regs && ForjaAbAloneAsIs())))
+	{
+		// 573: a piece that waited for another that never came is a plain draw: its own buffers as they are (and the front's vertex trace
+		// with them, ForjaNoteDraw), with the palette it had.
+		const u64 t0 = g_forja_gs_rep_mode.load(std::memory_order_relaxed) > 0 ? __builtin_ia32_rdtsc() : 0;
+		g_forja_ab_flushes++;
+		g_forja_ab_replays++;
+		g_forja_ab_replay_segs++;
+		g_forja_ab_pass_n[ForjaAbPassAlone]++;
+		m_mem.m_clut.ForjaSave(m_forja_ab_clut[2]);
+		m_mem.m_clut.ForjaRestore(m_forja_ab_clut[0]);
+		m_vertex->tail = m_vertex->next; // FlushPrimRestart sets both again
+		draw_now();
+		m_mem.m_clut.ForjaRestore(m_forja_ab_clut[2]);
+		ForjaAbReset();
+		if (t0 != 0)
+		{
+			g_forja_rep_ticks[12] += __builtin_ia32_rdtsc() - t0;
+			g_forja_rep_ticks[13]++;
+		}
+		return;
+	}
 	GSVertexBuff& vb = *m_vertex;
 	GSIndexBuff& ib = *m_index;
+	// (As in ForjaParesFlush: a draw that takes its indices apart would grow the buffers while the pieces' copy is in m_vertex.)
+	while (m_max_vertex_count < ib.tail)
+		GrowVertexBuffer();
 	const GSVertexBuff vb_keep = vb;
 	const GSIndexBuff ib_keep = ib;
 	const GIFRegPRIM prim_keep = m_prev_env.PRIM;
@@ -3533,25 +3798,37 @@ void GSState::ForjaAbFlush(F&& draw_now)
 			}
 		};
 		const auto end_batch = [&](u32 to) {
+			// 573: the whole run in one batch: the front has already traced each slot's part of it.
+			const bool whole = from == 0 && to == nsegs;
+			const auto traced = [&](u32 slot) { m_forja_trace = whole ? m_forja_ab_trace[slot] : nullptr; };
 			if (to - from <= 2)
 			{
 				if (to > from)
+				{
+					traced(ab.segs[from].slot);
 					piece(from);
+					m_forja_trace = nullptr;
+				}
 				if (to == from + 2)
 				{
+					traced(ab.segs[from + 1].slot);
 					// 551: a second pass alone right after its first (the same triangles, not flat) too, or its look would depend on its neighbours.
 					m_forja_ab_no_overlap = g_forja_gs_ab_passes.load(std::memory_order_relaxed) != 2;
 					piece(from + 1);
 					m_forja_ab_no_overlap = false;
+					m_forja_trace = nullptr;
 				}
 				return;
 			}
+			traced(first);
 			draw(first, ForjaAbCompact(vb_keep, ib_keep, total, f, -1, from, to));
 			// 547: over the final Z a pixel gets one second pass at most, as in a draw whose triangles don't overlap; a piece of one or
 			// two triangles on its own says so, and its blend is then the exact one.
 			m_forja_ab_no_overlap = g_forja_gs_ab_passes.load(std::memory_order_relaxed) != 2;
+			traced(first ^ 1);
 			draw(first ^ 1, ForjaAbCompact(vb_keep, ib_keep, total, f ^ 1, -1, from, to));
 			m_forja_ab_no_overlap = false;
+			m_forja_trace = nullptr;
 		};
 		new_batch();
 		for (u32 k = from; k < nsegs; k += 2)
@@ -3609,6 +3886,7 @@ void GSState::ForjaAbFlush(F&& draw_now)
 		g_forja_ab_pass_n[ForjaAbPassRuns]++;
 		g_forja_ab_pass_n[ForjaAbPassPieces] += nsegs;
 		g_forja_ab_pass_n[ForjaAbPassDraws] += draws;
+		s_forja_ab_went[(pair_key ^ (pair_key >> 29) ^ (pair_key >> 47)) & 1023] = {pair_key, 64}; // 573
 		return true;
 	};
 	const bool passes = ab.has_b && g_forja_gs_ab_passes.load(std::memory_order_relaxed) > 0;
@@ -3620,8 +3898,29 @@ void GSState::ForjaAbFlush(F&& draw_now)
 		tried_passes = true;
 		done = by_passes(false);
 	}
+	ForjaAbUnionEntry& un = s_forja_ab_union[(pair_key ^ (pair_key >> 29) ^ (pair_key >> 47)) & 255];
+	const u64 regs = passes && use_regs && !tried_passes && mode >= 2 && nsegs >= 2 ? ForjaAbRegsKey() : 0;
+	ForjaAbRegsEntry& re = s_forja_ab_regs[(regs >> 40) & 1023];
+	if (regs != 0 && re.key == regs && re.left > 0 && ForjaAbWasRefused(pair_key) && !(un.key == pair_key && un.wait == 0) && ForjaAbCanCapture()) // 573
+	{
+		re.left--;
+		g_forja_ab_pass_n[ForjaAbPassKnown]++;
+		tried_passes = true;
+		done = by_passes(false);
+	}
+	ForjaAbWentEntry& went = s_forja_ab_went[(pair_key ^ (pair_key >> 29) ^ (pair_key >> 47)) & 1023];
+	const auto rest = [&]() -> u32 { // 189's 15 runs, but for the pairs that go by passes (573)
+		if (done || nsegs < 2)
+			return 0;
+		if (!passes || !use_regs || went.key != pair_key || went.left == 0)
+			return 15;
+		went.left--;
+		return 0;
+	};
 	if (!done && !tried_passes && mode >= 2 && ab.has_b && nsegs >= 2 && ForjaAbCanCapture())
 	{
+		m_forja_ab_submit_why = 0;
+		bool captured = true; // 573
 		m_forja_ab_both_iip = ab.prim[0].IIP && ab.prim[1].IIP;
 		// Both passes captured; ovr: with the union of the slots' texture alpha (188).
 		auto capture_both = [&](bool ovr) {
@@ -3644,7 +3943,6 @@ void GSState::ForjaAbFlush(F&& draw_now)
 		// joined draw. The union of the last time goes first; each slot's own range is noted all the same, and only if their union is
 		// that one is it the second try's result. If it is another, those two preparations were the first try, and the second follows.
 		const bool remember = rep_mode >= 2 && !g_forja_rep_off && (rep_mode == 2 || g_forja_gs_rep_side.load(std::memory_order_relaxed) != 0);
-		ForjaAbUnionEntry& un = s_forja_ab_union[(pair_key ^ (pair_key >> 29) ^ (pair_key >> 47)) & 255];
 		if (remember && un.key == pair_key && un.wait == 0)
 		{
 			const int(&t)[2][2] = m_forja_ab_talpha;
@@ -3670,7 +3968,11 @@ void GSState::ForjaAbFlush(F&& draw_now)
 		if (done)
 			; // as remembered
 		else if (!capture_both(false))
+		{
 			g_forja_ab_capture_fail++;
+			captured = false;
+			ForjaAbNoteRefused(pair_key, true); // 573
+		}
 		else if (ForjaAbSubmit(ab.segs.data(), nsegs, total))
 			done = true;
 		else
@@ -3682,7 +3984,8 @@ void GSState::ForjaAbFlush(F&& draw_now)
 				m_forja_ab_ovr[0] = std::min(t[0][0], t[1][0]);
 				m_forja_ab_ovr[1] = std::max(t[0][1], t[1][1]);
 				g_forja_ab_alpha_retries++;
-				if (capture_both(true) && ForjaAbSubmit(ab.segs.data(), nsegs, total))
+				captured = capture_both(true);
+				if (captured && ForjaAbSubmit(ab.segs.data(), nsegs, total))
 				{
 					done = true;
 					g_forja_ab_alpha_retry_ok++;
@@ -3705,16 +4008,35 @@ void GSState::ForjaAbFlush(F&& draw_now)
 			g_forja_ab_one_draws++;
 			g_forja_ab_one_segs += nsegs;
 		}
+		if (regs != 0 && done) // 573
+		{
+			g_forja_ab_pass_n[ForjaAbPassWrong] += re.key == regs && re.top != 0;
+			ForjaAbNoteRefused(pair_key, false);
+			re = {regs, 0, 0, 0, 1};
+		}
+		else if (regs != 0 && captured && m_forja_ab_submit_why == 3) // refused for their configurations, not for a capture or a mesh
+		{
+			ForjaAbNoteRefused(pair_key, true);
+			if (re.key != regs)
+				re = {regs, 0, 0, 0, 0};
+			re.fails = static_cast<u16>(std::min<u32>(re.fails + 1u, 1000));
+			if (re.fails >= (re.joined ? 32 : 3))
+			{
+				re.top = static_cast<u16>(re.top ? std::min<u32>(re.top * 2u + 1u, 4095) : 255);
+				re.left = re.top;
+				g_forja_ab_pass_n[ForjaAbPassLearned]++;
+			}
+		}
 		if (!done && passes) // 545
 		{
 			done = by_passes(true);
 			if (done)
 				pe = {pair_key, 255};
 		}
-		sk.store((pair_key & ~0xffull) | (done ? 0u : 15u), std::memory_order_relaxed); // 189
+		sk.store((pair_key & ~0xffull) | rest(), std::memory_order_relaxed); // 189
 	}
 	else if (tried_passes)
-		sk.store((pair_key & ~0xffull) | (done || nsegs < 2 ? 0u : 15u), std::memory_order_relaxed);
+		sk.store((pair_key & ~0xffull) | rest(), std::memory_order_relaxed);
 	if (!done)
 	{
 		for (u32 k = 0; k < nsegs; k++)
@@ -3754,7 +4076,7 @@ void GSState::ForjaAbFlush(F&& draw_now)
 
 std::atomic<int> g_forja_gs_pares{0};
 std::atomic<int> g_forja_gs_pares_side{0};
-u64 g_forja_pares_n[ForjaPares::Count] = {};
+FORJA_BACK_S u64 g_forja_pares_n[ForjaPares::Count] = {};
 bool g_forja_pares_off = false;
 struct ForjaAbSkipEntry // (183's own table is of atomics now, 335 in the app; this one is only the GS thread's)
 {
@@ -3762,7 +4084,7 @@ struct ForjaAbSkipEntry // (183's own table is of atomics now, 335 in the app; t
 	u8 skip;
 };
 static ForjaAbSkipEntry s_forja_pares_skip[64] = {};
-static u32 s_forja_pares_run = 0, s_forja_pares_examples = 0;
+FORJA_FRONT_S static u32 s_forja_pares_run = 0, s_forja_pares_examples = 0;
 static constexpr u64 kForjaNoCld = (1ull << 61) - 1; // TEX0 without its CLD bits
 
 static ForjaAbSkipEntry& ForjaParesSkipSlot(u64 key)
@@ -4440,8 +4762,18 @@ void GSState::FlushPrimDraw()
 			;
 		else
 #endif
-		if (!forja_left_out)
+		if (!forja_left_out || ForjaParejo::On())
 			m_vt.Update(vtx_buff.buff, idx_buff.buff, vtx_buff.tail, idx_buff.tail, GSUtil::GetPrimClass(PRIM->PRIM));
+
+		if (ForjaParejo::On() && !ztst_never) [[unlikely]]
+		{
+			const GSVector4i r = (GSVector4i(m_vt.m_min.p.upld(m_vt.m_max.p)) + GSVector4i(-1, -1, 2, 2)).rintersect(m_context->scissor.in);
+			const u32 color = GSLocalMemory::m_psm[m_context->FRAME.PSM].fmsk;
+			if (!r.rempty() && (m_context->FRAME.FBMSK & color) != color)
+				ForjaDibujado::Dibujo(m_mem.GetOffset(m_context->FRAME.Block(), m_context->FRAME.FBW, m_context->FRAME.PSM), r);
+			if (!r.rempty() && !m_context->ZBUF.ZMSK)
+				ForjaDibujado::Dibujo(m_mem.GetOffset(m_context->ZBUF.Block(), m_context->FRAME.FBW, m_context->ZBUF.PSM), r);
+		}
 
 		// Texel coordinate rounding
 		// Helps Manhunt (lights shining through objects).
@@ -4625,6 +4957,32 @@ GSVector4i GSState::GetTEX0Rect(const GSDrawingContext& prev_ctx)
 
 void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 {
+	// A rectangle's first and last block come only from these numbers, and they are nearly always the last time's: the same upload (TRXDIR and
+	// then its data) against the same waiting draw.
+	const auto span = [this](u32 slot, u32 bp, u32 bw, u32 psm, const GSVector4i& rect) -> const ForjaSpan& {
+		ForjaSpan& t = m_forja_spans[slot];
+		const u64 key = bp | (static_cast<u64>(bw) << 20) | (static_cast<u64>(psm) << 40) | (1ull << 63);
+		if (t.key != key || !t.rect.eq(rect)) [[unlikely]]
+		{
+			t.key = key;
+			t.rect = rect;
+			t.start = GSLocalMemory::GetStartBlockAddress(bp, bw, psm, rect);
+			t.end = GSLocalMemory::GetEndBlockAddress(bp, bw, psm, rect);
+		}
+		return t;
+	};
+	// GSLocalMemory::HasOverlap, with those.
+	const auto overlap = [&span](u32 a, u32 abp, u32 abw, u32 apsm, const GSVector4i& arect, u32 b, u32 bbp, u32 bbw, u32 bpsm, const GSVector4i& brect) {
+		const ForjaSpan &s = span(a, abp, abw, apsm, arect), &d = span(b, bbp, bbw, bpsm, brect);
+		constexpr u32 page = GS_BLOCKS_PER_PAGE - 1;
+		u32 s0 = s.start & ~page, d0 = d.start & ~page;
+		u32 s1 = (s.end + (s.end < abp ? GS_MAX_BLOCKS : 0) + 1 + page) & ~page, d1 = (d.end + (d.end < bbp ? GS_MAX_BLOCKS : 0) + 1 + page) & ~page;
+		if (d1 > GS_MAX_BLOCKS && s1 < d0)
+			s0 += GS_MAX_BLOCKS, s1 += GS_MAX_BLOCKS;
+		else if (s1 > GS_MAX_BLOCKS && d1 < s0)
+			d0 += GS_MAX_BLOCKS, d1 += GS_MAX_BLOCKS;
+		return s0 < d1 && d0 < s1;
+	};
 	const int w = m_env.TRXREG.RRW;
 	const int h = m_env.TRXREG.RRH;
 	const GIFRegBITBLTBUF& blit = m_env.BITBLTBUF;
@@ -4686,7 +5044,7 @@ void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 					tex_rect = tex_rect.rintersect(tex_draw_rect);
 				}
 
-				if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.TEX0.TBP0, prev_ctx.TEX0.TBW, prev_ctx.TEX0.PSM, tex_rect))
+				if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 2, prev_ctx.TEX0.TBP0, prev_ctx.TEX0.TBW, prev_ctx.TEX0.PSM, tex_rect))
 				{
 					Flush(GSFlushReason::UPLOADDIRTYTEX);
 					continue;
@@ -4696,42 +5054,42 @@ void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 					switch (prev_ctx.TEX1.MXL)
 					{
 						case 6:
-							if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.MIPTBP2.TBP6, prev_ctx.MIPTBP2.TBW6, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 6, tex_rect.y >> 6, tex_rect.z >> 6, tex_rect.w >> 6)))
+							if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 3, prev_ctx.MIPTBP2.TBP6, prev_ctx.MIPTBP2.TBW6, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 6, tex_rect.y >> 6, tex_rect.z >> 6, tex_rect.w >> 6)))
 							{
 								Flush(GSFlushReason::UPLOADDIRTYTEX);
 								continue;
 							}
 							[[fallthrough]];
 						case 5:
-							if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.MIPTBP2.TBP5, prev_ctx.MIPTBP2.TBW5, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 5, tex_rect.y >> 5, tex_rect.z >> 5, tex_rect.w >> 5)))
+							if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 4, prev_ctx.MIPTBP2.TBP5, prev_ctx.MIPTBP2.TBW5, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 5, tex_rect.y >> 5, tex_rect.z >> 5, tex_rect.w >> 5)))
 							{
 								Flush(GSFlushReason::UPLOADDIRTYTEX);
 								continue;
 							}
 							[[fallthrough]];
 						case 4:
-							if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.MIPTBP2.TBP4, prev_ctx.MIPTBP2.TBW4, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 4, tex_rect.y >> 4, tex_rect.z >> 4, tex_rect.w >> 4)))
+							if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 5, prev_ctx.MIPTBP2.TBP4, prev_ctx.MIPTBP2.TBW4, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 4, tex_rect.y >> 4, tex_rect.z >> 4, tex_rect.w >> 4)))
 							{
 								Flush(GSFlushReason::UPLOADDIRTYTEX);
 								continue;
 							}
 							[[fallthrough]];
 						case 3:
-							if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.MIPTBP1.TBP3, prev_ctx.MIPTBP1.TBW3, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 3, tex_rect.y >> 3, tex_rect.z >> 3, tex_rect.w >> 3)))
+							if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 6, prev_ctx.MIPTBP1.TBP3, prev_ctx.MIPTBP1.TBW3, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 3, tex_rect.y >> 3, tex_rect.z >> 3, tex_rect.w >> 3)))
 							{
 								Flush(GSFlushReason::UPLOADDIRTYTEX);
 								continue;
 							}
 							[[fallthrough]];
 						case 2:
-							if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.MIPTBP1.TBP2, prev_ctx.MIPTBP1.TBW2, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 2, tex_rect.y >> 2, tex_rect.z >> 2, tex_rect.w >> 2)))
+							if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 7, prev_ctx.MIPTBP1.TBP2, prev_ctx.MIPTBP1.TBW2, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 2, tex_rect.y >> 2, tex_rect.z >> 2, tex_rect.w >> 2)))
 							{
 								Flush(GSFlushReason::UPLOADDIRTYTEX);
 								continue;
 							}
 							[[fallthrough]];
 						case 1:
-							if (GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.MIPTBP1.TBP1, prev_ctx.MIPTBP1.TBW1, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 1, tex_rect.y >> 1, tex_rect.z >> 1, tex_rect.w >> 1)))
+							if (overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 8, prev_ctx.MIPTBP1.TBP1, prev_ctx.MIPTBP1.TBW1, prev_ctx.TEX0.PSM, GSVector4i(tex_rect.x >> 1, tex_rect.y >> 1, tex_rect.z >> 1, tex_rect.w >> 1)))
 							{
 								Flush(GSFlushReason::UPLOADDIRTYTEX);
 								continue;
@@ -4753,8 +5111,8 @@ void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 			{
 				const GSFlushReason reason = req_write ? (req_read ? GSFlushReason::LOCALTOLOCALMOVE : GSFlushReason::UPLOADDIRTYFRAME) : GSFlushReason::DOWNLOADFIFO;
 
-				if ((req_write && (blit.DBP == prev_ctx.FRAME.Block() || GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.FRAME.Block(), prev_ctx.FRAME.FBW, prev_ctx.FRAME.PSM, draw_rect))) ||
-					(req_read && (blit.DBP == prev_ctx.FRAME.Block() || GSLocalMemory::HasOverlap(blit.SBP, blit.SBW, blit.SPSM, read_rect, prev_ctx.FRAME.Block(), prev_ctx.FRAME.FBW, prev_ctx.FRAME.PSM, draw_rect))))
+				if ((req_write && (blit.DBP == prev_ctx.FRAME.Block() || overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 9, prev_ctx.FRAME.Block(), prev_ctx.FRAME.FBW, prev_ctx.FRAME.PSM, draw_rect))) ||
+					(req_read && (blit.DBP == prev_ctx.FRAME.Block() || overlap(1, blit.SBP, blit.SBW, blit.SPSM, read_rect, 10, prev_ctx.FRAME.Block(), prev_ctx.FRAME.FBW, prev_ctx.FRAME.PSM, draw_rect))))
 				{
 					Flush(reason);
 					continue;
@@ -4766,8 +5124,8 @@ void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 			{
 				const GSFlushReason reason = req_write ? (req_read ? GSFlushReason::LOCALTOLOCALMOVE : GSFlushReason::UPLOADDIRTYZBUF) : GSFlushReason::DOWNLOADFIFO;
 
-				if ((req_write && (blit.DBP == prev_ctx.ZBUF.Block() || GSLocalMemory::HasOverlap(blit.DBP, blit.DBW, blit.DPSM, write_rect, prev_ctx.ZBUF.Block(), prev_ctx.FRAME.FBW, prev_ctx.ZBUF.PSM, draw_rect))) ||
-					(req_read && (blit.DBP == prev_ctx.ZBUF.Block() || GSLocalMemory::HasOverlap(blit.SBP, blit.SBW, blit.SPSM, read_rect, prev_ctx.ZBUF.Block(), prev_ctx.FRAME.FBW, prev_ctx.ZBUF.PSM, draw_rect))))
+				if ((req_write && (blit.DBP == prev_ctx.ZBUF.Block() || overlap(0, blit.DBP, blit.DBW, blit.DPSM, write_rect, 11, prev_ctx.ZBUF.Block(), prev_ctx.FRAME.FBW, prev_ctx.ZBUF.PSM, draw_rect))) ||
+					(req_read && (blit.DBP == prev_ctx.ZBUF.Block() || overlap(1, blit.SBP, blit.SBW, blit.SPSM, read_rect, 12, prev_ctx.ZBUF.Block(), prev_ctx.FRAME.FBW, prev_ctx.ZBUF.PSM, draw_rect))))
 				{
 					Flush(reason);
 					continue;
@@ -4778,8 +5136,9 @@ void GSState::CheckWriteOverlap(bool req_write, bool req_read)
 
 	if (req_write)
 	{
-		const u32 write_start_bp = GSLocalMemory::GetStartBlockAddress(blit.DBP, blit.DBW, blit.DPSM, write_rect);
-		const u32 write_end_bp = ((GSLocalMemory::GetEndBlockAddress(blit.DBP, blit.DBW, blit.DPSM, write_rect) + 1) + (GS_BLOCKS_PER_PAGE - 1)) & ~(GS_BLOCKS_PER_PAGE - 1);
+		const ForjaSpan& mine = span(0, blit.DBP, blit.DBW, blit.DPSM, write_rect);
+		const u32 write_start_bp = mine.start;
+		const u32 write_end_bp = ((mine.end + 1) + (GS_BLOCKS_PER_PAGE - 1)) & ~(GS_BLOCKS_PER_PAGE - 1);
 
 		// Invalid the CLUT if it crosses paths.
 		m_mem.m_clut.InvalidateRange(write_start_bp, write_end_bp);
@@ -4850,6 +5209,8 @@ void GSState::WriteData(const u8* mem, int len)
 			// received all data in one piece, no need to buffer it
 			InvalidateVideoMem(blit, r);
 
+			if (ForjaParejo::On()) [[unlikely]]
+				ForjaDibujado::Entero(m_mem.GetOffset(blit.DBP, blit.DBW, blit.DPSM), blit.DPSM, r, false);
 			{
 				ForjaGsTime::AmountScope forja_write(ForjaGsTime::WriteMem, ForjaGsTime::st.write_format[blit.DPSM & 63], m_tr.total); // the meter
 				psm.wi(m_mem, m_tr.x, m_tr.y, mem, m_tr.total, blit, m_tr.m_pos, m_tr.m_reg);
@@ -4903,6 +5264,17 @@ void GSState::InitReadFIFO(u8* mem, int len)
 
 	// Read the image all in one go.
 	m_mem.ReadImageX(m_tr.x, m_tr.y, m_tr.buff, m_tr.total, m_env.BITBLTBUF, m_env.TRXPOS, m_env.TRXREG);
+
+	if (ForjaParejo::On()) [[unlikely]]
+	{
+		const bool dibujado = ForjaDibujado::Hay(m_mem.GetOffset(m_env.BITBLTBUF.SBP, m_env.BITBLTBUF.SBW, m_env.BITBLTBUF.SPSM), r);
+		if (dibujado)
+			std::memset(m_tr.buff, 0, m_tr.total);
+		ForjaDibujado::s_dibujadas += dibujado;
+		if (std::has_single_bit(++ForjaDibujado::s_lecturas))
+			Console.WriteLn("Parejo (569): the game reads the GS memory: %u times, %u of them something drawn (zeros). Now %05x w %d f %s, %dx%d", ForjaDibujado::s_lecturas,
+				ForjaDibujado::s_dibujadas, static_cast<u32>(m_env.BITBLTBUF.SBP), static_cast<int>(m_env.BITBLTBUF.SBW), GSUtil::GetPSMName(m_env.BITBLTBUF.SPSM), w, h);
+	}
 
 	// 417 in the app: with LecturasGrandes a game's small reads (ReadLocalMemoryUnsync, the EE's thread) may come before this thread has the
 	// next TRXDIR: with start at 0 they took this one for a picture still to be read and copied all of it over the next upload's buffer.
@@ -4985,8 +5357,17 @@ void GSState::Move()
 			 m_env.TRXPOS.DIRX, m_env.TRXPOS.DIRY,
 			 sx, sy, dx, dy, w, h);
 
-	InvalidateLocalMem(m_env.BITBLTBUF, GSVector4i(sx, sy, sx + w, sy + h));
-	InvalidateVideoMem(m_env.BITBLTBUF, GSVector4i(dx, dy, dx + w, dy + h));
+	if (ForjaParejo::On()) [[unlikely]]
+	{
+		const bool dibujado = ForjaDibujado::Hay(m_mem.GetOffset(m_env.BITBLTBUF.SBP, m_env.BITBLTBUF.SBW, m_env.BITBLTBUF.SPSM), GSVector4i(sx, sy, sx + w, sy + h));
+		ForjaDibujado::Entero(m_mem.GetOffset(m_env.BITBLTBUF.DBP, m_env.BITBLTBUF.DBW, m_env.BITBLTBUF.DPSM), m_env.BITBLTBUF.DPSM,
+			GSVector4i(dx, dy, dx + w, dy + h), dibujado);
+	}
+	if (!m_forja_move_memory_only)
+	{
+		InvalidateLocalMem(m_env.BITBLTBUF, GSVector4i(sx, sy, sx + w, sy + h));
+		InvalidateVideoMem(m_env.BITBLTBUF, GSVector4i(dx, dy, dx + w, dy + h));
+	}
 	const bool overlaps = m_env.BITBLTBUF.SBP == m_env.BITBLTBUF.DBP;
 	const bool intersect = overlaps && !(GSVector4i(sx, sy, sx + w, sy + h).rintersect(GSVector4i(dx, dy, dx + w, dy + h)).rempty());
 
@@ -5032,9 +5413,13 @@ void GSState::Move()
 	r.right = r.left + m_env.TRXREG.RRW;
 	r.bottom = r.top + m_env.TRXREG.RRH;
 
-	s_last_transfer_draw_n = s_n;
+	if (!m_forja_move_memory_only) // 569 in the app: the cache did it already, and its copy is the good one
+		s_last_transfer_draw_n = s_n;
 	// Store the transfer for preloading new RT's.
-	if ((m_draw_transfers.size() > 0 && m_env.BITBLTBUF.DBP == m_draw_transfers.back().blit.DBP && m_draw_transfers.back().transfer_type == EEGS_TransferType::GS_to_GS))
+	if (m_forja_move_memory_only)
+	{
+	}
+	else if ((m_draw_transfers.size() > 0 && m_env.BITBLTBUF.DBP == m_draw_transfers.back().blit.DBP && m_draw_transfers.back().transfer_type == EEGS_TransferType::GS_to_GS))
 	{
 		// Same BP, let's update the rect.
 		GSUploadQueue transfer = m_draw_transfers.back();
@@ -5353,8 +5738,12 @@ void GSState::Transfer(const u8* mem, u32 size)
 			{
 				case GIF_FLG_PACKED:
 					// get to the start of the loop
-					if (path.reg != 0)
+					if (path.reg != 0) [[unlikely]]
 					{
+#if defined(PCSX2_PS4)
+						g_forja_gif_cut[0]++;
+						g_forja_gif_cut[1] += path.type == GIFPath::TYPE_STQRGBAXYZF2 || path.type == GIFPath::TYPE_STQRGBAXYZ2;
+#endif
 						do
 						{
 							(this->*m_fpGIFPackedRegHandlers[path.GetReg()])((GIFPackedReg*)mem);
@@ -5362,6 +5751,15 @@ void GSState::Transfer(const u8* mem, u32 size)
 							mem += sizeof(GIFPackedReg);
 							size--;
 						} while (path.StepReg() && size > 0 && path.reg != 0);
+						// The tag or the piece ended in there (a DIRECT comes cut wherever the chain's tags are, 344 in the app): below, a count
+						// of 0 would go round all of them, out of the packet.
+						if (path.nloop == 0 || size == 0) [[unlikely]]
+						{
+#if defined(PCSX2_PS4)
+							g_forja_gif_cut[2]++;
+#endif
+							break;
+						}
 					}
 
 					// all data available? usually is
@@ -5376,6 +5774,19 @@ void GSState::Transfer(const u8* mem, u32 size)
 						{
 							case GIFPath::TYPE_UNKNOWN:
 							{
+								if (path.nreg <= 8 && g_forja_gs_lotes.load(std::memory_order_relaxed)) // 574 in the app (ForjaLotes.inl)
+								{
+									const u64 regs = path.regs.U64[0];
+									if (m_forja_format.regs != regs || m_forja_format.of != path.nreg) [[unlikely]]
+										ForjaFormatOf(regs, path.nreg, m_forja_format);
+									if (m_forja_format.good && m_fpForjaVerticesNow[0]) [[likely]]
+									{
+										const ForjaFormat f = m_forja_format;
+										(this->*m_fpForjaVerticesNow[f.f2])(reinterpret_cast<const GIFPackedReg*>(mem), path.nloop * f.times, f);
+										mem += total * sizeof(GIFPackedReg);
+										break;
+									}
+								}
 								u32 reg = 0;
 
 								do
@@ -5729,6 +6140,7 @@ int GSState::Defrost(const freezeData* fd)
 	}
 
 	ReadState(m_mem.m_vm8, data, m_mem.m_vmsize);
+	ForjaDibujado::Cero(); // the state's is the same for all
 	ForjaClearOnce::Reset(); // 378 in the app
 
 	for (GIFPath& path : m_path)
@@ -5806,6 +6218,8 @@ void GSState::UpdateVertexKick()
 
 	m_fpGIFPackedRegHandlersC[GIF_REG_STQRGBAXYZF2] = m_fpGIFPackedRegHandlerSTQRGBAXYZF2[prim];
 	m_fpGIFPackedRegHandlersC[GIF_REG_STQRGBAXYZ2] = m_fpGIFPackedRegHandlerSTQRGBAXYZ2[prim];
+	m_fpForjaVerticesNow[0] = m_fpForjaVertices[prim][0]; // 574 in the app
+	m_fpForjaVerticesNow[1] = m_fpForjaVertices[prim][1];
 }
 
 static void GrowBuffer(void** pbuff, size_t old_size, size_t new_size, bool vertices)
@@ -9656,3 +10070,10 @@ void GSState::GSPCRTCRegs::CalculateDisplayOffset(bool scanmask)
 	}
 }
 
+#include "GS/ForjaLotes.inl"
+
+#if defined(PCSX2_PS4)
+// The other end of the two groups of lines (FORJA_FRONT_S, FORJA_BACK_S): what the linker puts next is somebody else's.
+alignas(64) __attribute__((used)) FORJA_FRONT_S static u64 s_forja_front_ends[8] = {};
+alignas(64) __attribute__((used)) FORJA_BACK_S static u64 s_forja_back_ends[8] = {};
+#endif

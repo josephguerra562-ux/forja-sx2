@@ -133,7 +133,7 @@ ForjaLanAdapter::ForjaLanAdapter()
 	// Compilation 144: a room needs a key; without one anybody who finds the port could come in.
 	if (m_isHost && m_key.empty())
 	{
-		ForjaNotify("Sala LAN: ponle una clave a la sala para abrirla (menú del emulador > Extras > Sala LAN, clave)");
+		ForjaNotify("Sala LAN: ponle una clave a la sala para abrirla (menú del emulador > En línea > Sala LAN, clave)");
 		return;
 	}
 

@@ -8,6 +8,7 @@
 #include "ForjaGsPhase.h" // compilation 110
 #include "ForjaGsRepeat.h" // 322 in the app (test version)
 #include "ForjaLecturas.h" // 415 in the app
+#include "ForjaParejo.h" // 567 in the app
 #include "GSTextureReplacements.h"
 #include "GSRendererHW.h"
 #include "GS/GSState.h"
@@ -7669,6 +7670,11 @@ std::shared_ptr<GSTextureCache::Palette> GSTextureCache::LookupPaletteObject(con
 
 void GSTextureCache::Read(Target* t, const GSVector4i& r)
 {
+	// 567 in the app, "Parejo": what the graphics card drew never goes into the PS2's GS memory. The game can read it from there, and each
+	// console has its own resolution (and its own card): one pixel of difference is another game from then on. It reads what it sent itself.
+	if (ForjaParejo::On())
+		return;
+
 	OrbisReadTimer orbis_read_timer;
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Readback);
 	if ((!t->m_dirty.empty() && !t->m_dirty.GetTotalRect(t->m_TEX0, t->m_unscaled_size).rintersect(r).rempty()) || r.width() == 0 || r.height() == 0)
@@ -7798,6 +7804,9 @@ void GSTextureCache::Read(Target* t, const GSVector4i& r)
 
 void GSTextureCache::Read(Source* t, const GSVector4i& r)
 {
+	if (ForjaParejo::On()) // 567 in the app
+		return;
+
 	OrbisReadTimer orbis_read_timer;
 	ForjaGsPhase::Scope forja_phase(ForjaGsPhase::Readback);
 	if (r.rempty())

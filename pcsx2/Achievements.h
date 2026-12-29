@@ -18,6 +18,15 @@ class Error;
 
 class SaveStateBase;
 
+#if defined(PCSX2_PS4_VM_BOOT)
+namespace ForjaLogros
+{
+	enum class Estado;
+	struct Resumen;
+	struct Logro;
+} // namespace ForjaLogros
+#endif
+
 namespace Achievements
 {
 	enum class LoginRequestReason
@@ -52,6 +61,13 @@ namespace Achievements
 
 	/// Called when the system is paused, because FrameUpdate() won't be getting called.
 	void IdleUpdate();
+
+#if defined(PCSX2_PS4_VM_BOOT)
+	/// Forja SX2 (570 in the app): for the emulator's own menu (ps4/vm/ForjaLogros.h). CPU thread.
+	ForjaLogros::Estado ForjaState(ForjaLogros::Resumen& summary, std::string& game);
+	std::vector<ForjaLogros::Logro> ForjaList();
+	bool ForjaUnsent(); // something won waits for the network
+#endif
 
 	/// Saves/loads state.
 	void LoadState(std::span<const u8> data);

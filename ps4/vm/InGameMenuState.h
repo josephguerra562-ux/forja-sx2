@@ -19,6 +19,7 @@ namespace PS4GameMenu
 		ROW_RESTART,
 		ROW_CHANGE_DISC, // compilation 44
 		ROW_PLAYERS, // 563 in the app: how many play in this console (main.cpp, PublishPlayersText)
+		ROW_ACHIEVEMENTS, // 570 in the app: the game's in RetroAchievements (main.cpp, PublishAchievementsText)
 		// Imagen
 		ROW_RESOLUTION,
 		ROW_ASPECT,
@@ -181,7 +182,7 @@ namespace PS4GameMenu
 			return !g_free_frame_offered.load(std::memory_order_relaxed);
 		if (row == ROW_CHEAT_GROUP)
 			return !g_cheat_groups_offered.load(std::memory_order_relaxed);
-		if (row == ROW_PLAYERS)
+		if (row == ROW_PLAYERS || row == ROW_ACHIEVEMENTS) // both, for the PS2's games
 			return !g_players_offered.load(std::memory_order_relaxed);
 		if (row == ROW_FPU_EXACT)
 			return !g_fpu_exact_offered.load(std::memory_order_relaxed);

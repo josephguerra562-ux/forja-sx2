@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GSVertexTrace.h"
+#include "GS/ForjaStripInOrder.h"
+#include <utility>
 #include "GS/GSUtil.h"
 #include "GS/GSState.h"
 
@@ -57,6 +59,17 @@ namespace
 	}
 } // namespace
 
+// 0, 1, 2, ...: the list of the vertices of a draw that uses all of its own, one after another.
+static struct ForjaCountUp
+{
+	alignas(16) u16 i[65536];
+	ForjaCountUp()
+	{
+		for (u32 k = 0; k < 65536; k++)
+			i[k] = static_cast<u16>(k);
+	}
+} s_forja_count_up;
+
 GSVertexTrace::GSVertexTrace(const GSState* state)
 	: m_state(state)
 {
@@ -77,20 +90,37 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 
 	// 171 in the app, "Vértices una vez".
 	bool forja_done = false;
+	const auto forja_count_once = [&](u32 unique) {
+		m_forja_once_saved += static_cast<u32>(i_count) - unique;
+		if (++m_forja_once_draws >= 256) // 573: both GS threads come here for every draw
+		{
+			g_forja_gs_vt_once_draws.fetch_add(m_forja_once_draws, std::memory_order_relaxed);
+			g_forja_gs_vt_once_saved.fetch_add(m_forja_once_saved, std::memory_order_relaxed);
+			m_forja_once_draws = m_forja_once_saved = 0;
+		}
+	};
 	const int forja_once = g_forja_gs_vt_once.load(std::memory_order_relaxed);
+	if (const u32 given = std::exchange(m_forja_used_given, 0)) // 574 in the app: the list is made already (ForjaNoteDraw, ForjaWantsUsed)
+	{
+		m_fmm[color][fst][tme][iip][primclass](*this, vertex, m_forja_used_buffer, static_cast<int>(given));
+		forja_count_once(given);
+		forja_done = true;
+	}
 	// 172 in the app: only strips (a list's vertices are used once each anyway; fans keep the old way), from the bitmap of used vertices.
-	if (forja_once && iip && primclass == GS_TRIANGLE_CLASS && m_state->PRIM->PRIM == GS_TRIANGLESTRIP && i_count >= 6 &&
+	else if (forja_once && iip && primclass == GS_TRIANGLE_CLASS && m_state->PRIM->PRIM == GS_TRIANGLESTRIP && i_count >= 6 &&
 		v_count > 0 && v_count <= 65536)
 	{
-		u16* const used = m_forja_used_buffer ? m_forja_used_buffer : s_forja_used; // 378 in the app: the front thread has its own
-		const u32 unique = ForjaUsedVertices(index, i_count, v_count, used);
+		// 574 in the app: a strip as VertexKick leaves it uses every vertex from its first to its last, in order: nothing to look for.
+		const bool in_order = forja_once == 2 && g_forja_gs_lotes.load(std::memory_order_relaxed) && ForjaStripInOrder(index, 0, static_cast<u32>(i_count));
+		const u32 first = in_order ? index[0] : 0;
+		u16* const used = in_order ? s_forja_count_up.i : m_forja_used_buffer ? m_forja_used_buffer : s_forja_used; // 378 in the app: the front thread has its own
+		const u32 unique = in_order ? index[i_count - 1] + 1u - first : ForjaUsedVertices(index, i_count, v_count, used);
 		if (unique * 3 <= static_cast<u32>(i_count) * 2)
 		{
 			if (forja_once == 2)
 			{
-				m_fmm[color][fst][tme][iip][primclass](*this, vertex, used, static_cast<int>(unique));
-				g_forja_gs_vt_once_draws.fetch_add(1, std::memory_order_relaxed);
-				g_forja_gs_vt_once_saved.fetch_add(static_cast<u32>(i_count) - unique, std::memory_order_relaxed);
+				m_fmm[color][fst][tme][iip][primclass](*this, static_cast<const GSVertex*>(vertex) + first, used, static_cast<int>(unique));
+				forja_count_once(unique);
 			}
 			else
 			{
@@ -274,6 +304,7 @@ void GSVertexTrace::CorrectDepthTrace(const void* vertex, int count)
 {
 	if (m_eq.z == 0)
 		return;
+	m_forja_flat = true;
 
 	// FindMinMax isn't accurate for the depth value. Lsb bit is always 0.
 	// The code below will check that depth value is really constant
@@ -315,4 +346,10 @@ void GSVertexTrace::CorrectDepthTrace(const void* vertex, int count)
 	{
 		m_eq.z = 0;
 	}
+}
+
+// 574 in the app: Update would take each vertex once (a list made by who calls is good for it).
+bool GSVertexTrace::ForjaWantsUsed() const
+{
+	return g_forja_gs_vt_once.load(std::memory_order_relaxed) == 2 && m_state->PRIM->IIP && m_state->PRIM->PRIM == GS_TRIANGLESTRIP;
 }

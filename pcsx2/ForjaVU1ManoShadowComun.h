@@ -50,6 +50,16 @@ namespace ForjaShadow
 		u32 n;
 		u64 each[24]; // the first ones, to say which differs
 		u64 all; // all of them
+		u64 quiet; // the same with every NaN alike (575 in the app)
+		static constexpr u32 kNans = 512;
+		u32 nans; // how many NaNs went out, and which, in order: with the same quiet, each one is in the same place as the other log's
+		u32 nan[kNans];
+		u64 more; // the ones that don't fit
+		void Clear()
+		{
+			n = nans = 0;
+			all = quiet = more = 0;
+		}
 	};
 	void NoteKick(KickLog& log, const u8* mem, u32 addr);
 
@@ -104,7 +114,8 @@ namespace ForjaShadow
 	const Program* ProgramsB(u32& count); // ForjaVU1ManoShadowB.cpp
 	const Program* ProgramsC(u32& count); // ForjaVU1ManoNfs.cpp (479 in the app)
 	const Program* ProgramsD(u32& count); // ForjaVU1ManoGta.cpp (481 in the app)
-	constexpr u32 kMostPrograms = 24, kMostCode = 0x10000; // in all: programs, and bytes of their chunks
+	const Program* ProgramsE(u32& count); // ForjaVU1ManoBf.cpp (572 in the app)
+	constexpr u32 kMostPrograms = 80, kMostCode = 0x10000; // in all: programs, and bytes of their chunks
 
 	// ---- The arithmetic, operation by operation as microVU does it (from ForjaVU1Mano.cpp and ForjaVU1Mano2120.cpp, compared on the PS4).
 

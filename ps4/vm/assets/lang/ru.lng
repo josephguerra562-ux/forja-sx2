@@ -73,6 +73,15 @@ tr: Язык игр
 es: Importar una partida
 tr: Импорт сохранения
 
+es: Crear una sala
+tr: Создать комнату
+
+es: Entrar con un código
+tr: Войти по коду
+
+es: Logros (RetroAchievements)
+tr: Достижения (RetroAchievements)
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: Язык всего эмулятора. X открывает список языков
 
@@ -142,6 +151,15 @@ tr: Игры с несколькими языками (почти все PAL) б
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: Переносит на карту памяти скачанное сохранение или с другой консоли с USB-накопителя. X — выбрать
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: Играйте с друзьями, каждый у себя дома, в игры для двоих и более на одной консоли: драки, гонки, совместные. Игру выбираете вы
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: Введите код, который дал друг. Всем нужны эта версия Forja, один и тот же BIOS и одна и та же копия игры
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: Получайте достижения в играх PS2 с бесплатной учётной записью retroachievements.org. X — войти
+
 es: El de la BIOS
 tr: Как в BIOS
 
@@ -204,6 +222,15 @@ tr: Выкл.
 
 es: Elegir
 tr: Выбрать
+
+es: Elegir el juego
+tr: Выбрать игру
+
+es: Escribirlo
+tr: Ввести
+
+es: Entrar
+tr: Открыть
 
 es: Original de Forja
 tr: Оригинальный Forja
@@ -313,11 +340,11 @@ tr: Файл повреждён или неполный. Скачайте его
 es: Está vacío: no trae ninguna partida.
 tr: Файл пуст: в нём нет сохранений.
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: На этой карте памяти осталось незавершённое сохранение. Запустите игру, чтобы она его завершила, и попробуйте снова.
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: Эта карта памяти повреждена, её не меняли. Попробуйте другую.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: На этой карте памяти осталось незавершённое сохранение. Запустите игру, чтобы она его завершила, и попробуйте снова.
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: Не помещается на эту карту памяти. Удалите что-нибудь или используйте другую.
@@ -346,6 +373,15 @@ tr: Папка на PS4
 es: Para las que copias por FTP
 tr: Для скопированных по FTP
 
+es: Copias de tu memory card
+tr: Копии вашей карты памяти
+
+es: Las que Forja guardó antes de importar
+tr: Те, что Forja сохранила перед импортом
+
+es: Ranura %d
+tr: Слот %d
+
 es: Carpeta
 tr: Папка
 
@@ -367,9 +403,6 @@ tr: Для %s: его видит только игра того же регио�
 es: Memory card
 tr: Карта памяти
 
-es: Ranura %d
-tr: Слот %d
-
 es: %u KB libres
 tr: Свободно %u KB
 
@@ -385,11 +418,209 @@ tr: Сначала сохраняется копия карты памяти, ч
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: Это архив: откройте его на ПК и скопируйте сохранение из него.
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: Сохранение на карте памяти %d заменено. Прежнее — в разделе: Копии вашей карты памяти.
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: Сохранение импортировано на карту памяти %d. Откройте игру и загрузите его.
 
-es: Entrar
-tr: Открыть
+es: Código que te devolvió tu amigo
+tr: Код, который прислал друг
+
+es: Código de la sala
+tr: Код комнаты
+
+es: Llamando a tu amigo...
+tr: Вызываем друга...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: Этот код не от этой комнаты. Проверьте буквы.
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: Нет BIOS от PS2: скопируйте его по FTP в /data/ForjaSX2/bios
+
+es: 1 jugador
+tr: 1 игрок
+
+es: Hasta 4 jugadores
+tr: До 4 игроков
+
+es: 2 jugadores
+tr: 2 игрока
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: Эта игра только для одного: выберите другую.
+
+es: No se pudo leer ese juego: elige otro.
+tr: Не удалось прочитать эту игру: выберите другую.
+
+es: El teclado de la PS4 no abrió
+tr: Клавиатура PS4 не открылась
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: Ещё нет: должен войти другой игрок, и игра должна быть у всех.
+
+es: Crear una sala: elige el juego
+tr: Создать комнату: выберите игру
+
+es: No hay juegos de PS2 en la biblioteca
+tr: В библиотеке нет игр PS2
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: Драки — для двоих; где можно больше — до четырёх консолей
+
+es: Abriendo la sala...
+tr: Открываем комнату...
+
+es: Llamando a la sala...
+tr: Вызываем комнату...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: Не входит? Передайте этот код создателю комнаты: %s
+
+es: Quien la creó tiene que tenerla abierta
+tr: У создателя она должна быть открыта
+
+es: Código:  %s
+tr: Код:  %s
+
+es: Sala de %s
+tr: Комната: %s
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: Интернет не отвечает: этот код действует только у вас дома
+
+es: Pásales el código a tus amigos
+tr: Передайте код друзьям
+
+es: No tienes este juego: %s (%s)
+tr: У вас нет этой игры: %s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: Ваша копия этой игры (%s) другой версии: используйте один и тот же файл
+
+es: %s empieza la partida
+tr: Игру начинает %s
+
+es: Lugar libre
+tr: Свободное место
+
+es: (tú)
+tr: (вы)
+
+es: Listo
+tr: Готово
+
+es: No tiene el juego
+tr: Нет этой игры
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: Игра откроется на всех консолях. Играют без карты памяти
+
+es: Conexión buena: %d ms
+tr: Хорошая связь: %d мс
+
+es: Conexión regular: %d ms
+tr: Средняя связь: %d мс
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: Медленная связь: %d мс, будет заметна задержка
+
+es: Mi amigo no logra entrar
+tr: Друг не может войти
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: Ваш интернет мешает: введите код с его экрана, или пусть комнату создаст он
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: На его экране другой код: введите его здесь
+
+es: Empezar
+tr: Начать
+
+es: La sala se cerró
+tr: Комната закрылась
+
+es: Volver
+tr: Назад
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: Вход не выполнен. На клавиатуре R2 подтверждает введённое
+
+es: No se pudo guardar: revisa el espacio libre
+tr: Не удалось сохранить: проверьте свободное место
+
+es: Saliste de la cuenta en esta PS4
+tr: Вы вышли из учётной записи на этой PS4
+
+es: Tu usuario de RetroAchievements
+tr: Ваше имя на RetroAchievements
+
+es: Tu contraseña de RetroAchievements
+tr: Ваш пароль на RetroAchievements
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: Готово! Откройте игру PS2 и получайте достижения
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: Неверное имя или пароль. Попробуйте ещё раз
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: Не удалось связаться с RetroAchievements. Проверьте интернет на PS4
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: RetroAchievements ответил с ошибкой. Попробуйте позже
+
+es: RetroAchievements dice: %s
+tr: RetroAchievements сообщает: %s
+
+es: Entrando a tu cuenta...
+tr: Вход в учётную запись...
+
+es: Un momento
+tr: Минутку
+
+es: La PS4 habla con retroachievements.org
+tr: PS4 связывается с retroachievements.org
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: Это бесплатно. Создайте учётную запись на retroachievements.org с телефона или компьютера
+
+es: Entrar con mi cuenta
+tr: Войти в учётную запись
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: Введите имя, затем пароль. Forja не хранит пароль
+
+es: Cuenta: %s
+tr: Учётная запись: %s
+
+es: Logros al jugar
+tr: Достижения в игре
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: При запуске игры PS2 ищет её достижения. В сетевых играх они не засчитываются
+
+es: Sonido al ganar uno
+tr: Звук при получении
+
+es: Dos notas cortas sobre el sonido del juego
+tr: Две короткие ноты поверх звука игры
+
+es: Salir de la cuenta
+tr: Выйти из учётной записи
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: Удаляет сеанс с этой PS4. Достижения остаются в учётной записи
+
+es: %u puntos
+tr: Очки: %u
+
+es: Ganado
+tr: Получено
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: Вверх/Вниз: выбор     L1 / R1: другая страница     Круг: назад
 
 es: No se detectó ningún disco
 tr: Диск не обнаружен
@@ -402,6 +633,9 @@ tr: Нет избранных игр
 
 es: Memoria interna o USB
 tr: Внутренняя память или USB
+
+es: En línea
+tr: Онлайн
 
 es: Ajustes de juegos (valen para todos)
 tr: Настройки игр (для всех)
@@ -886,9 +1120,6 @@ tr: Производительность
 es: Extras
 tr: Дополнительно
 
-es: En línea
-tr: Онлайн
-
 es: No tocar
 tr: Не трогать
 
@@ -927,9 +1158,6 @@ tr: Разрешение: 1x-%ux (3x и выше — эксперимент).   
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: другой раздел     Вверх/Вниз: выбрать     Влево/Вправо: изменить значение или слот
-
-es: Volver
-tr: Назад
 
 es: ¿Cerrar Forja SX2?
 tr: Закрыть Forja SX2?
@@ -1267,11 +1495,71 @@ tr: До 2
 es: Hasta 4
 tr: До 4
 
+es: Auto (este juego: %s)
+tr: Авто (эта игра: %s)
+
 es: Jugadores en esta PS4:  < %s >
 tr: Игроков на этой PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: Чтобы играть здесь втроём или вчетвером в играх, где это возможно: каждый входит со своим контроллером и пользователем или как гость. Авто включает это, если при запуске игры включены 3 контроллера. Перезапустите игру, чтобы она увидела изменение
+
+es: %u de %u  ·  %u puntos
+tr: %u из %u  ·  очки: %u
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: X открывает список достижений этой игры и то, что осталось для каждого. Влево или вправо выключает их без перезапуска игры
+
+es: sin cuenta
+tr: нет учётной записи
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: Войдите с бесплатной учётной записью RetroAchievements в библиотеке: Онлайн > Достижения
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: Они выключены и ничего не тратят. Влево или вправо включает их без перезапуска игры
+
+es: no en esta partida
+tr: не в этой игре
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: В сетевых играх они не засчитываются. В одиночной игре — да
+
+es: conectando...
+tr: подключение...
+
+es: Forja está buscando los logros de este juego
+tr: Forja ищет достижения этой игры
+
+es: sin conexión
+tr: нет соединения
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: RetroAchievements не ответил. Forja повторит попытку, пока вы играете
+
+es: tu sesión venció
+tr: сеанс истёк
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: Войдите снова в библиотеке: Онлайн > Достижения
+
+es: copia no reconocida
+tr: копия не распознана
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: RetroAchievements не знает эту копию. Так бывает с версиями других стран, переводами и изменёнными дисками
+
+es: este juego no tiene
+tr: у этой игры их нет
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: На RetroAchievements пока никто не сделал достижений для этой игры
+
+es: Logros:  %s
+tr: Достижения:  %s
+
+es: Logros:  < %s >
+tr: Достижения:  < %s >
 
 es: Internet
 tr: Интернет
@@ -1552,8 +1840,32 @@ tr: В начале или в конце боя или песни
 es: En los videos
 tr: В видеороликах
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: Комната закрыта. Чтобы сохраняться или менять настройки, откройте игру заново из библиотеки.
+
+es: Esto no se cambia durante una partida en línea
+tr: Это нельзя изменить во время сетевой игры
+
 es: %d/%m a las %H:%M
 tr: %d.%m в %H:%M
+
+es: El juego sigue solo contigo.
+tr: Игра продолжается только с вами.
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: Карты памяти нет: то, что вы сыграете сейчас, не сохранится.
+
+es: Esperando a %s... Círculo para salir
+tr: Ждём: %s... Круг — выйти
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: Ожидание: %s. L3+R3: продолжить без этого игрока
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s: открыто меню. L3+R3: выйти из комнаты и играть одному
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: Ожидание: %s. L3+R3: выйти из комнаты и играть одному
 
 es: Prueba automática: paso %d de %d
 tr: Автоматический тест: шаг %d из %d
@@ -1644,9 +1956,6 @@ tr: Запуск виртуальной машины...
 
 es: Encendiendo la PlayStation 2...
 tr: Включение PlayStation 2...
-
-es: Listo
-tr: Готово
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: Игра %.0f / Экран %.0f FPS (FG)
@@ -1744,9 +2053,6 @@ tr: Копирование %s: начало... · □ — отмена
 es: sin red
 tr: нет сети
 
-es: sin conexión
-tr: нет соединения
-
 es: no se pudo preparar la conexión
 tr: не удалось подготовить соединение
 
@@ -1839,6 +2145,105 @@ tr: В SYSTEM.CNF нет строки BOOT2 для PS2.
 
 es: Los datos del disco no son válidos.
 tr: Данные диска недействительны.
+
+es: Este juego todavía no tiene logros
+tr: У этой игры пока нет достижений
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: Достижения: %u из %u  ·  очки: %u из %u
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: Достижение получено!  ·  очки: %u
+
+es: ¡Logro ganado!
+tr: Достижение получено!
+
+es: ¡Todos los logros de este juego!
+tr: Все достижения этой игры!
+
+es: Volvió la conexión
+tr: Связь восстановлена
+
+es: Lo que ganaste ya está en tu cuenta
+tr: Полученное уже в вашей учётной записи
+
+es: Se fue la conexión
+tr: Связь потеряна
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: Полученное отправится, когда она вернётся. Пока не закрывайте игру
+
+es: Un logro no se guardó en tu cuenta
+tr: Достижение не сохранилось в учётной записи
+
+es: Vuelve a entrar a tu cuenta
+tr: Войдите в учётную запись снова
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: Сеанс истёк. В библиотеке: Онлайн > Достижения
+
+es: Sin conexión con el servidor
+tr: Нет связи с сервером
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: Forja повторит попытку, пока вы играете
+
+es: el otro jugador
+tr: другой игрок
+
+es: Jugador %d
+tr: Игрок %d
+
+es: La PS4 no tiene conexión a la red.
+tr: PS4 не подключена к сети.
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: Это не код комнаты. Проверьте буквы.
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: В комнате другая версия Forja: всем нужна одна и та же.
+
+es: Esa sala ya está llena.
+tr: Эта комната уже заполнена.
+
+es: Los demás siguieron la partida sin ti.
+tr: Остальные продолжили игру без вас.
+
+es: Esa partida ya empezó.
+tr: Эта игра уже началась.
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: Комната закрылась: её создатель вышел или потерял связь.
+
+es: %s salió o perdió la conexión.
+tr: Нет связи с игроком %s.
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: У игрока %s другие настройки скорости. Перезапустите Forja и попробуйте снова.
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: В комнате BIOS %s, а у вас другой: всем нужен один и тот же.
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: У вас разные BIOS от PS2: всем нужен один и тот же.
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: У игрока %s другая копия игры: используйте один и тот же файл.
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: У игрока %s игра открылась в другом режиме памяти. Перезапустите Forja и попробуйте снова.
+
+es: El juego de %s quedó en otro idioma.
+tr: У игрока %s игра на другом языке.
+
+es: %s tardó demasiado en abrir el juego.
+tr: Игрок %s слишком долго открывал игру.
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: Игры разошлись: вернитесь в библиотеку и создайте другую комнату, у всех должен быть один и тот же файл игры.
+
+es: Saliste de la sala.
+tr: Вы вышли из комнаты.
 
 es: Menos efectos: sombreado de personajes
 tr: Меньше эффектов: затенение персонажей

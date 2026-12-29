@@ -73,6 +73,15 @@ tr: لغة الألعاب
 es: Importar una partida
 tr: استيراد حفظ
 
+es: Crear una sala
+tr: إنشاء غرفة
+
+es: Entrar con un código
+tr: الدخول برمز
+
+es: Logros (RetroAchievements)
+tr: الإنجازات (RetroAchievements)
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: لغة المحاكي كله. X يفتح قائمة اللغات
 
@@ -142,6 +151,15 @@ tr: الألعاب متعددة اللغات تستخدم لغة PS2. اختر �
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: ينقل إلى بطاقة الذاكرة حفظًا تم تنزيله أو من جهاز آخر من ذاكرة USB. اضغط X لاختياره
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: العب مع أصدقائك، كل واحد في بيته، ألعاب لاعبين أو أكثر على جهاز واحد: قتال وسباق وتعاون. أنت تختار اللعبة
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: اكتب الرمز الذي أعطاك إياه صديقك. يحتاج الجميع إلى هذه النسخة من Forja ونفس BIOS ونفس نسخة اللعبة
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: اربح الإنجازات في ألعاب PS2 بحسابك المجاني في retroachievements.org. اضغط X للدخول
+
 es: El de la BIOS
 tr: لغة BIOS
 
@@ -204,6 +222,15 @@ tr: معطّلة
 
 es: Elegir
 tr: اختيار
+
+es: Elegir el juego
+tr: اختيار اللعبة
+
+es: Escribirlo
+tr: كتابته
+
+es: Entrar
+tr: فتح
 
 es: Original de Forja
 tr: Forja الأصلي
@@ -313,11 +340,11 @@ tr: الملف تالف أو غير مكتمل. قم بتنزيله مرة أخ�
 es: Está vacío: no trae ninguna partida.
 tr: فارغ: لا يحتوي على أي حفظ.
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: بقيت عملية حفظ غير مكتملة في بطاقة الذاكرة هذه. شغّل لعبة لتكملها ثم حاول مرة أخرى.
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: بطاقة الذاكرة هذه تالفة ولم يتم تغييرها. جرّب الأخرى.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: بقيت عملية حفظ غير مكتملة في بطاقة الذاكرة هذه. شغّل لعبة لتكملها ثم حاول مرة أخرى.
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: لا تتسع بطاقة الذاكرة هذه. احذف شيئًا منها أو استخدم الأخرى.
@@ -346,6 +373,15 @@ tr: مجلد على PS4
 es: Para las que copias por FTP
 tr: للحفظ المنسوخ عبر FTP
 
+es: Copias de tu memory card
+tr: نسخ بطاقة الذاكرة
+
+es: Las que Forja guardó antes de importar
+tr: التي حفظها Forja قبل الاستيراد
+
+es: Ranura %d
+tr: الخانة %d
+
 es: Carpeta
 tr: مجلد
 
@@ -367,9 +403,6 @@ tr: يخص %s: لا تراه إلا لعبة المنطقة نفسها
 es: Memory card
 tr: بطاقة الذاكرة
 
-es: Ranura %d
-tr: الخانة %d
-
 es: %u KB libres
 tr: %u KB متاحة
 
@@ -385,11 +418,209 @@ tr: تُحفظ أولًا نسخة من بطاقة الذاكرة، إن أرد�
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: ملف مضغوط: افتحه على الحاسوب وانسخ الحفظ الموجود داخله.
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: تم استبدال الحفظ في بطاقة الذاكرة %d. الحفظ السابق موجود في: نسخ بطاقة الذاكرة.
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: تم استيراد الحفظ إلى بطاقة الذاكرة %d. افتح اللعبة وحمّله.
 
-es: Entrar
-tr: فتح
+es: Código que te devolvió tu amigo
+tr: الرمز الذي أعاده صديقك
+
+es: Código de la sala
+tr: رمز الغرفة
+
+es: Llamando a tu amigo...
+tr: جارٍ الاتصال بصديقك...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: هذا الرمز ليس لهذه الغرفة. راجع الأحرف.
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: ينقص BIOS جهاز PS2: انسخه عبر FTP إلى /data/ForjaSX2/bios
+
+es: 1 jugador
+tr: لاعب واحد
+
+es: Hasta 4 jugadores
+tr: حتى 4 لاعبين
+
+es: 2 jugadores
+tr: لاعبان
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: هذه اللعبة للاعب واحد فقط: اختر غيرها.
+
+es: No se pudo leer ese juego: elige otro.
+tr: تعذرت قراءة هذه اللعبة: اختر غيرها.
+
+es: El teclado de la PS4 no abrió
+tr: لم تفتح لوحة مفاتيح PS4
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: ليس بعد: يجب أن يدخل لاعب آخر وأن تكون اللعبة عند الجميع.
+
+es: Crear una sala: elige el juego
+tr: إنشاء غرفة: اختر اللعبة
+
+es: No hay juegos de PS2 en la biblioteca
+tr: لا توجد ألعاب PS2 في المكتبة
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: ألعاب القتال للاعبين اثنين، والتي تسمح بأكثر حتى أربعة أجهزة
+
+es: Abriendo la sala...
+tr: جارٍ فتح الغرفة...
+
+es: Llamando a la sala...
+tr: جارٍ الاتصال بالغرفة...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: لا تستطيع الدخول؟ أعط هذا الرمز لمن أنشأ الغرفة: %s
+
+es: Quien la creó tiene que tenerla abierta
+tr: يجب أن يبقيها من أنشأها مفتوحة
+
+es: Código:  %s
+tr: الرمز:  %s
+
+es: Sala de %s
+tr: غرفة %s
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: الإنترنت لا يستجيب: هذا الرمز يعمل داخل منزلك فقط
+
+es: Pásales el código a tus amigos
+tr: أعط الرمز لأصدقائك
+
+es: No tienes este juego: %s (%s)
+tr: ليست لديك هذه اللعبة: %s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: نسختك من هذه اللعبة (%s) إصدار آخر: استخدموا نفس الملف
+
+es: %s empieza la partida
+tr: %s يبدأ المباراة
+
+es: Lugar libre
+tr: مكان شاغر
+
+es: (tú)
+tr: (أنت)
+
+es: Listo
+tr: جاهز
+
+es: No tiene el juego
+tr: ليست لديه اللعبة
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: تفتح اللعبة على كل الأجهزة. اللعب بدون بطاقة ذاكرة
+
+es: Conexión buena: %d ms
+tr: اتصال جيد: %d ms
+
+es: Conexión regular: %d ms
+tr: اتصال متوسط: %d ms
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: اتصال بطيء: %d ms، ستشعر بتأخر
+
+es: Mi amigo no logra entrar
+tr: صديقي لا يستطيع الدخول
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: الإنترنت لديك يصعّب الأمر: اكتب الرمز الظاهر عنده، أو دعه ينشئ الغرفة
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: يظهر رمز آخر على شاشته: اكتبه هنا
+
+es: Empezar
+tr: ابدأ
+
+es: La sala se cerró
+tr: أُغلقت الغرفة
+
+es: Volver
+tr: رجوع
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: لم يتم الدخول. في لوحة المفاتيح يقبل R2 ما كتبته
+
+es: No se pudo guardar: revisa el espacio libre
+tr: تعذر الحفظ: تحقق من المساحة الفارغة
+
+es: Saliste de la cuenta en esta PS4
+tr: خرجت من الحساب على جهاز PS4 هذا
+
+es: Tu usuario de RetroAchievements
+tr: اسم المستخدم في RetroAchievements
+
+es: Tu contraseña de RetroAchievements
+tr: كلمة المرور في RetroAchievements
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: جاهز! افتح لعبة PS2 وابدأ بربح الإنجازات
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: اسم المستخدم أو كلمة المرور غير صحيحة. حاول مرة أخرى
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: تعذر الاتصال بـ RetroAchievements. تحقق من إنترنت PS4
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: لم يرد RetroAchievements بشكل صحيح. حاول لاحقا
+
+es: RetroAchievements dice: %s
+tr: يقول RetroAchievements: %s
+
+es: Entrando a tu cuenta...
+tr: جار الدخول إلى حسابك...
+
+es: Un momento
+tr: لحظة
+
+es: La PS4 habla con retroachievements.org
+tr: جهاز PS4 يتصل بـ retroachievements.org
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: مجاني. أنشئ حسابك في retroachievements.org من هاتفك أو حاسوبك
+
+es: Entrar con mi cuenta
+tr: الدخول بحسابي
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: اكتب اسم المستخدم ثم كلمة المرور. لا يحتفظ Forja بكلمة المرور
+
+es: Cuenta: %s
+tr: الحساب: %s
+
+es: Logros al jugar
+tr: الإنجازات أثناء اللعب
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: عند فتح لعبة PS2 يبحث عن إنجازاتها. لا تحتسب في المباريات عبر الإنترنت
+
+es: Sonido al ganar uno
+tr: صوت عند ربح إنجاز
+
+es: Dos notas cortas sobre el sonido del juego
+tr: نغمتان قصيرتان فوق صوت اللعبة
+
+es: Salir de la cuenta
+tr: الخروج من الحساب
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: يحذف الجلسة من جهاز PS4 هذا. تبقى إنجازاتك في حسابك
+
+es: %u puntos
+tr: %u نقطة
+
+es: Ganado
+tr: تم ربحه
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: أعلى/أسفل: اختيار     L1 / R1: صفحة أخرى     الدائرة: رجوع
 
 es: No se detectó ningún disco
 tr: لم يُكتشف أي قرص
@@ -402,6 +633,9 @@ tr: لا توجد ألعاب مفضلة
 
 es: Memoria interna o USB
 tr: الذاكرة الداخلية أو USB
+
+es: En línea
+tr: عبر الإنترنت
 
 es: Ajustes de juegos (valen para todos)
 tr: إعدادات الألعاب (لكل الألعاب)
@@ -886,9 +1120,6 @@ tr: الأداء
 es: Extras
 tr: إضافات
 
-es: En línea
-tr: عبر الإنترنت
-
 es: No tocar
 tr: لا تلمس
 
@@ -927,9 +1158,6 @@ tr: الدقة: 1x-%ux (3x أو أكثر تجريبي).   ما تغيّره في
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: قسم آخر     أعلى/أسفل: اختيار     يسار/يمين: تغيير القيمة أو الخانة
-
-es: Volver
-tr: رجوع
 
 es: ¿Cerrar Forja SX2?
 tr: إغلاق Forja SX2؟
@@ -1267,11 +1495,71 @@ tr: حتى 2
 es: Hasta 4
 tr: حتى 4
 
+es: Auto (este juego: %s)
+tr: تلقائي (هذه اللعبة: %s)
+
 es: Jugadores en esta PS4:  < %s >
 tr: اللاعبون على هذا PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: للعب 3 أو 4 هنا، في الألعاب التي تسمح بذلك: يدخل كل لاعب بيده ومستخدمه، أو كضيف. يشغله التلقائي إذا كانت 3 أيدٍ تعمل عند فتح اللعبة. أعد تشغيل اللعبة لترى التغيير
+
+es: %u de %u  ·  %u puntos
+tr: %u من %u  ·  %u نقطة
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: يفتح X قائمة إنجازات هذه اللعبة مع ما يتبقى لكل منها. اليسار أو اليمين يوقفها دون إعادة تشغيل اللعبة
+
+es: sin cuenta
+tr: لا يوجد حساب
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: ادخل بحسابك المجاني في RetroAchievements من المكتبة: عبر الإنترنت > الإنجازات
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: إنها متوقفة ولا تستهلك شيئًا. اليسار أو اليمين يشغلها دون إعادة تشغيل اللعبة
+
+es: no en esta partida
+tr: ليس في هذه المباراة
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: لا تحتسب في المباريات عبر الإنترنت. تحتسب عند اللعب منفردا
+
+es: conectando...
+tr: جار الاتصال...
+
+es: Forja está buscando los logros de este juego
+tr: يبحث Forja عن إنجازات هذه اللعبة
+
+es: sin conexión
+tr: لا يوجد اتصال
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: لم يرد RetroAchievements. يحاول Forja مرة أخرى أثناء اللعب
+
+es: tu sesión venció
+tr: انتهت الجلسة
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: ادخل إلى حسابك مرة أخرى من المكتبة: عبر الإنترنت > الإنجازات
+
+es: copia no reconocida
+tr: نسخة غير معروفة
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: لا يعرف RetroAchievements هذه النسخة. يحدث ذلك مع نسخ بلدان أخرى أو الترجمات أو الأقراص المعدلة
+
+es: este juego no tiene
+tr: لا توجد لهذه اللعبة
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: لم يصنع أحد بعد إنجازات لهذه اللعبة في RetroAchievements
+
+es: Logros:  %s
+tr: الإنجازات:  %s
+
+es: Logros:  < %s >
+tr: الإنجازات:  < %s >
 
 es: Internet
 tr: الإنترنت
@@ -1552,8 +1840,32 @@ tr: عند بداية أو نهاية قتال أو أغنية
 es: En los videos
 tr: في الفيديوهات
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: انتهت الغرفة. للحفظ أو تغيير الإعدادات، افتح اللعبة من جديد من المكتبة.
+
+es: Esto no se cambia durante una partida en línea
+tr: لا يمكن تغيير هذا أثناء مباراة عبر الإنترنت
+
 es: %d/%m a las %H:%M
 tr: %d/%m الساعة %H:%M
+
+es: El juego sigue solo contigo.
+tr: تستمر اللعبة معك وحدك.
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: لا توجد بطاقة ذاكرة: ما تلعبه الآن لن يُحفظ.
+
+es: Esperando a %s... Círculo para salir
+tr: في انتظار %s... الدائرة للخروج
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: في انتظار %s. L3+R3: المتابعة بدون هذا الشخص
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s فتح القائمة. L3+R3: مغادرة الغرفة والمتابعة وحدك
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: في انتظار %s. L3+R3: مغادرة الغرفة والمتابعة وحدك
 
 es: Prueba automática: paso %d de %d
 tr: اختبار تلقائي: الخطوة %d من %d
@@ -1644,9 +1956,6 @@ tr: جارٍ تشغيل الآلة الافتراضية...
 
 es: Encendiendo la PlayStation 2...
 tr: جارٍ تشغيل PlayStation 2...
-
-es: Listo
-tr: جاهز
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: اللعبة %.0f / الشاشة %.0f FPS (FG)
@@ -1744,9 +2053,6 @@ tr: جارٍ نسخ %s: البدء... · □ للإلغاء
 es: sin red
 tr: لا توجد شبكة
 
-es: sin conexión
-tr: لا يوجد اتصال
-
 es: no se pudo preparar la conexión
 tr: تعذّر تجهيز الاتصال
 
@@ -1839,6 +2145,105 @@ tr: لا يحتوي SYSTEM.CNF على سطر BOOT2 الخاص بـ PS2.
 
 es: Los datos del disco no son válidos.
 tr: بيانات القرص غير صالحة.
+
+es: Este juego todavía no tiene logros
+tr: لا توجد إنجازات لهذه اللعبة بعد
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: %u من %u إنجازا  ·  %u من %u نقطة
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: ربحت إنجازا!  ·  %u نقطة
+
+es: ¡Logro ganado!
+tr: ربحت إنجازا!
+
+es: ¡Todos los logros de este juego!
+tr: كل إنجازات هذه اللعبة!
+
+es: Volvió la conexión
+tr: عاد الاتصال
+
+es: Lo que ganaste ya está en tu cuenta
+tr: ما ربحته موجود الآن في حسابك
+
+es: Se fue la conexión
+tr: انقطع الاتصال
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: يرسل ما تربحه عند عودته. لا تغلق اللعبة بعد
+
+es: Un logro no se guardó en tu cuenta
+tr: لم يحفظ إنجاز في حسابك
+
+es: Vuelve a entrar a tu cuenta
+tr: ادخل إلى حسابك مرة أخرى
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: انتهت جلستك. في المكتبة: عبر الإنترنت > الإنجازات
+
+es: Sin conexión con el servidor
+tr: لا يوجد اتصال بالخادم
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: يحاول Forja مرة أخرى أثناء اللعب
+
+es: el otro jugador
+tr: اللاعب الآخر
+
+es: Jugador %d
+tr: اللاعب %d
+
+es: La PS4 no tiene conexión a la red.
+tr: جهاز PS4 غير متصل بالشبكة.
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: هذا ليس رمز غرفة. راجع الأحرف.
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: الغرفة تستخدم نسخة أخرى من Forja: يحتاج الجميع إلى النسخة نفسها.
+
+es: Esa sala ya está llena.
+tr: هذه الغرفة ممتلئة.
+
+es: Los demás siguieron la partida sin ti.
+tr: واصل الآخرون اللعب بدونك.
+
+es: Esa partida ya empezó.
+tr: هذه المباراة بدأت بالفعل.
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: أُغلقت الغرفة: خرج من أنشأها أو انقطع اتصاله.
+
+es: %s salió o perdió la conexión.
+tr: %s خرج أو انقطع اتصاله.
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: لعبة %s بإعدادات سرعة أخرى. أعيدوا تشغيل Forja وحاولوا مرة أخرى.
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: الغرفة تستخدم BIOS %s ولديك غيره: يحتاج الجميع إلى نفسه.
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: ليس لديكم نفس BIOS جهاز PS2: يحتاج الجميع إلى نفسه.
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: نسخة اللعبة عند %s مختلفة: استخدموا جميعًا نفس الملف.
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: فُتحت لعبة %s بوضع ذاكرة آخر. أعيدوا تشغيل Forja وحاولوا مرة أخرى.
+
+es: El juego de %s quedó en otro idioma.
+tr: لعبة %s بلغة أخرى.
+
+es: %s tardó demasiado en abrir el juego.
+tr: %s تأخر كثيرًا في فتح اللعبة.
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: لم تعد الألعاب متطابقة: ارجعوا إلى المكتبة وأنشئوا غرفة أخرى، والجميع بملف اللعبة نفسه.
+
+es: Saliste de la sala.
+tr: خرجت من الغرفة.
 
 es: Menos efectos: sombreado de personajes
 tr: مؤثرات أقل: تظليل الشخصيات

@@ -229,6 +229,107 @@ bool PS4CoverHttp::Post(const std::string& url, const char* user_agent, const st
 	return http >= 200 && http < 300;
 }
 
+PS4CoverHttp::Session::Session(const char* user_agent)
+	: m_agent(user_agent)
+{
+}
+
+PS4CoverHttp::Session::~Session()
+{
+	Close();
+	if (m_template >= 0)
+		sceHttpDeleteTemplate(m_template);
+}
+
+void PS4CoverHttp::Session::Close()
+{
+	if (m_connection >= 0)
+		sceHttpDeleteConnection(m_connection);
+	m_connection = -1;
+	m_origin.clear();
+}
+
+bool PS4CoverHttp::Session::Ask(const std::string& url, const std::string* post, int& http, std::vector<unsigned char>& body, size_t max_bytes)
+{
+	http = 0;
+	body.clear();
+	const size_t host = url.find("://");
+	const int context = HttpContext();
+	if (context < 0 || host == std::string::npos)
+		return false;
+	if (m_template < 0)
+	{
+		m_template = sceHttpCreateTemplate(context, m_agent.c_str(), ORBIS_HTTP_VERSION_1_1, 0);
+		if (m_template < 0)
+			return false;
+		for (const int rc : {sceHttpsEnableOption(m_template, 0xbd), sceHttpSetResolveTimeOut(m_template, 6000000),
+				 sceHttpSetConnectTimeOut(m_template, 6000000), sceHttpSetSendTimeOut(m_template, 10000000),
+				 CoverHttpRecvTimeout(m_template, 15000000), CoverHttpAutoRedirect(m_template, 0)})
+		{
+			if (rc < 0)
+			{
+				ProbeLog("Native HTTPS session: setup failed=%#x\n", rc);
+				sceHttpDeleteTemplate(m_template);
+				m_template = -1;
+				return false;
+			}
+		}
+	}
+	const std::string origin = url.substr(0, url.find('/', host + 3));
+	if (origin != m_origin)
+		Close();
+	// A connection kept from before may have been closed by the server: then once more, on a new one.
+	for (;;)
+	{
+		const bool kept = m_connection >= 0;
+		if (!kept)
+		{
+			m_connection = sceHttpCreateConnectionWithURL(m_template, url.c_str(), true);
+			if (m_connection < 0)
+				return false;
+			m_origin = origin;
+		}
+		const int request = sceHttpCreateRequestWithURL(m_connection, post ? ORBIS_METHOD_POST : ORBIS_METHOD_GET, url.c_str(), post ? post->size() : 0);
+		int result = request;
+		if (request >= 0 && post)
+			result = sceHttpAddRequestHeader(request, "Content-Type", "application/x-www-form-urlencoded", 0);
+		if (result >= 0)
+			result = sceHttpSendRequest(request, post ? post->data() : nullptr, post ? post->size() : 0);
+		if (result >= 0)
+			result = sceHttpGetStatusCode(request, &http);
+		if (result < 0)
+		{
+			if (request >= 0)
+				sceHttpDeleteRequest(request);
+			Close();
+			if (kept)
+				continue;
+			ProbeLog("Native HTTPS session: no answer=%#x\n", static_cast<unsigned>(result));
+			return false;
+		}
+		std::array<unsigned char, 16384> buffer{};
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(40);
+		int count = 0;
+		while ((count = sceHttpReadData(request, buffer.data(), buffer.size())) > 0)
+		{
+			if (body.size() + static_cast<size_t>(count) > max_bytes || std::chrono::steady_clock::now() > deadline)
+			{
+				count = -1;
+				break;
+			}
+			body.insert(body.end(), buffer.data(), buffer.data() + count);
+		}
+		sceHttpDeleteRequest(request);
+		if (count == 0)
+			return true;
+		ProbeLog("Native HTTPS session: the answer was cut at %zu bytes (%#x)\n", body.size(), static_cast<unsigned>(count));
+		std::fill(body.begin(), body.end(), 0);
+		body.clear();
+		Close();
+		return false;
+	}
+}
+
 bool PS4CoverHttp::Stream(const std::string& url, const char* user_agent,
 	const std::function<bool(const unsigned char*, size_t)>& sink, size_t& total, unsigned deadline_s, std::string& error)
 {

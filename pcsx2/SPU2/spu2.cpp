@@ -429,7 +429,7 @@ void ForjaSPU2Submit(StereoOut32 in0, StereoOut32 in1, u16 outpos, u32 cycles)
 	{
 		if (s_forja_spu2_horizon_on < 0)
 		{
-			s_forja_spu2_horizon_on = access("/data/ForjaSX2/vm-spu2-alarma-exacta", F_OK) != 0 ? 1 : 0;
+			s_forja_spu2_horizon_on = !ForjaParejo::Marca("/data/ForjaSX2/vm-spu2-alarma-exacta") ? 1 : 0;
 			ProbeLog("Audio SPU2 IRQ horizon (147 in the app): %s\n", s_forja_spu2_horizon_on ?
 				"on, the samples that cannot reach IRQA are mixed on the audio core" : "off (vm-spu2-alarma-exacta)");
 		}

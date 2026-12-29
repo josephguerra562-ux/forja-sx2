@@ -7,6 +7,10 @@
 #include "Gif_Unit.h"
 #include "MTGS.h"
 #include "VMManager.h"
+#if defined(PCSX2_PS4)
+#include "ForjaParejo.h"
+#include "MTVU.h"
+#endif
 
 #include <list>
 
@@ -30,6 +34,10 @@ void gsReset()
 
 static __fi void gsCSRwrite( const tGS_CSR& csr )
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]] // 567 in the app: what the VU1 sent before, first
+		vu1Thread.ParejoAtender(VU_Thread::Mira::Escribe);
+#endif
 	if (csr.RESET) {
 		GUNIT_WARN("GUNIT_WARN: csr.RESET");
 		//Console.Warning( "csr.RESET" );
@@ -83,6 +91,10 @@ static __fi void gsCSRwrite( const tGS_CSR& csr )
 
 static __fi void IMRwrite(u32 value)
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]] // 567 in the app: what the VU1 sent before, first
+		vu1Thread.ParejoAtender(VU_Thread::Mira::Escribe);
+#endif
 	GUNIT_LOG("IMRwrite()");
 
 	if (CSRreg.GetInterruptMask() & (~value & GSIMR._u32) >> 8)
@@ -268,6 +280,10 @@ void TAKES_R128 gsWrite128_generic( u32 mem, r128 value )
 
 __fi u8 gsRead8(u32 mem)
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]] // 567 in the app
+		vu1Thread.ParejoAtender(VU_Thread::Mira::Lee);
+#endif
 	GIF_LOG("GS read 8 from %8.8lx  value: %8.8lx", mem, *(u8*)PS2GS_BASE(mem));
 
 	switch (mem & ~0xF)
@@ -281,6 +297,10 @@ __fi u8 gsRead8(u32 mem)
 
 __fi u16 gsRead16(u32 mem)
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]] // 567 in the app
+		vu1Thread.ParejoAtender(VU_Thread::Mira::Lee);
+#endif
 	GIF_LOG("GS read 16 from %8.8lx  value: %8.8lx", mem, *(u16*)PS2GS_BASE(mem));
 	switch (mem & ~0xF)
 	{
@@ -293,6 +313,10 @@ __fi u16 gsRead16(u32 mem)
 
 __fi u32 gsRead32(u32 mem)
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]] // 567 in the app
+		vu1Thread.ParejoAtender(VU_Thread::Mira::Lee);
+#endif
 	GIF_LOG("GS read 32 from %8.8lx  value: %8.8lx", mem, *(u32*)PS2GS_BASE(mem));
 
 	switch (mem & ~0xF)
@@ -306,6 +330,10 @@ __fi u32 gsRead32(u32 mem)
 
 __fi u64 gsRead64(u32 mem)
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]] // 567 in the app
+		vu1Thread.ParejoAtender(VU_Thread::Mira::Lee);
+#endif
 	// fixme - PS2GS_BASE(mem+4) = (g_RealGSMem+(mem + 4 & 0x13ff))
 	GIF_LOG("GS read 64 from %8.8lx  value: %8.8lx_%8.8lx", mem, *(u32*)PS2GS_BASE(mem+4), *(u32*)PS2GS_BASE(mem) );
 

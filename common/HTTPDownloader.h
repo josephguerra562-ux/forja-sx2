@@ -75,6 +75,10 @@ public:
 	void CreatePostRequest(std::string url, std::string post_data, Request::Callback callback, ProgressCallback* progress = nullptr);
 	void PollRequests();
 	void WaitForAllRequests();
+	// Forja SX2 (570 in the app): waits this long at most. False when some were left.
+	bool WaitForAllRequests(float max_seconds);
+	// Those left answer HTTP_STATUS_CANCELLED now.
+	void CancelAllRequests();
 	bool HasAnyRequests();
 
 	static const char DEFAULT_USER_AGENT[];

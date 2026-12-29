@@ -9,6 +9,7 @@
 #include "ps4/core/WorkerProfilePS4.h"
 #include "ForjaGsPhase.h" // compilation 110
 #include "ForjaLecturas.h" // 415 in the app
+#include "ForjaParejo.h" // 567 in the app
 #include "GS/GSCapture.h"
 #if !defined(PCSX2_PS4)
 #include "GSDeviceOrbis.h"
@@ -474,7 +475,8 @@ void GSwriteCSR(u32 csr)
 void GSInitAndReadFIFO(u8* mem, u32 size)
 {
 	GL_PERF("Init and read FIFO %u qwc", size);
-	ForjaLecturas::g_precisa = true; // 415 in the app: whoever sends this command waits for it, whatever the mode is
+	// 415 in the app: whoever sends this command waits for it, whatever the mode is. 567: not in "Parejo" (GSTextureCache::Read).
+	ForjaLecturas::g_precisa = !ForjaParejo::On();
 	g_gs_renderer->InitReadFIFO(mem, size);
 	g_gs_renderer->ReadFIFO(mem, size);
 	ForjaLecturas::g_precisa = false;
@@ -880,12 +882,23 @@ void GSgetTitleStats(std::string& info)
 	info = StringUtil::StdStringFromFormat("%s%s | %s | %s | %s", api_name, hw_sw_name, video_mode, interlace_mode, deinterlace_mode);
 }
 
+#if defined(PCSX2_PS4)
+extern std::atomic<int> g_forja_gs_full; // GSRendererHW.cpp
+extern bool g_forja_gs_full_mine;
+#endif
+
 void GSUpdateConfig(const Pcsx2Config::GSOptions& new_config)
 {
 	Pcsx2Config::GSOptions old_config(std::move(GSConfig));
 	GSConfig = new_config;
 	if (!g_gs_renderer)
 		return;
+#if defined(PCSX2_PS4)
+	// "Texturas por contenido" put "Full" by itself (GSRendererHW.cpp, 575 in the app): the settings that come bring the game list's "Partial"
+	// again, and that isn't a change: every texture and target would go for a touch on the picture's shape.
+	if (g_forja_gs_full_mine && g_forja_gs_full.load(std::memory_order_relaxed) == 1 && GSConfig.TexturePreloading == TexturePreloadingLevel::Partial)
+		GSConfig.TexturePreloading = TexturePreloadingLevel::Full;
+#endif
 
 	// Handle OSD scale changes by pushing a window resize through.
 	if (new_config.OsdScale != old_config.OsdScale)

@@ -134,6 +134,20 @@ namespace ForjaImportar
 		return extension == "zip" || extension == "rar" || extension == "7z";
 	}
 
+	bool IsBackupName(const std::string& name, int& slot, unsigned& number, std::string& when)
+	{
+		int read = 0;
+		unsigned card = 0, date = 0, hour = 0;
+		if (std::sscanf(name.c_str(), "Mcd%3u.ps2.antes-de-importar-%6u-%8u-%6u.bak%n", &card, &number, &date, &hour, &read) != 4 ||
+			read != static_cast<int>(name.size()) || card < 1 || card > 2)
+			return false;
+		slot = static_cast<int>(card) - 1;
+		char text[32];
+		std::snprintf(text, sizeof(text), "%04u-%02u-%02u  %02u:%02u", date / 10000, date / 100 % 100, date % 100, hour / 10000, hour / 100 % 100);
+		when = text;
+		return true;
+	}
+
 	Fallo Read(const std::string& path, std::vector<ForjaPartidas::Partida>& saves, bool& is_card)
 	{
 		saves.clear();
@@ -176,7 +190,7 @@ namespace ForjaImportar
 		return seen;
 	}
 
-	Fallo Import(const std::string& card, const ForjaPartidas::Partida& save, bool replace, std::string& backup)
+	Fallo Import(const std::string& card, const ForjaPartidas::Partida& save, bool replace, const std::string& from, std::string& backup)
 	{
 		backup.clear();
 		mkdir(CardsFolder, 0777);
@@ -244,7 +258,7 @@ namespace ForjaImportar
 		session.left_as = Sum(after);
 		std::vector<std::pair<unsigned, std::string>> kept = Backups(prefix);
 		std::erase_if(kept, [&](const auto& copy) {
-			return copy.second == backup || std::find(session.played.begin(), session.played.end(), copy.second) != session.played.end();
+			return copy.second == backup || copy.second == from || std::find(session.played.begin(), session.played.end(), copy.second) != session.played.end();
 		});
 		for (size_t i = 0; i + (BackupsKept - 1) < kept.size(); i++)
 			unlink((std::string(CardsFolder) + "/" + kept[i].second).c_str());

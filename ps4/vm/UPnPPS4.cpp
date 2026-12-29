@@ -317,7 +317,12 @@ bool UPnP::IsUnreachableFromInternet(const std::string& ip)
 	return (h >> 24) == 10 || (h >> 20) == 0xAC1 || (h >> 16) == 0xC0A8 || (h >> 22) == (0x64400000u >> 22) || h == 0;
 }
 
-void ForjaNotify(const std::string& message)
+void ForjaNotify(const std::string& message) // MemoryCardFile.cpp declares this one by itself
+{
+	ForjaNotify(message, nullptr);
+}
+
+void ForjaNotify(const std::string& message, const char* logged_as)
 {
 	OrbisNotificationRequest req;
 	std::memset(&req, 0, sizeof(req));
@@ -329,6 +334,11 @@ void ForjaNotify(const std::string& message)
 	sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 	// The messages carry their own "Sala LAN:" (it showed twice in the log). 566 in the app: the log travels in the reports, so any address
 	// in them (four numbers with dots) stays on the screen.
+	if (logged_as)
+	{
+		Console.WriteLn("Forja notice: %s", logged_as);
+		return;
+	}
 	std::string logged;
 	for (size_t i = 0; i < message.size();)
 	{

@@ -99,6 +99,10 @@ public:
 		u32 accurate_stq;
 		u32 pad;
 	};
+	bool m_forja_flat = false; // 573: CorrectDepthTrace went through every vertex of the buffer, used or not
+	u32 m_forja_once_draws = 0, m_forja_once_saved = 0; // not yet in g_forja_gs_vt_once_draws and _saved
+	u32 m_forja_used_given = 0; // 574 in the app: m_forja_used_buffer has the next Update's list already, this many
+	bool ForjaWantsUsed() const;
 	u16* m_forja_used_buffer = nullptr; // Update's list of used vertices, when two threads trace (null: the shared one)
 	void ForjaGive(ForjaResult& r) const;
 	void ForjaTake(const ForjaResult& r, bool tme);

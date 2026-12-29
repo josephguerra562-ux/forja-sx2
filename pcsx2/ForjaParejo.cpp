@@ -13,6 +13,7 @@
 #include "R3000A.h"
 #include "VUmicro.h"
 #include "CDVD/CDVD.h"
+#include "ps2/BiosTools.h"
 #include "SIO/Multitap/MultitapProtocol.h"
 #include "SIO/Pad/Pad.h"
 #include "SIO/Pad/PadBase.h"
@@ -21,19 +22,44 @@
 #include "common/HostSys.h"
 #include "common/SettingsInterface.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
 #include <nmmintrin.h>
+#include <unistd.h>
 
 extern void ProbeLog(const char* format, ...);
+extern bool g_forja_fastmem_guards; // ps4/core/HostSysPS4.cpp
+extern bool ForjaDirectQuadsOn(); // x86/ix86-32/iR5900.cpp
+extern int g_orbis_ps2_language; // CDVD/CDVD.cpp
 extern std::atomic<unsigned int> g_orbis_rec_full_resets __attribute__((weak)); // x86/ix86-32/iR5900.cpp
+// Acordar's (569)
+extern std::atomic<int> g_forja_ee_trace, g_forja_hand_functions, g_forja_fast_add, g_forja_full_short, g_forja_loose_code; // iR5900.cpp
+extern std::atomic<bool> g_forja_ee_esperas, g_forja_ee_cycle_reg, g_forja_ee_short_exits, g_forja_ee_return_stack;
+extern std::atomic<bool> g_forja_direct_quads, g_forja_same_addr;
+extern bool g_ps4_skip_smc_checks;
+extern std::atomic<int> g_forja_sema_mode; // R5900OpcodeImpl.cpp
+extern std::atomic<int> g_forja_tid_mode; // ps4/core/OrbisCompatPS4.cpp
+extern std::atomic<int> g_forja_vif_una_pasada, g_forja_vif_inner, g_forja_vif_tramos_mode; // Vif1_Dma.cpp, Vif_Transfer.cpp
+extern std::atomic<int> g_forja_vif_nocopy_mode; // MTVU.cpp
+extern u32 g_forja_parejo_plazo;
+extern int g_forja_iop_inline_mode; // x86/iR3000A.cpp
+
+void ForjaSemaReinicio(); // R5900OpcodeImpl.cpp
+void ForjaTidReinicio(); // ps4/core/OrbisCompatPS4.cpp
 
 namespace ForjaParejo
 {
 	int g_modo = kNo;
+	int g_pedido = 0;
+	void (*g_red)(u32 cuadro, const Mando& mio, Mando* puestos) = nullptr;
+	void (*g_red_huella)(u32 cuadro, u32 suma) = nullptr;
+	std::atomic<bool> g_esperando_red{false};
+
+	bool Marca(const char* archivo) { return !Pedido() && access(archivo, F_OK) == 0; }
 
 	namespace
 	{
@@ -46,7 +72,9 @@ namespace ForjaParejo
 		struct Cabecera
 		{
 			char marca[8];
-			u32 tam_linea, tramos, crc_juego, compilacion, vu1_en_su_hilo, reserva[9];
+			u32 tam_linea, tramos, crc_juego, compilacion, vu1_en_su_hilo;
+			Acuerdo acuerdo; // 568 in the app: written at the first frame
+			u32 reserva[4];
 		};
 		static_assert(sizeof(Cabecera) == 64);
 		struct Linea
@@ -61,11 +89,15 @@ namespace ForjaParejo
 		static_assert(sizeof(Linea) == 104);
 
 		std::FILE* s_archivo = nullptr;
+		std::FILE* s_detalle = nullptr;
+		std::FILE* s_eventos = nullptr;
+		Cabecera s_cabecera = {};
 		std::vector<char> s_bufer;
 		std::vector<Toque> s_guion;
 		constexpr u32 kPuestos = 8; // 563 in the app: the PS2's two ports and their multitaps', in Pad::GetPad's order
 		Mando s_local[kPuestos];
 		u32 s_cuadro = 0, s_tanda = 0;
+		u32 s_cuadro_red = 0;
 		u32 s_semilla = 0, s_azar_desde = 0, s_azar_puestos = 1; // bit i: the place i plays at random
 		u32 s_azar[kPuestos] = {}, s_azar_hasta[kPuestos] = {};
 		Mando s_azar_mando[kPuestos];
@@ -211,10 +243,93 @@ namespace ForjaParejo
 			l.espera_us = espera_us;
 			l.coste_us = static_cast<u32>((GetCPUTicks() - t0) * 1000000ull / GetTickFrequency());
 			std::fwrite(&l, sizeof(l), 1, s_archivo);
+			if (s_eventos)
+			{
+				const bool dentro = s_cuadro >= g_eventos_desde && s_cuadro < g_eventos_desde + 140;
+				if (dentro)
+					Anota(0x10000u + s_cuadro);
+				else if (g_anota)
+					Anota(~0u);
+				g_anota = dentro;
+			}
+			if (s_detalle) // 1 + 32 + 32 + 4 * 4 + 6 values of 64 bits
+			{
+				u64 v[87] = {static_cast<u64>(s_tanda) << 32 | s_cuadro};
+				u32 n = 1;
+				for (u32 i = 0; i < 32; i++)
+					v[n++] = cpuRegs.sCycle[i], v[n++] = cpuRegs.eCycle[i];
+				for (const Counter& p : counters)
+					v[n++] = p.count, v[n++] = p.modeval, v[n++] = p.target, v[n++] = p.startCycle;
+				v[n++] = cpuRegs.interrupt, v[n++] = cpuRegs.cycle, v[n++] = cpuRegs.nextEventCycle, v[n++] = cpuRegs.lastEventCycle;
+				v[n++] = nextStartCounter, v[n++] = static_cast<u64>(static_cast<s64>(nextDeltaCounter));
+				std::fwrite(v, sizeof(v), 1, s_detalle);
+			}
 			if (s_cuadro % 600 == 599)
 				std::fflush(s_archivo);
 		}
+
+		// 569 in the app: a part of the game at one frame, small: once a second it goes to the others.
+		u32 Resumen(u32 cuadro)
+		{
+			const u32 k = (cuadro / 60) % kTramos;
+			u32 c = Crc(&cpuRegs.GPR, sizeof(cpuRegs.GPR) + 32, cpuRegs.pc);
+			c = static_cast<u32>(_mm_crc32_u64(c, cpuRegs.cycle));
+			c = Crc(fpuRegs.fpr, sizeof(fpuRegs.fpr), c);
+			c = Crc(&psxRegs.GPR, sizeof(psxRegs.GPR) / 8 * 8, c ^ psxRegs.pc);
+			c = Crc(eeMem->Scratch, 0x4000, c);
+			c = Crc(eeMem->Main + k * kTramoEE, kTramoEE, c);
+			return Crc(iopMem->Main + k * kTramoIop, kTramoIop, c);
+		}
 	} // namespace
+
+	u32 Suma(const void* datos, size_t n) { return Crc(datos, n); }
+
+	Mando Escrito(u32 puesto, u32 cuadro) { return DelGuion(std::min(puesto, kPuestos - 1), cuadro); }
+
+	Acuerdo Acordar()
+	{
+		Acuerdo a;
+		const u32 cpu[] = {EmuConfig.Cpu.bitset, EmuConfig.Cpu.Recompiler.bitset, EmuConfig.Cpu.FPUFPCR.bitmask, EmuConfig.Cpu.FPUDivFPCR.bitmask,
+			EmuConfig.Cpu.VU0FPCR.bitmask, EmuConfig.Cpu.VU1FPCR.bitmask, EmuConfig.Gamefixes.bitset, EmuConfig.Speedhacks.bitset,
+			static_cast<u32>(EmuConfig.Speedhacks.EECycleRate), static_cast<u32>(EmuConfig.Speedhacks.EECycleSkip),
+			static_cast<u32>(EmuConfig.Speedhacks.EECycleSkipQuarters), static_cast<u32>(EmuConfig.Speedhacks.EECycleSkipAuto),
+			// 569: Forja's own, the ones that decide where a block ends, what a call costs or in which order something is read
+			static_cast<u32>(g_forja_ee_trace.load()), g_forja_ee_esperas.load(), g_forja_ee_cycle_reg.load(), g_forja_ee_short_exits.load(),
+			g_forja_ee_return_stack.load(), g_forja_direct_quads.load(), g_forja_same_addr.load(), static_cast<u32>(g_forja_hand_functions.load()),
+			static_cast<u32>(g_forja_fast_add.load()), static_cast<u32>(g_forja_full_short.load()), static_cast<u32>(g_forja_sema_mode.load()),
+			static_cast<u32>(g_forja_tid_mode.load()), static_cast<u32>(g_forja_vif_una_pasada.load()), static_cast<u32>(g_forja_vif_inner.load()),
+			static_cast<u32>(g_forja_vif_tramos_mode.load()), static_cast<u32>(g_forja_vif_nocopy_mode.load()),
+			static_cast<u32>(g_forja_iop_inline_mode), g_ps4_skip_smc_checks, static_cast<u32>(g_forja_loose_code.load()), THREAD_VU1,
+			static_cast<u32>(EmuConfig.Pad.MultitapPort0_Enabled), static_cast<u32>(EmuConfig.Pad.MultitapPort1_Enabled), g_forja_parejo_plazo};
+		a.procesador = Crc(cpu, sizeof(cpu));
+		a.bios = BiosRom.empty() ? 0 : Crc(BiosRom.data(), BiosRom.size());
+		const u64 tamano = (static_cast<u64>(cdvd.DiscType) << 32) | cdvd.MaxSector;
+		a.disco = Crc(&tamano, sizeof(tamano));
+		alignas(8) static u8 sector[2352];
+		for (u32 i = 16; i < 24; i++) // the volume's description: who made it, when and how long it is
+			if (CDVD && CDVD->readSector(sector, i, CDVD_MODE_2048) == 0)
+				a.disco = Crc(sector, 2048, a.disco);
+		a.traductor = (CHECK_FASTMEM ? 1 : 0) | (g_forja_fastmem_guards ? 2 : 0) | (ForjaDirectQuadsOn() ? 4 : 0) |
+			(std::abs(reinterpret_cast<sptr>(SysMemory::GetEERec()) - reinterpret_cast<sptr>(&g_modo)) < 0x70000000 ? 8 : 0);
+		a.idioma = static_cast<u32>(g_orbis_ps2_language);
+		return a;
+	}
+
+	Acuerdo Empezar()
+	{
+		if (!On())
+			return {};
+		const Acuerdo a = s_cabecera.acuerdo = Acordar();
+		s_cabecera.vu1_en_su_hilo = THREAD_VU1 ? 1 : 0;
+		ProbeLog("Parejo (568): settings %08x, BIOS %08x, disc %08x, translator %x, language %d, the VU1 %s\n", a.procesador, a.bios, a.disco,
+			a.traductor, static_cast<int>(a.idioma), THREAD_VU1 ? "in its own thread" : "in the EE's");
+		if (!s_archivo)
+			return a;
+		std::fseek(s_archivo, 0, SEEK_SET);
+		std::fwrite(&s_cabecera, sizeof(s_cabecera), 1, s_archivo);
+		std::fseek(s_archivo, 0, SEEK_END);
+		return a;
+	}
 
 	void Cuadro()
 	{
@@ -222,6 +337,20 @@ namespace ForjaParejo
 			return;
 		Mando m[kPuestos];
 		const u32 puestos = Puestos();
+		if (g_modo == kEnLinea && g_red)
+		{
+			const u64 t0 = GetCPUTicks();
+			g_red(s_cuadro_red, s_local[0], m);
+			const u32 espera_us = static_cast<u32>((GetCPUTicks() - t0) * 1000000ull / GetTickFrequency());
+			for (u32 i = 0; i < puestos; i++)
+				Aplicar(i, m[i]);
+			if (s_cuadro_red % 60 == 0 && s_cuadro_red != 0 && g_red_huella)
+				g_red_huella(s_cuadro_red, Resumen(s_cuadro_red));
+			Huellas(m, puestos, espera_us);
+			s_cuadro_red++;
+			s_cuadro++;
+			return;
+		}
 		for (u32 i = 0; i < puestos; i++)
 		{
 			m[i] = DelGuion(i, s_cuadro);
@@ -256,13 +385,38 @@ namespace ForjaParejo
 		s_cuadro = 0;
 		s_tanda++;
 		Sembrar();
+		ForjaSemaReinicio();
+		ForjaTidReinicio();
+	}
+
+	bool g_detalle = false;
+	u32 g_eventos_desde = 0;
+	bool g_anota = false;
+
+	void Anota(u32 donde)
+	{
+		static u64 s_bloque[4096 * 4];
+		static u32 s_n = 0;
+		if (donde != ~0u)
+		{
+			u64* const v = &s_bloque[s_n * 4];
+			v[0] = cpuRegs.cycle;
+			v[1] = (static_cast<u64>(donde) << 32) | cpuRegs.pc;
+			v[2] = (static_cast<u64>(cpuRegs.interrupt) << 32) | Crc(&cpuRegs.GPR, sizeof(cpuRegs.GPR) + 32);
+			v[3] = (static_cast<u64>(static_cast<u32>(psxRegs.cycle)) << 32) | psxRegs.pc;
+			if (++s_n < 4096)
+				return;
+		}
+		if (s_eventos)
+			std::fwrite(s_bloque, 32, s_n, s_eventos);
+		s_n = 0;
 	}
 
 	void Preparar(int modo, const char* registro, u32 crc_juego, u32 compilacion)
 	{
 		Cerrar();
 		g_modo = modo;
-		s_cuadro = s_tanda = 0;
+		s_cuadro = s_tanda = s_cuadro_red = 0;
 		s_semilla = 0;
 		if (modo == kNo || !registro)
 			return;
@@ -270,10 +424,14 @@ namespace ForjaParejo
 		ProbeLog("Parejo (541): mode %d, checksums in %s%s\n", modo, registro, s_archivo ? "" : " (it could not be made)");
 		if (!s_archivo)
 			return;
+		if (g_detalle)
+			s_detalle = std::fopen((std::string(registro) + ".det").c_str(), "wb");
+		if (g_eventos_desde > 1)
+			s_eventos = std::fopen((std::string(registro) + ".eve").c_str(), "wb");
 		s_bufer.resize(256 * 1024);
 		std::setvbuf(s_archivo, s_bufer.data(), _IOFBF, s_bufer.size());
-		const Cabecera h = {{'F', 'J', 'P', 'A', 'R', 'E', 'J', '1'}, sizeof(Linea), kTramos, crc_juego, compilacion, 0, {}};
-		std::fwrite(&h, sizeof(h), 1, s_archivo);
+		s_cabecera = {{'F', 'J', 'P', 'A', 'R', 'E', 'J', '1'}, sizeof(Linea), kTramos, crc_juego, compilacion, 0, {}, {}};
+		std::fwrite(&s_cabecera, sizeof(s_cabecera), 1, s_archivo);
 	}
 
 	void Cerrar()
@@ -281,6 +439,13 @@ namespace ForjaParejo
 		if (s_archivo)
 			std::fclose(s_archivo);
 		s_archivo = nullptr;
+		if (s_detalle)
+			std::fclose(s_detalle);
+		s_detalle = nullptr;
+		if (s_eventos)
+			std::fclose(s_eventos);
+		s_eventos = nullptr;
+		g_anota = false;
 		s_guion.clear();
 		g_modo = kNo;
 	}
@@ -292,7 +457,7 @@ namespace ForjaParejo
 		// What the CPU's clock, another thread or a measurement decides, and what each console has of its own.
 		// 542: what the game's entry in the GameDB asks for stays: some don't start without it.
 		int ritmo = 0;
-		bool instantaneo = true;
+		bool instantaneo = true, vu1_en_su_hilo = true;
 		if (const GameDatabaseSchema::GameEntry* const juego = GameDatabase::findGame(serial))
 			for (const auto& [cual, valor] : juego->speedHacks)
 			{
@@ -300,13 +465,16 @@ namespace ForjaParejo
 					ritmo = valor;
 				else if (cual == SpeedHack::InstantVU1)
 					instantaneo = valor != 0;
+				else if (cual == SpeedHack::MTVU)
+					vu1_en_su_hilo = valor != 0;
 			}
 		for (const char* const clave : {"EECycleSkip", "EECycleSkipQuarters", "EECycleSkipAuto"})
 			si.SetIntValue("EmuCore/Speedhacks", clave, 0);
 		si.SetIntValue("EmuCore/Speedhacks", "EECycleRate", ritmo);
 		si.SetBoolValue("EmuCore/Speedhacks", "vu1Instant", instantaneo);
-		// The VU1's SIGNAL, FINISH and LABEL reach the EE when its thread gets there. The lab's file can turn it on again to measure.
-		si.SetBoolValue("EmuCore/Speedhacks", "vuThread", false);
+		// Off until the 566: the VU1's SIGNAL, FINISH and LABEL reached the EE when its thread got there. Since the 567 they come at the same
+		// cycle in every console (VU_Thread::ParejoAtender).
+		si.SetBoolValue("EmuCore/Speedhacks", "vuThread", vu1_en_su_hilo);
 		si.SetBoolValue("MemoryCards", "Slot1_Enable", false);
 		si.SetBoolValue("MemoryCards", "Slot2_Enable", false);
 		si.SetBoolValue("EmuCore/Speedhacks", "fastCDVD", false);

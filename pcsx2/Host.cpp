@@ -155,8 +155,15 @@ void Host::ReportFormattedErrorAsync(const std::string_view title, const char* f
 	ReportErrorAsync(title, message);
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+#include "ps4/vm/ForjaLogros.h"
+#endif
+
 std::string Host::GetHTTPUserAgent()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	return ForjaLogros::Agente(); // Forja SX2 (570 in the app): with its own name, never PCSX2's
+#endif
 	return fmt::format("PCSX2 {} ({})", BuildVersion::GitRev, GetOSVersionString());
 }
 

@@ -148,6 +148,7 @@ set(vm_sources
   pcsx2/ForjaVU1ManoShadowB.cpp
   pcsx2/ForjaVU1ManoNfs.cpp
   pcsx2/ForjaVU1ManoGta.cpp
+  pcsx2/ForjaVU1ManoBf.cpp
   pcsx2/ForjaIopThread.cpp
   pcsx2/ForjaParejo.cpp
   pcsx2/Patch.cpp
@@ -306,7 +307,7 @@ target_compile_definitions(ps4_audio_resampler PRIVATE OUTSIDE_SPEEX FLOATING_PO
 target_compile_options(ps4_audio_resampler PRIVATE -march=btver2 -ffunction-sections -fdata-sections -fvisibility=hidden)
 set_property(SOURCE "${PCSX2_ROOT}/ps4/core/AudioStreamPS4.cpp"
   APPEND PROPERTY COMPILE_DEFINITIONS OUTSIDE_SPEEX RANDOM_PREFIX=ps4sx2)
-add_executable(vm_boot main.cpp GameMenu.cpp CoverImage.cpp CoverDownload.cpp ReleaseCheck.cpp HostVM.cpp UIVM.cpp CPUInfoVM.cpp AdapterUtilsPS4.cpp ForjaLan.cpp UPnPPS4.cpp CaptureVM.cpp DiscVM.cpp PhysicalDisc.cpp DiscCopy.cpp PatchDownload.cpp SessionStats.cpp ForjaReport.cpp ForjaImportar.cpp PlatformVM.cpp
+add_executable(vm_boot main.cpp GameMenu.cpp CoverImage.cpp CoverDownload.cpp ReleaseCheck.cpp HostVM.cpp UIVM.cpp CPUInfoVM.cpp AdapterUtilsPS4.cpp ForjaLan.cpp UPnPPS4.cpp CaptureVM.cpp DiscVM.cpp PhysicalDisc.cpp DiscCopy.cpp PatchDownload.cpp SessionStats.cpp ForjaReport.cpp ForjaImportar.cpp ForjaEnLinea.cpp ForjaSala.cpp ForjaLogros.cpp PlatformVM.cpp
   "${PCSX2_ROOT}/ps4/core/ThreadCPUMetricsPS4.cpp" "${PCSX2_ROOT}/ps4/core/IPUProfilePS4.cpp"
   "${PCSX2_ROOT}/ps4/core/GSProfilePS4.cpp"
   "${PCSX2_ROOT}/ps4/core/EEEventProfilePS4.cpp"
@@ -432,7 +433,7 @@ else()
   message(STATUS "Forja SX2 reports: no channel (FORJA_REPORT_URL not set), reports are only kept on the console")
 endif()
 set_source_files_properties(ForjaReport.cpp PROPERTIES COMPILE_DEFINITIONS "FORJA_REPORT_HEX=\"${FORJA_REPORT_HEX}\"")
-set_source_files_properties(main.cpp GameMenu.cpp PatchDownload.cpp PROPERTIES COMPILE_DEFINITIONS
+set_source_files_properties(main.cpp ForjaSala.cpp ForjaLogros.cpp GameMenu.cpp PatchDownload.cpp PROPERTIES COMPILE_DEFINITIONS
   "FORJA_BUILD_NUMBER=${FORJA_BUILD_NUMBER};FORJA_VERSION_MAJOR=${FORJA_VERSION_MAJOR};FORJA_VERSION_MINOR=${FORJA_VERSION_MINOR};FORJA_LTO_ON=${FORJA_LTO_ON};FORJA_PGO_ON=${FORJA_PGO_ON};FORJA_BUILD_CASA=${FORJA_BUILD_CASA}")
 ps4_link_mesa(vm_boot)
 target_link_libraries(vm_boot PRIVATE glslang glslang-default-resource-limits ryml ps4_audio_resampler ps4_chd

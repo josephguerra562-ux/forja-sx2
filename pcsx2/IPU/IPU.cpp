@@ -15,6 +15,7 @@
 #include <limits.h>
 #include "Config.h"
 #include <unistd.h> // Forja SX2: access() for the PS4 test markers
+#include "ForjaParejo.h" // 568 in the app: Marca
 
 // the BP doesn't advance and returns -1 if there is no data to be read
 alignas(16) tIPU_cmd ipu_cmd;
@@ -260,7 +261,7 @@ u64 g_forja_ipu_polls = 0, g_forja_ipu_busy_polls = 0, g_forja_ipu_spin_polls = 
 static __fi void ForjaIPUPoll(bool busy, u32 value)
 {
 	g_forja_ipu_polls++;
-	static const bool s_shortcut = access("/data/ForjaSX2/vm-ipu-exacto", F_OK) != 0;
+	static const bool s_shortcut = !ForjaParejo::Marca("/data/ForjaSX2/vm-ipu-exacto");
 	if (!busy)
 	{
 		// Forja SX2 (compilation 50): the same loop also waits with the IPU idle, for its FIFO or a DMA (Tales of the

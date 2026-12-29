@@ -115,6 +115,8 @@ extern std::vector<u8> BiosRom;
 extern void ReadOSDConfigParames();
 
 extern bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone);
+// 569 in the app: the BIOS a game would start with: the same sum as ForjaParejo::Acordar's, and its region and version.
+extern bool ForjaBiosLook(u32& sum, std::string& name);
 extern bool IsBIOSAvailable(const std::string& full_path);
 
 extern bool LoadBIOS();

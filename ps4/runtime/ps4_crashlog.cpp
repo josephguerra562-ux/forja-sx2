@@ -255,6 +255,8 @@ extern "C" {
 char g_forja_guard_mark[160] = "";
 // 446 in the app: " c<build>", filled once by main(). A bad end of the build before says nothing of this one's improvements.
 char g_forja_guard_build[16] = "";
+// 572 in the app: " (passes)" once "A/B por pasadas" came on by itself in this game (HostVM.cpp): only then it's one of the guardian's suspects.
+char g_forja_guard_note[16] = "";
 
 void forja_guard_mark(const char* reason) {
     if (!g_forja_guard_mark[0])
@@ -262,7 +264,7 @@ void forja_guard_mark(const char* reason) {
     const int fd = open(g_forja_guard_mark, O_WRONLY | O_CREAT | O_TRUNC, 0666);
     if (fd < 0)
         return;
-    const char* const parts[2] = {reason, g_forja_guard_build};
+    const char* const parts[3] = {reason, g_forja_guard_note, g_forja_guard_build};
     for (const char* text : parts) {
         size_t length = strlen(text);
         while (length > 0) {

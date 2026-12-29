@@ -73,6 +73,15 @@ tr: Lingua dei giochi
 es: Importar una partida
 tr: Importa un salvataggio
 
+es: Crear una sala
+tr: Crea una stanza
+
+es: Entrar con un código
+tr: Entra con un codice
+
+es: Logros (RetroAchievements)
+tr: Obiettivi (RetroAchievements)
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: La lingua di tutto l'emulatore. X apre l'elenco delle lingue
 
@@ -142,6 +151,15 @@ tr: I giochi con più lingue (quasi tutti i PAL) la prendono dalla PS2. Qui la s
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: Copia nella memory card un salvataggio scaricato o di un'altra console, da una chiavetta USB. X per sceglierlo
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: Gioca con gli amici, ognuno a casa sua, ai giochi per due o più su una stessa console: lotta, corse, cooperativi. Il gioco lo scegli tu
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: Scrivi il codice che ti ha dato il tuo amico. Servono a tutti questa versione di Forja, lo stesso BIOS e la stessa copia del gioco
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: Ottieni obiettivi nei giochi PS2 con il tuo account gratuito di retroachievements.org. X per accedere
+
 es: El de la BIOS
 tr: Quella del BIOS
 
@@ -204,6 +222,15 @@ tr: Disattivate
 
 es: Elegir
 tr: Scegli
+
+es: Elegir el juego
+tr: Scegli il gioco
+
+es: Escribirlo
+tr: Scrivilo
+
+es: Entrar
+tr: Apri
 
 es: Original de Forja
 tr: Originale di Forja
@@ -313,11 +340,11 @@ tr: Il file è danneggiato o incompleto. Scaricalo di nuovo.
 es: Está vacío: no trae ninguna partida.
 tr: È vuoto: non contiene nessun salvataggio.
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: In questa memory card è rimasto un salvataggio a metà. Avvia un gioco perché lo completi e riprova.
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: Questa memory card è danneggiata e non è stata toccata. Prova con l'altra.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: In questa memory card è rimasto un salvataggio a metà. Avvia un gioco perché lo completi e riprova.
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: Non entra in questa memory card. Cancella qualcosa o usa l'altra.
@@ -346,6 +373,15 @@ tr: Cartella della PS4
 es: Para las que copias por FTP
 tr: Per quelli che copi via FTP
 
+es: Copias de tu memory card
+tr: Copie della tua memory card
+
+es: Las que Forja guardó antes de importar
+tr: Quelle che Forja ha salvato prima di importare
+
+es: Ranura %d
+tr: Slot %d
+
 es: Carpeta
 tr: Cartella
 
@@ -367,9 +403,6 @@ tr: È di %s: lo vede solo il gioco della stessa regione
 es: Memory card
 tr: Memory card
 
-es: Ranura %d
-tr: Slot %d
-
 es: %u KB libres
 tr: %u KB liberi
 
@@ -385,11 +418,209 @@ tr: Prima si salva una copia della memory card, nel caso la rivolessi
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: È compresso: aprilo sul PC e copia il salvataggio che contiene.
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: Salvataggio sostituito nella memory card %d. Quello di prima è in: Copie della tua memory card.
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: Salvataggio importato nella memory card %d. Apri il gioco e caricalo.
 
-es: Entrar
-tr: Apri
+es: Código que te devolvió tu amigo
+tr: Codice che ti ha rimandato il tuo amico
+
+es: Código de la sala
+tr: Codice della stanza
+
+es: Llamando a tu amigo...
+tr: Chiamata al tuo amico...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: Quel codice non è di questa stanza. Controlla le lettere.
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: Manca il BIOS della PS2: copialo via FTP in /data/ForjaSX2/bios
+
+es: 1 jugador
+tr: 1 giocatore
+
+es: Hasta 4 jugadores
+tr: Fino a 4 giocatori
+
+es: 2 jugadores
+tr: 2 giocatori
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: Quel gioco è per un solo giocatore: scegline un altro.
+
+es: No se pudo leer ese juego: elige otro.
+tr: Impossibile leggere quel gioco: scegline un altro.
+
+es: El teclado de la PS4 no abrió
+tr: La tastiera della PS4 non si è aperta
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: Non ancora: deve entrare un altro giocatore, e tutti devono avere il gioco.
+
+es: Crear una sala: elige el juego
+tr: Crea una stanza: scegli il gioco
+
+es: No hay juegos de PS2 en la biblioteca
+tr: Non ci sono giochi PS2 nella libreria
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: Quelli di lotta sono per due; dove se ne può di più, fino a quattro console
+
+es: Abriendo la sala...
+tr: Apertura della stanza...
+
+es: Llamando a la sala...
+tr: Chiamata alla stanza...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: Non entra? Dai questo codice a chi ha creato la stanza: %s
+
+es: Quien la creó tiene que tenerla abierta
+tr: Chi l'ha creata deve tenerla aperta
+
+es: Código:  %s
+tr: Codice:  %s
+
+es: Sala de %s
+tr: Stanza di %s
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: Internet non risponde: questo codice vale solo in casa tua
+
+es: Pásales el código a tus amigos
+tr: Dai il codice ai tuoi amici
+
+es: No tienes este juego: %s (%s)
+tr: Non hai questo gioco: %s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: La tua copia di questo gioco (%s) è un'altra versione: usate lo stesso file
+
+es: %s empieza la partida
+tr: %s avvia la partita
+
+es: Lugar libre
+tr: Posto libero
+
+es: (tú)
+tr: (tu)
+
+es: Listo
+tr: Pronto
+
+es: No tiene el juego
+tr: Non ha il gioco
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: Il gioco si apre su tutte le console. Si gioca senza memory card
+
+es: Conexión buena: %d ms
+tr: Connessione buona: %d ms
+
+es: Conexión regular: %d ms
+tr: Connessione discreta: %d ms
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: Connessione lenta: %d ms, si sentirà il ritardo
+
+es: Mi amigo no logra entrar
+tr: Il mio amico non riesce a entrare
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: La tua connessione complica le cose: scrivi il codice che vede lui, oppure la stanza la crea lui
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: Sul suo schermo c'è un altro codice: scrivilo qui
+
+es: Empezar
+tr: Inizia
+
+es: La sala se cerró
+tr: La stanza si è chiusa
+
+es: Volver
+tr: Indietro
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: Accesso non eseguito. Sulla tastiera, R2 conferma il testo scritto
+
+es: No se pudo guardar: revisa el espacio libre
+tr: Impossibile salvare: controlla lo spazio libero
+
+es: Saliste de la cuenta en esta PS4
+tr: Sei uscito dall'account su questa PS4
+
+es: Tu usuario de RetroAchievements
+tr: Il tuo nome utente RetroAchievements
+
+es: Tu contraseña de RetroAchievements
+tr: La tua password RetroAchievements
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: Pronto! Apri un gioco PS2 e inizia a ottenere obiettivi
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: Il nome utente o la password non sono corretti. Riprova
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: Impossibile contattare RetroAchievements. Controlla la connessione della PS4
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: RetroAchievements non ha risposto bene. Riprova più tardi
+
+es: RetroAchievements dice: %s
+tr: RetroAchievements dice: %s
+
+es: Entrando a tu cuenta...
+tr: Accesso al tuo account...
+
+es: Un momento
+tr: Un momento
+
+es: La PS4 habla con retroachievements.org
+tr: La PS4 sta parlando con retroachievements.org
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: È gratis. Crea il tuo account su retroachievements.org, dal telefono o dal computer
+
+es: Entrar con mi cuenta
+tr: Accedi con il mio account
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: Scrivi il nome utente e poi la password. Forja non conserva la password
+
+es: Cuenta: %s
+tr: Account: %s
+
+es: Logros al jugar
+tr: Obiettivi durante il gioco
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: All'apertura di un gioco PS2 cerca i suoi obiettivi. Nelle partite online non contano
+
+es: Sonido al ganar uno
+tr: Suono quando ne ottieni uno
+
+es: Dos notas cortas sobre el sonido del juego
+tr: Due note brevi sopra il suono del gioco
+
+es: Salir de la cuenta
+tr: Esci dall'account
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: Cancella la sessione da questa PS4. I tuoi obiettivi restano nel tuo account
+
+es: %u puntos
+tr: %u punti
+
+es: Ganado
+tr: Ottenuto
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: Su/Giù: scegli     L1 / R1: altra pagina     Cerchio: indietro
 
 es: No se detectó ningún disco
 tr: Nessun disco rilevato
@@ -402,6 +633,9 @@ tr: Nessun gioco preferito
 
 es: Memoria interna o USB
 tr: Memoria interna o USB
+
+es: En línea
+tr: Online
 
 es: Ajustes de juegos (valen para todos)
 tr: Opzioni dei giochi (per tutti)
@@ -886,9 +1120,6 @@ tr: Prestazioni
 es: Extras
 tr: Extra
 
-es: En línea
-tr: Online
-
 es: No tocar
 tr: Non toccare
 
@@ -927,9 +1158,6 @@ tr: Risoluzione: 1x-%ux (3x o più è sperimentale).   Ciò che cambi in Immagin
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: altra sezione     Su/Giù: scegliere     Sin./Des.: cambiare valore o slot
-
-es: Volver
-tr: Indietro
 
 es: ¿Cerrar Forja SX2?
 tr: Chiudere Forja SX2?
@@ -1267,11 +1495,71 @@ tr: Fino a 2
 es: Hasta 4
 tr: Fino a 4
 
+es: Auto (este juego: %s)
+tr: Auto (questo gioco: %s)
+
 es: Jugadores en esta PS4:  < %s >
 tr: Giocatori su questa PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: Per giocare in 3 o 4 qui, nei giochi che lo permettono: ognuno entra con il suo controller e il suo utente, o come ospite. Auto lo attiva se ci sono 3 controller accesi all'apertura del gioco. Riavvia il gioco perché veda il cambiamento
+
+es: %u de %u  ·  %u puntos
+tr: %u di %u  ·  %u punti
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: X apre la lista degli obiettivi di questo gioco, con quanto manca a ognuno. Sinistra o Destra li disattiva, senza riavviare il gioco
+
+es: sin cuenta
+tr: nessun account
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: Accedi con il tuo account gratuito di RetroAchievements nella libreria: Online > Obiettivi
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: Sono disattivati e non consumano nulla. Sinistra o Destra li attiva, senza riavviare il gioco
+
+es: no en esta partida
+tr: non in questa partita
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: Nelle partite online non contano. Giocando da soli, sì
+
+es: conectando...
+tr: connessione...
+
+es: Forja está buscando los logros de este juego
+tr: Forja sta cercando gli obiettivi di questo gioco
+
+es: sin conexión
+tr: nessuna connessione
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: RetroAchievements non ha risposto. Forja riprova mentre giochi
+
+es: tu sesión venció
+tr: sessione scaduta
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: Accedi di nuovo nella libreria: Online > Obiettivi
+
+es: copia no reconocida
+tr: copia non riconosciuta
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: RetroAchievements non conosce questa copia. Succede con versioni di altri paesi, traduzioni o dischi modificati
+
+es: este juego no tiene
+tr: questo gioco non ne ha
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: Nessuno ha ancora creato obiettivi per questo gioco su RetroAchievements
+
+es: Logros:  %s
+tr: Obiettivi:  %s
+
+es: Logros:  < %s >
+tr: Obiettivi:  < %s >
 
 es: Internet
 tr: Internet
@@ -1552,8 +1840,32 @@ tr: All'inizio o alla fine di un combattimento o di una canzone
 es: En los videos
 tr: Nei video
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: La stanza è finita. Per salvare o cambiare impostazioni, riapri il gioco dalla libreria.
+
+es: Esto no se cambia durante una partida en línea
+tr: Questo non si può cambiare durante una partita online
+
 es: %d/%m a las %H:%M
 tr: %d/%m alle %H:%M
+
+es: El juego sigue solo contigo.
+tr: Il gioco continua solo con te.
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: Non c'è memory card: quello che giochi ora non viene salvato.
+
+es: Esperando a %s... Círculo para salir
+tr: In attesa di %s... Cerchio per uscire
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: In attesa di %s. L3+R3: continua senza questa persona
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s ha aperto il menu. L3+R3: lascia la stanza e continua da solo
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: In attesa di %s. L3+R3: lascia la stanza e continua da solo
 
 es: Prueba automática: paso %d de %d
 tr: Test automatico: passo %d di %d
@@ -1644,9 +1956,6 @@ tr: Avvio della macchina virtuale...
 
 es: Encendiendo la PlayStation 2...
 tr: Accensione della PlayStation 2...
-
-es: Listo
-tr: Pronto
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: Gioco %.0f / Schermo %.0f FPS (FG)
@@ -1744,9 +2053,6 @@ tr: Copia di %s: avvio... · □ per annullare
 es: sin red
 tr: nessuna rete
 
-es: sin conexión
-tr: nessuna connessione
-
 es: no se pudo preparar la conexión
 tr: impossibile preparare la connessione
 
@@ -1839,6 +2145,105 @@ tr: SYSTEM.CNF non ha la riga BOOT2 della PS2.
 
 es: Los datos del disco no son válidos.
 tr: I dati del disco non sono validi.
+
+es: Este juego todavía no tiene logros
+tr: Questo gioco non ha ancora obiettivi
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: %u di %u obiettivi  ·  %u di %u punti
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: Obiettivo ottenuto!  ·  %u punti
+
+es: ¡Logro ganado!
+tr: Obiettivo ottenuto!
+
+es: ¡Todos los logros de este juego!
+tr: Tutti gli obiettivi di questo gioco!
+
+es: Volvió la conexión
+tr: La connessione è tornata
+
+es: Lo que ganaste ya está en tu cuenta
+tr: Quello che hai ottenuto è già nel tuo account
+
+es: Se fue la conexión
+tr: La connessione è caduta
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: Quello che ottieni verrà inviato al suo ritorno. Non chiudere ancora il gioco
+
+es: Un logro no se guardó en tu cuenta
+tr: Un obiettivo non è stato salvato nel tuo account
+
+es: Vuelve a entrar a tu cuenta
+tr: Accedi di nuovo al tuo account
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: La tua sessione è scaduta. Nella libreria: Online > Obiettivi
+
+es: Sin conexión con el servidor
+tr: Nessuna connessione al server
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: Forja riprova mentre giochi
+
+es: el otro jugador
+tr: l'altro giocatore
+
+es: Jugador %d
+tr: Giocatore %d
+
+es: La PS4 no tiene conexión a la red.
+tr: La PS4 non è connessa alla rete.
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: Quel codice non è di una stanza. Controlla le lettere.
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: La stanza usa un'altra versione di Forja: serve a tutti la stessa.
+
+es: Esa sala ya está llena.
+tr: Quella stanza è già piena.
+
+es: Los demás siguieron la partida sin ti.
+tr: Gli altri hanno continuato la partita senza di te.
+
+es: Esa partida ya empezó.
+tr: Quella partita è già iniziata.
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: La stanza si è chiusa: chi l'ha creata è uscito o ha perso la connessione.
+
+es: %s salió o perdió la conexión.
+tr: %s è uscito o ha perso la connessione.
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: Il gioco di %s ha altre impostazioni di velocità. Riavviate Forja e riprovate.
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: La stanza usa il BIOS %s e tu ne hai un altro: serve a tutti lo stesso.
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: Non avete lo stesso BIOS della PS2: serve a tutti lo stesso.
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: La copia del gioco di %s è diversa: usate tutti lo stesso file.
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: Il gioco di %s si è aperto in un'altra modalità di memoria. Riavviate Forja e riprovate.
+
+es: El juego de %s quedó en otro idioma.
+tr: Il gioco di %s è in un'altra lingua.
+
+es: %s tardó demasiado en abrir el juego.
+tr: %s ha impiegato troppo tempo ad aprire il gioco.
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: Le partite non sono più uguali: tornate alla libreria e create un'altra stanza, tutti con lo stesso file del gioco.
+
+es: Saliste de la sala.
+tr: Sei uscito dalla stanza.
 
 es: Menos efectos: sombreado de personajes
 tr: Meno effetti: ombreggiatura dei personaggi

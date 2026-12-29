@@ -2625,20 +2625,36 @@ void ForjaElfPieceLoaded(int piece, u32 start, const u8* data, u32 size)
 		s_forja_elf.push_back({start, std::vector<u8>(data, data + size)});
 }
 
+// 570 in the app: only the new ones are sorted, and the list goes in step with the one of the blocks (both in the order of their address). Sorting
+// it all and searching for each block took 8 to 10 ms at once with the 52,000 of Shadow of the Colossus.
 static void ForjaTidyLoose()
 {
-	s_forja_loose.insert(s_forja_loose.end(), s_forja_loose_new.begin(), s_forja_loose_new.end());
+	std::sort(s_forja_loose_new.begin(), s_forja_loose_new.end());
+	static std::vector<std::pair<u32, u32>> both;
+	both.resize(s_forja_loose.size() + s_forja_loose_new.size());
+	std::merge(s_forja_loose.begin(), s_forja_loose.end(), s_forja_loose_new.begin(), s_forja_loose_new.end(), both.begin());
+	s_forja_loose.swap(both);
 	s_forja_loose_new.clear();
-	std::sort(s_forja_loose.begin(), s_forja_loose.end());
 	const u32 next = s_forja_loose_at < s_forja_loose_runs.size() ? s_forja_loose_runs[s_forja_loose_at].start : 0; // 562: goes on from there
 	s_forja_loose_runs.clear();
 	u32 n = 0, before = 0xffffffffu;
-	for (const auto& [startpc, size] : s_forja_loose)
+	int at = 0;
+	for (const auto [startpc, size] : s_forja_loose)
 	{
 		if (startpc == before)
 			continue;
 		before = startpc;
-		const BASEBLOCKEX* b = recBlocks.Get(startpc);
+		const BASEBLOCKEX* b = recBlocks[at];
+		for (int steps = 0; b && b->startpc < startpc; steps++)
+		{
+			if (steps == 8) // far: many of the disc's own in between
+			{
+				at = recBlocks.LastIndex(startpc);
+				b = recBlocks[at];
+				break;
+			}
+			b = recBlocks[++at];
+		}
 		if (!b || b->startpc != startpc)
 			continue;
 		const u32 end = startpc + b->size * 4;

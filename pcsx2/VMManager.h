@@ -139,6 +139,9 @@ namespace VMManager
 	/// Changes the pause state of the VM, resetting anything needed when unpausing.
 	void SetPaused(bool paused);
 
+	/// 569 in the app: the EE's thread waits that long, and the frame limiter starts its next frame that much later.
+	void ForjaFrenar(u32 us);
+
 	/// Reloads settings, and applies any changes present.
 	void ApplySettings();
 

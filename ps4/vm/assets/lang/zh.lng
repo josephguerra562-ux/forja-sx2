@@ -73,6 +73,15 @@ tr: 游戏语言
 es: Importar una partida
 tr: 导入存档
 
+es: Crear una sala
+tr: 创建房间
+
+es: Entrar con un código
+tr: 用代码加入
+
+es: Logros (RetroAchievements)
+tr: 成就（RetroAchievements）
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: 整个模拟器的语言。按 X 打开语言列表
 
@@ -142,6 +151,15 @@ tr: 多语言游戏（几乎所有 PAL 版）使用 PS2 的语言。使用任何
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: 从 USB 存储设备将下载的存档或其他主机的存档放入记忆卡。按 X 选择
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: 和朋友各自在家玩同一台主机上的双人或多人游戏：格斗、赛车、合作。游戏由你选择
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: 输入朋友给你的代码。所有人都需要这个版本的 Forja、相同的 BIOS 和相同的游戏文件
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: 用免费的 retroachievements.org 账号在 PS2 游戏中获得成就。按 X 登录
+
 es: El de la BIOS
 tr: BIOS 的语言
 
@@ -204,6 +222,15 @@ tr: 关闭
 
 es: Elegir
 tr: 选择
+
+es: Elegir el juego
+tr: 选择游戏
+
+es: Escribirlo
+tr: 输入
+
+es: Entrar
+tr: 打开
 
 es: Original de Forja
 tr: Forja 原创
@@ -313,11 +340,11 @@ tr: 文件已损坏或不完整。请重新下载。
 es: Está vacío: no trae ninguna partida.
 tr: 文件为空：里面没有存档。
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: 此记忆卡中有一次未完成的保存。请打开一个游戏让它完成，然后重试。
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: 此记忆卡已损坏，未做任何改动。请试试另一张。
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: 此记忆卡中有一次未完成的保存。请打开一个游戏让它完成，然后重试。
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: 此记忆卡空间不足。请删除一些内容或使用另一张。
@@ -346,6 +373,15 @@ tr: PS4 上的文件夹
 es: Para las que copias por FTP
 tr: 用于通过 FTP 复制的存档
 
+es: Copias de tu memory card
+tr: 记忆卡的备份
+
+es: Las que Forja guardó antes de importar
+tr: Forja 在导入前保存的备份
+
+es: Ranura %d
+tr: 插槽 %d
+
 es: Carpeta
 tr: 文件夹
 
@@ -367,9 +403,6 @@ tr: 属于 %s：只有同一地区版本的游戏才能读取
 es: Memory card
 tr: 记忆卡
 
-es: Ranura %d
-tr: 插槽 %d
-
 es: %u KB libres
 tr: 剩余 %u KB
 
@@ -385,11 +418,209 @@ tr: 会先保留一份记忆卡副本，以便需要时恢复
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: 这是压缩文件：请在电脑上解压，并复制其中的存档。
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: 记忆卡 %d 中的存档已替换。原来的存档在：记忆卡的备份。
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: 存档已导入记忆卡 %d。打开游戏并读取即可。
 
-es: Entrar
-tr: 打开
+es: Código que te devolvió tu amigo
+tr: 朋友发回的代码
+
+es: Código de la sala
+tr: 房间代码
+
+es: Llamando a tu amigo...
+tr: 正在呼叫你的朋友...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: 这个代码不属于这个房间。请检查字母。
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: 缺少 PS2 的 BIOS：请用 FTP 复制到 /data/ForjaSX2/bios
+
+es: 1 jugador
+tr: 1 名玩家
+
+es: Hasta 4 jugadores
+tr: 最多 4 名玩家
+
+es: 2 jugadores
+tr: 2 名玩家
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: 这个游戏只能单人玩：请选别的。
+
+es: No se pudo leer ese juego: elige otro.
+tr: 无法读取这个游戏：请选别的。
+
+es: El teclado de la PS4 no abrió
+tr: PS4 键盘没有打开
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: 还不行：需要另一名玩家加入，而且所有人都要有这个游戏。
+
+es: Crear una sala: elige el juego
+tr: 创建房间：选择游戏
+
+es: No hay juegos de PS2 en la biblioteca
+tr: 游戏库里没有 PS2 游戏
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: 格斗游戏是双人的；支持更多人的游戏最多四台主机
+
+es: Abriendo la sala...
+tr: 正在打开房间...
+
+es: Llamando a la sala...
+tr: 正在呼叫房间...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: 进不去？把这个代码给创建房间的人：%s
+
+es: Quien la creó tiene que tenerla abierta
+tr: 创建房间的人必须保持房间打开
+
+es: Código:  %s
+tr: 代码：  %s
+
+es: Sala de %s
+tr: %s 的房间
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: 互联网没有响应：此代码只能在你家里使用
+
+es: Pásales el código a tus amigos
+tr: 把代码发给你的朋友
+
+es: No tienes este juego: %s (%s)
+tr: 你没有这个游戏：%s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: 你的这个游戏 (%s) 是另一个版本：请使用相同的文件
+
+es: %s empieza la partida
+tr: 由 %s 开始游戏
+
+es: Lugar libre
+tr: 空位
+
+es: (tú)
+tr: （你）
+
+es: Listo
+tr: 就绪
+
+es: No tiene el juego
+tr: 没有这个游戏
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: 游戏会在所有主机上打开。不使用记忆卡
+
+es: Conexión buena: %d ms
+tr: 连接良好：%d 毫秒
+
+es: Conexión regular: %d ms
+tr: 连接一般：%d 毫秒
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: 连接较慢：%d 毫秒，会感到延迟
+
+es: Mi amigo no logra entrar
+tr: 我的朋友进不来
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: 你的网络不方便：输入他屏幕上的代码，或者让他创建房间
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: 他的屏幕上有另一个代码：在这里输入
+
+es: Empezar
+tr: 开始
+
+es: La sala se cerró
+tr: 房间已关闭
+
+es: Volver
+tr: 返回
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: 未登录。在键盘上按 R2 确认输入内容
+
+es: No se pudo guardar: revisa el espacio libre
+tr: 无法保存：请检查可用空间
+
+es: Saliste de la cuenta en esta PS4
+tr: 已在此 PS4 上退出账号
+
+es: Tu usuario de RetroAchievements
+tr: 你的 RetroAchievements 用户名
+
+es: Tu contraseña de RetroAchievements
+tr: 你的 RetroAchievements 密码
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: 完成！打开一个 PS2 游戏，开始获得成就
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: 用户名或密码不正确。请重试
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: 无法连接 RetroAchievements。请检查 PS4 的网络
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: RetroAchievements 响应异常。请稍后再试
+
+es: RetroAchievements dice: %s
+tr: RetroAchievements 提示：%s
+
+es: Entrando a tu cuenta...
+tr: 正在登录你的账号...
+
+es: Un momento
+tr: 请稍候
+
+es: La PS4 habla con retroachievements.org
+tr: PS4 正在与 retroachievements.org 通信
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: 免费。请用手机或电脑在 retroachievements.org 创建账号
+
+es: Entrar con mi cuenta
+tr: 使用我的账号登录
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: 先输入用户名，再输入密码。Forja 不会保存密码
+
+es: Cuenta: %s
+tr: 账号：%s
+
+es: Logros al jugar
+tr: 游戏时启用成就
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: 打开 PS2 游戏时查找其成就。联机对战中不计入
+
+es: Sonido al ganar uno
+tr: 获得成就时播放声音
+
+es: Dos notas cortas sobre el sonido del juego
+tr: 在游戏声音之上播放两个短音
+
+es: Salir de la cuenta
+tr: 退出账号
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: 删除此 PS4 上的登录信息。你的成就仍保留在账号中
+
+es: %u puntos
+tr: %u 分
+
+es: Ganado
+tr: 已获得
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: 上/下：选择     L1 / R1：翻页     圆圈：返回
 
 es: No se detectó ningún disco
 tr: 未检测到光盘
@@ -402,6 +633,9 @@ tr: 没有收藏的游戏
 
 es: Memoria interna o USB
 tr: 内部存储或 USB
+
+es: En línea
+tr: 联网
 
 es: Ajustes de juegos (valen para todos)
 tr: 游戏设置(适用于全部)
@@ -886,9 +1120,6 @@ tr: 性能
 es: Extras
 tr: 附加
 
-es: En línea
-tr: 联网
-
 es: No tocar
 tr: 勿动
 
@@ -927,9 +1158,6 @@ tr: 分辨率：1x-%ux（3x 及以上为实验功能）。   在“画面”和�
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1：其他部分     上/下：选择     左/右：更改值或存档位
-
-es: Volver
-tr: 返回
 
 es: ¿Cerrar Forja SX2?
 tr: 关闭 Forja SX2？
@@ -1267,11 +1495,71 @@ tr: 最多 2 人
 es: Hasta 4
 tr: 最多 4 人
 
+es: Auto (este juego: %s)
+tr: 自动 (本游戏: %s 人)
+
 es: Jugadores en esta PS4:  < %s >
 tr: 这台 PS4 的玩家:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: 在支持的游戏中让 3 或 4 人在这里一起玩: 每人用自己的手柄和用户登录, 或以访客身份登录。打开游戏时如有 3 个手柄, 自动会启用它。重新启动游戏才能生效
+
+es: %u de %u  ·  %u puntos
+tr: %u / %u  ·  %u 分
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: 按 X 打开本游戏的成就列表，并显示各项的进度。按左或右可关闭，无需重新启动游戏
+
+es: sin cuenta
+tr: 未登录
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: 在游戏库中用免费的 RetroAchievements 账号登录：联网 > 成就
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: 已关闭，不占用任何资源。按左或右可开启，无需重新启动游戏
+
+es: no en esta partida
+tr: 本局不可用
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: 联机对战中不计入。单人游戏时计入
+
+es: conectando...
+tr: 正在连接...
+
+es: Forja está buscando los logros de este juego
+tr: Forja 正在查找本游戏的成就
+
+es: sin conexión
+tr: 无连接
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: RetroAchievements 没有响应。Forja 会在你游戏时重试
+
+es: tu sesión venció
+tr: 登录已过期
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: 请在游戏库中重新登录：联网 > 成就
+
+es: copia no reconocida
+tr: 无法识别的版本
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: RetroAchievements 不认识此版本。其他地区版、汉化版或修改过的光盘会出现这种情况
+
+es: este juego no tiene
+tr: 本游戏没有成就
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: RetroAchievements 上还没有人为本游戏制作成就
+
+es: Logros:  %s
+tr: 成就：  %s
+
+es: Logros:  < %s >
+tr: 成就：  < %s >
 
 es: Internet
 tr: 互联网
@@ -1552,8 +1840,32 @@ tr: 对战或歌曲开始或结束时
 es: En los videos
 tr: 在视频中
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: 房间已结束。要保存或更改设置，请从游戏库重新打开游戏。
+
+es: Esto no se cambia durante una partida en línea
+tr: 联机对战期间不能更改此项
+
 es: %d/%m a las %H:%M
 tr: %m月%d日 %H:%M
+
+es: El juego sigue solo contigo.
+tr: 游戏继续，只剩你一人。
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: 没有记忆卡：现在的进度不会保存。
+
+es: Esperando a %s... Círculo para salir
+tr: 正在等待 %s... 按圆圈退出
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: 正在等待 %s。L3+R3:不等此人,继续游戏
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s 打开了菜单。L3+R3:离开房间,独自继续
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: 正在等待 %s。L3+R3:离开房间,独自继续
 
 es: Prueba automática: paso %d de %d
 tr: 自动测试：第 %d 步，共 %d 步
@@ -1644,9 +1956,6 @@ tr: 正在启动虚拟机...
 
 es: Encendiendo la PlayStation 2...
 tr: 正在开启 PlayStation 2...
-
-es: Listo
-tr: 就绪
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: 游戏 %.0f / 屏幕 %.0f FPS（FG）
@@ -1744,9 +2053,6 @@ tr: 正在复制 %s：开始中... · □ 取消
 es: sin red
 tr: 无网络
 
-es: sin conexión
-tr: 无连接
-
 es: no se pudo preparar la conexión
 tr: 无法建立连接
 
@@ -1839,6 +2145,105 @@ tr: SYSTEM.CNF 中没有 PS2 的 BOOT2 行。
 
 es: Los datos del disco no son válidos.
 tr: 光盘数据无效。
+
+es: Este juego todavía no tiene logros
+tr: 本游戏暂时没有成就
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: 成就 %u / %u  ·  分数 %u / %u
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: 获得成就！  ·  %u 分
+
+es: ¡Logro ganado!
+tr: 获得成就！
+
+es: ¡Todos los logros de este juego!
+tr: 本游戏的全部成就！
+
+es: Volvió la conexión
+tr: 连接已恢复
+
+es: Lo que ganaste ya está en tu cuenta
+tr: 你获得的成就已存入账号
+
+es: Se fue la conexión
+tr: 连接已断开
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: 恢复后会发送你获得的成就。请先不要关闭游戏
+
+es: Un logro no se guardó en tu cuenta
+tr: 有一项成就未能存入你的账号
+
+es: Vuelve a entrar a tu cuenta
+tr: 请重新登录账号
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: 登录已过期。在游戏库中：联网 > 成就
+
+es: Sin conexión con el servidor
+tr: 无法连接服务器
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: Forja 会在你游戏时重试
+
+es: el otro jugador
+tr: 另一名玩家
+
+es: Jugador %d
+tr: 玩家 %d
+
+es: La PS4 no tiene conexión a la red.
+tr: PS4 没有连接网络。
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: 这不是房间代码。请检查字母。
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: 房间使用另一个版本的 Forja：所有人要用同一个版本。
+
+es: Esa sala ya está llena.
+tr: 这个房间已经满了。
+
+es: Los demás siguieron la partida sin ti.
+tr: 其他人已在你不在的情况下继续游戏。
+
+es: Esa partida ya empezó.
+tr: 这场游戏已经开始了。
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: 房间已关闭：创建者离开或断线了。
+
+es: %s salió o perdió la conexión.
+tr: %s 离开或断线了。
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: %s 的游戏速度设置不同。请重启 Forja 再试一次。
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: 房间使用的 BIOS 是 %s，你的不同：所有人需要相同的 BIOS。
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: 你们的 PS2 BIOS 不同：所有人需要相同的 BIOS。
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: %s 的游戏文件不同：所有人请使用相同的文件。
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: %s 的游戏以另一种内存模式打开。请重启 Forja 再试一次。
+
+es: El juego de %s quedó en otro idioma.
+tr: %s 的游戏是另一种语言。
+
+es: %s tardó demasiado en abrir el juego.
+tr: %s 打开游戏用时太长。
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: 各方的游戏已不同步:请返回游戏库并重新创建房间,所有人使用同一个游戏文件。
+
+es: Saliste de la sala.
+tr: 你离开了房间。
 
 es: Menos efectos: sombreado de personajes
 tr: 减少特效：角色阴影

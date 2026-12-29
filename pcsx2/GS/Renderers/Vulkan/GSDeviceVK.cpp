@@ -22,6 +22,7 @@
 #include "common/BitUtils.h"
 #include "common/Error.h"
 #include "common/HostSys.h"
+#include "common/Image.h" // 569 in the app
 #include "common/Path.h"
 #include "common/ScopedGuard.h"
 
@@ -4150,6 +4151,10 @@ GSDevice::PresentResult GSDeviceVK::BeginPresent(bool frame_skip)
 	return PresentResult::OK;
 }
 
+#if defined(PCSX2_PS4)
+std::string g_forja_screen_photo; // 569 in the app, the lab's: the next picture shown goes to this file, menus and all. The GS's thread.
+#endif
+
 void GSDeviceVK::EndPresent()
 {
 	RenderImGui();
@@ -4157,6 +4162,12 @@ void GSDeviceVK::EndPresent()
 	VkCommandBuffer cmdbuffer = GetCurrentCommandBuffer();
 	vkCmdEndRenderPass(cmdbuffer);
 	m_is_presenting = false;
+#if defined(PCSX2_PS4)
+	std::unique_ptr<GSDownloadTexture> photo;
+	const GSVector4i photo_rc(0, 0, m_swap_chain->GetWidth(), m_swap_chain->GetHeight());
+	if (!g_forja_screen_photo.empty() && (photo = CreateDownloadTexture(photo_rc.z, photo_rc.w, GSTexture::Format::Color)))
+		photo->CopyFromTexture(photo_rc, m_swap_chain->GetCurrentTexture(), photo_rc, 0, true);
+#endif
 	m_swap_chain->GetCurrentTexture()->TransitionToLayout(cmdbuffer,
 		m_swap_chain->IsVideoOut() ? GSTextureVK::Layout::General : GSTextureVK::Layout::PresentSrc);
 	g_perfmon.Put(GSPerfMon::RenderPasses, 1);
@@ -4171,6 +4182,25 @@ void GSDeviceVK::EndPresent()
 	m_ps4_defer_next_flip = false;
 #endif
 	MoveToNextCommandBuffer();
+#if defined(PCSX2_PS4)
+	if (photo)
+	{
+		photo->Flush();
+		if (photo->Map(photo_rc))
+		{
+			std::vector<u32> pixels(static_cast<size_t>(photo_rc.z) * photo_rc.w);
+			for (int y = 0; y < photo_rc.w; y++)
+				for (int x = 0; x < photo_rc.z; x++)
+					pixels[static_cast<size_t>(y) * photo_rc.z + x] =
+						reinterpret_cast<const u32*>(photo->GetMapPointer() + static_cast<size_t>(y) * photo->GetMapPitch())[x] | 0xFF000000u;
+			photo->Unmap();
+			RGBA8Image image;
+			image.SetPixels(photo_rc.z, photo_rc.w, std::move(pixels));
+			image.SaveToFile(g_forja_screen_photo.c_str());
+		}
+		g_forja_screen_photo.clear();
+	}
+#endif
 
 	InvalidateCachedState();
 }

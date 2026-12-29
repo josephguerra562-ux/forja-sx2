@@ -9,6 +9,7 @@
 #pragma once
 
 #include "Config.h"
+#include "ForjaParejo.h" // 568 in the app
 #include "INISettingsInterface.h"
 #include "VMManager.h"
 #include "common/FileSystem.h"
@@ -186,7 +187,8 @@ namespace ForjaGameProfile
 		// un dibujo" also joins a 256-colour texture with a 16-colour one, 2 and "Dibujo repetido" follows AA1 draws. -1: off.
 		int gs_ab_mix = -1;
 		Origin gs_ab_mix_origin = Origin::Global;
-		// 545 in the app: [Forja] GSABPorPasadas, "A/B por pasadas" (GS/GSState.cpp, ForjaAbFlush): 0 off, 1 on. -1: off.
+		// 545 in the app: [Forja] GSABPorPasadas, "A/B por pasadas" (GS/GSState.cpp, ForjaAbFlush): 0 off, 1 on, 5 (571, every game's) once the
+		// GS thread is full of such pieces (ps4/vm/HostVM.cpp). -1: off.
 		int gs_ab_passes = -1;
 		Origin gs_ab_passes_origin = Origin::Global;
 		int gs_trace_front = -1;
@@ -258,6 +260,10 @@ namespace ForjaGameProfile
 		int vif_sinee_gif = -1; // 408 in the app (test version): [Forja] VifSinEEGif, the lists also taken while PATH3 sends a texture (ForjaSinEE.cpp)
 		Origin vif_sinee_gif_origin = Origin::Global;
 		// 448 in the app: [Forja] VifSinEEBitsDT, 1: also in a game that sets the VU1's D or T bit (FBRST). Only for one that was watched with it.
+		// 575 in the app: [Forja] GSTexturasPorContenido, 1: the texture cache by content (PCSX2's "Full" preloading) in a game that its game
+		// list keeps in "Partial". Only for one that was watched with it.
+		int gs_full_textures = 0;
+		Origin gs_full_textures_origin = Origin::Global;
 		int vif_sinee_dt = -1;
 		Origin vif_sinee_dt_origin = Origin::Global;
 		int vif_sinee_espera = -1;
@@ -573,7 +579,8 @@ namespace ForjaGameProfile
 	{
 		const std::string name = fmt::format("{}.ini", Path::SanitizeFileName(serial));
 		const std::string center = Path::Combine(EmuFolders::DataRoot, "centro/perfiles/" + name);
-		if (!g_forja_build_casa && FileSystem::FileExists(center.c_str())) // 159 in the app: not in a build made on the PC
+		// 159 in the app: not in a build made on the PC. 568: nor in "Parejo", where every console needs the same one: the package's.
+		if (!g_forja_build_casa && !ForjaParejo::Pedido() && FileSystem::FileExists(center.c_str()))
 			return center;
 		// 2026-12-22: the lab channel's copy (ps4/vm/ForjaLaboratorio.h), only in a build made on the PC: a test's program started from
 		// /data has the installed package's resources, older than its own.
@@ -677,7 +684,7 @@ namespace ForjaGameProfile
 	// a build made on the PC.
 	inline bool MergeLab(SettingsInterface& si)
 	{
-		const bool lab = MergeFile(si, LabPath(), true);
+		const bool lab = ForjaParejo::g_pedido != ForjaParejo::kEnLinea && MergeFile(si, LabPath(), true); // in a room, one console alone would have it
 		const bool step = g_forja_build_casa && MergeFile(si, Path::Combine(EmuFolders::DataRoot, "laboratorio/paso.ini"), true);
 		return lab || step;
 	}
@@ -718,7 +725,9 @@ namespace ForjaGameProfile
 				*origin = Origin::Factory;
 		};
 		read_int("Parejo", &v.parejo, &v.parejo_origin); // 541 in the app
-		v.parejo = v.parejo_origin == Origin::Lab ? std::clamp(v.parejo, 0, 1) : 0; // only the lab's, for now
+		v.parejo = v.parejo_origin == Origin::Lab ? std::clamp(v.parejo, 0, 1) : 0;
+		if (ForjaParejo::g_pedido == ForjaParejo::kEnLinea) // 569 in the app: a match with other consoles
+			v.parejo = ForjaParejo::kEnLinea;
 		if (v.parejo > 0) // the same on every console: without the player's file, nor what the guardian turned off in this one
 			v.has_player = false;
 		read_int("VideoMode", &v.video_mode, &v.video_mode_origin);
@@ -774,6 +783,7 @@ namespace ForjaGameProfile
 		read_int("VifSinEEEspera", &v.vif_sinee_espera, &v.vif_sinee_espera_origin); // 366 in the app
 		read_int("VifSinEEGif", &v.vif_sinee_gif, &v.vif_sinee_gif_origin); // 408 in the app
 		read_int("VifSinEEBitsDT", &v.vif_sinee_dt, &v.vif_sinee_dt_origin); // 448 in the app
+		read_int("GSTexturasPorContenido", &v.gs_full_textures, &v.gs_full_textures_origin); // 575 in the app
 		read_int("VifRecorridoRapido", &v.vif_rapido, &v.vif_rapido_origin); // 264 in the app
 		read_int("EERelojEnRegistro", &v.ee_cycle_reg, &v.ee_cycle_reg_origin); // 215 in the app
 		read_int("EECuadruplesDirectos", &v.ee_direct_quads, &v.ee_direct_quads_origin); // 495 in the app
@@ -1208,6 +1218,9 @@ namespace ForjaGameProfile
 		// game nobody has looked at (160-163: it hung).
 		for_every_game(v.res_gives, v.res_gives_origin, 1); // 464 in the app: Shadow of the Colossus at 3x, the GPU at 97-99 %
 		for_every_game(v.gs_ab_mix, v.gs_ab_mix_origin, 2);
+		// 571 in the app: only a game whose GS thread is full of material and light pieces gets it (Battlefield 2: Modern Combat, 35,000 a second);
+		// seven of the eight games that every version is compared in have none, and Black's profile has it always.
+		for_every_game(v.gs_ab_passes, v.gs_ab_passes_origin, 5);
 		for_every_game(v.gs_rec_more, v.gs_rec_more_origin, 1);
 		for_every_game(v.vu1_ligero, v.vu1_ligero_origin, 1);
 		// 480 in the app: the VU1 programs written by hand are known by their microcode's hash, so every edition (and any other game with the
@@ -1274,7 +1287,8 @@ namespace ForjaGameProfile
 		forja_guarded(v.gs_clear_once, v.gs_clear_once_origin, "GSBorradoUnaVez");
 		forja_guarded(v.gs_trace_front, v.gs_trace_front_origin, "GSTrazaDelante");
 		forja_guarded(v.gs_ab_mix, v.gs_ab_mix_origin, "GSABDosFormatos"); // 393 in the app (test version)
-		forja_guarded(v.gs_ab_passes, v.gs_ab_passes_origin, "GSABPorPasadas"); // 545 in the app
+		forja_guarded(v.gs_ab_passes, v.gs_ab_passes_origin, "GSABPorPasadas", 5); // 545 in the app; 571: 5
+		forja_guarded(v.gs_full_textures, v.gs_full_textures_origin, "GSTexturasPorContenido", 1); // 575 in the app
 		forja_guarded(v.gs_rec_more, v.gs_rec_more_origin, "GSGrabadorCompleto"); // 383 in the app (test version)
 		forja_guarded(v.vu1_ligero, v.vu1_ligero_origin, "VU1Ligero"); // 379 in the app (test version)
 		forja_guarded(v.ee_esperas, v.ee_esperas_origin, "EsperasSinVueltas"); // 407 in the app (test version)
@@ -1342,6 +1356,13 @@ namespace ForjaGameProfile
 			fija(v.lecturas, v.lecturas_origin, 0);
 			fija(v.video_mode, v.video_mode_origin, 0);
 			fija(v.rec_ab, v.rec_ab_origin, 0);
+			fija(v.vif_nocopy, v.vif_nocopy_origin, 0); // 568 in the app: the VU1's thread would read the game's memory later than the VIF1 did
+			fija(v.vif_tramos, v.vif_tramos_origin, 0);
+			// 568 in the app: a comparison by windows changes sides by the clock: in "Parejo" it stays in the side it compares.
+			for (int* const value : {&v.iop_inline, &v.ev_long, &v.gif_join, &v.hlines, &v.join_iopwait, &v.saving_ab, &v.vu1_mano_recorte})
+				*value = std::min(*value, 1);
+			for (int* const value : {&v.vu1_recorte_real, &v.vu1_mano_bully, &v.vu1_mano_shadow})
+				*value = std::min(*value, 2);
 			v.learned_skip16 = -1;
 		}
 		return v;

@@ -206,6 +206,11 @@ void cdvdLoadNVRAM()
 	}
 
 	// Also load the mechacon version while we're here.
+	if (s_nvram_lent) // 568 in the app: each console has its own, and a game can ask for it
+	{
+		s_mecha_version = DEFAULT_MECHA_VERSION;
+		return;
+	}
 	const std::string mecfile = Path::ReplaceExtension(BiosPath, "mec");
 	fp = FileSystem::OpenManagedCFileTryIgnoreCase(mecfile.c_str(), "rb", &error);
 	if (!fp || std::fread(&s_mecha_version, sizeof(s_mecha_version), 1, fp.get()) != 1)
@@ -1009,7 +1014,7 @@ void cdvdReset()
 
 	// CDVD internally uses GMT+9, 1-indexed months, and year offset of 2000 instead of 1900.
 	// tm struct uses 0-indexed months and year offset of 1900.
-	if (EmuConfig.ManuallySetRealTimeClock)
+	if (EmuConfig.ManuallySetRealTimeClock && !ForjaParejo::On()) // 568 in the app
 	{
 		resulting_tm.tm_sec = EmuConfig.RtcSecond;
 		resulting_tm.tm_min = EmuConfig.RtcMinute;
@@ -1399,6 +1404,33 @@ __fi void cdvdReadInterrupt()
 				Threading::SpinWait();
 			}
 		}
+
+		static int s_asked_again = 0;
+		// 568 in the app, "Parejo": a disk that failed once (a USB one that was asleep, a scratched DVD) is asked again here, with the PS2
+		// stopped. The PS2's own retry, below, takes it a time that the other console's game wouldn't have.
+		if (cdvd.ReadErr == -1 && ForjaParejo::On() && cdvd.CurrentSector < cdvd.MaxSector)
+		{
+			// 569: an image that is cut short can't stop the game forever. 570: 10 s in all until something is read, not for each of the PS2's
+			// own tries (up to 257 for a sector); and it isn't a hang, for who watches them.
+			ForjaParejo::g_esperando_red.store(true, std::memory_order_relaxed);
+			while (cdvd.ReadErr == -1 && s_asked_again++ < 200)
+			{
+				Threading::Sleep(50);
+				cdvd.ReadErr = DoCDVDreadTrack(cdvd.CurrentSector, cdvd.ReadMode);
+				while (cdvd.ReadErr == 0 && (cdvd.ReadErr = DoCDVDgetBuffer(&cdr.Transfer[0])) == -2)
+				{
+					Threading::Sleep(0);
+					cdvd.ReadErr = 0;
+				}
+				if (cdvd.ReadErr == 0)
+					break;
+			}
+			ForjaParejo::g_esperando_red.store(false, std::memory_order_relaxed);
+			if (s_asked_again <= 201) // the PS2's own tries after that would fill the log
+				ERROR_LOG("CDVD (568, Parejo): sector {} asked again, {} times so far: {}", cdvd.CurrentSector, s_asked_again, cdvd.ReadErr);
+		}
+		if (cdvd.ReadErr == 0)
+			s_asked_again = 0;
 
 		if (cdvd.ReadErr == -1)
 		{

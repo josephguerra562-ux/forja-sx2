@@ -139,6 +139,17 @@ public:
 	void WaitVU();
 
 	void Get_MTVUChanges();
+#if defined(PCSX2_PS4)
+	// 567 in the app, "Parejo" with the VU1 in its thread (MTVU.cpp): what a program sends to the game reaches it at the same cycle in every
+	// console, however far each one's thread is.
+	enum class Mira : u8
+	{
+		Pasa, // only the time that has gone by
+		Lee, // the game reads GS_CSR or GS_SIGLBLID
+		Escribe, // the game writes GS_CSR or GS_IMR: what came before, first
+	};
+	void ParejoAtender(Mira mira);
+#endif
 
 	void ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst);
 	void ForjaExecuteVUFromVifThread(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst); // 195 in the app (MTVU.cpp)
@@ -212,6 +223,14 @@ private:
 	void WriteRegs(VIFregisters* src);
 
 	u32 Get_vuCycles();
+#if defined(PCSX2_PS4)
+	void ParejoPedido(u32 fbrst); // EE: a program goes to the ring
+	void ParejoHecho(); // VU1's thread: that program ended
+	void ParejoEsperar(u32 hechos); // EE: until the thread has ended that many
+	void ParejoEntregar(); // EE: the next program's notices, to the game
+	u32 ParejoCiclos(); // EE: Get_vuCycles, from programs that are the same ones in every console
+	void ParejoCero();
+#endif
 };
 
 extern VU_Thread vu1Thread;

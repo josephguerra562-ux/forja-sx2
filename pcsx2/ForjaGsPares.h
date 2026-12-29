@@ -50,8 +50,15 @@ enum ForjaAbPassCounter : int
 	ForjaAbPassReads,
 	ForjaAbPassMesh,
 	ForjaAbPassRepeated,
+	ForjaAbPassKnown, // 573: runs whose registers said they can't be one draw, so nothing was prepared to find out
+	ForjaAbPassLearned, // 573: times a set of registers was (still) found so
+	ForjaAbPassWrong, // 573: runs that did join after their registers had been set aside
+	ForjaAbPassAlone, // 573: runs of a single piece, drawn from their own buffers
 	ForjaAbPassCount
 };
+extern std::atomic<bool> g_forja_gs_ab_regs; // 573: /data/ForjaSX2/vm-gs-firma-no turns both off
+extern std::atomic<bool> g_forja_gs_ab_passes_auto; // 571: [Forja] GSABPorPasadas = 5, ps4/vm/HostVM.cpp turns the next one on when it's needed
+extern std::atomic<bool> g_forja_gs_ab_passes_ceiling; // 571: it just came on by itself: the cycle skip takes a ceiling too (ps4/vm/main.cpp)
 extern std::atomic<int> g_forja_gs_ab_passes; // [Forja] GSABPorPasadas: 0 off, 1 on, 2 (lab) without the exact blend of the joined second pass
 extern u64 g_forja_ab_pass_n[ForjaAbPassCount]; // only the thread that draws touches them
 

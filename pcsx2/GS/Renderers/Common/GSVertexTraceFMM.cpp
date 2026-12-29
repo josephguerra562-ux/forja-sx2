@@ -10,7 +10,7 @@ class CURRENT_ISA::GSVertexTraceFMM
 {
 	static constexpr GSVector4 s_minmax = GSVector4::cxpr(FLT_MAX, -FLT_MAX, 0.f, 0.f);
 
-	template <GS_PRIM_CLASS primclass, u32 iip, u32 tme, u32 fst, u32 color>
+	template <GS_PRIM_CLASS primclass, u32 iip, u32 tme, u32 fst, u32 color, bool careful = false>
 	static void FindMinMax(GSVertexTrace& vt, const void* vertex, const u16* index, int count);
 
 	template <GS_PRIM_CLASS primclass, u32 iip, u32 tme, u32 fst, u32 color>
@@ -59,7 +59,7 @@ void GSVertexTraceFMM::Populate(GSVertexTrace& vt)
 	InitUpdate(GS_SPRITE_CLASS);
 }
 
-template <GS_PRIM_CLASS primclass, u32 iip, u32 tme, u32 fst, u32 color>
+template <GS_PRIM_CLASS primclass, u32 iip, u32 tme, u32 fst, u32 color, bool careful>
 void GSVertexTraceFMM::FindMinMax(GSVertexTrace& vt, const void* vertex, const u16* index, int count)
 {
 	const GSDrawingContext* context = vt.m_state->m_context;
@@ -122,16 +122,26 @@ void GSVertexTraceFMM::FindMinMax(GSVertexTrace& vt, const void* vertex, const u
 				stq0 = st.xyww(primclass == GS_SPRITE_CLASS ? stq1 : stq0);
 				stq1 = st.zwww(stq1);
 
-				const GSVector4i nan0 = GSVector4i::cast(stq0 != stq0);
-				const GSVector4i nan1 = GSVector4i::cast(stq1 != stq1);
+				if constexpr (!careful)
+				{
+					// 574 in the app: with no NaN, the plain minimum and maximum. If there is one, it starts over the other way.
+					tnan |= GSVector4i(_mm_castps_si128(_mm_cmpunord_ps(stq0.m, stq1.m)));
+					tmin = tmin.min(stq0).min(stq1);
+					tmax = tmax.max(stq0).max(stq1);
+				}
+				else
+				{
+					const GSVector4i nan0 = GSVector4i::cast(stq0 != stq0);
+					const GSVector4i nan1 = GSVector4i::cast(stq1 != stq1);
 
-				// Only update entries that are not NaN.
-				tmin = tmin.blend32(tmin.min(stq0), GSVector4::cast(~nan0));
-				tmin = tmin.blend32(tmin.min(stq1), GSVector4::cast(~nan1));
-				tmax = tmax.blend32(tmax.max(stq0), GSVector4::cast(~nan0));
-				tmax = tmax.blend32(tmax.max(stq1), GSVector4::cast(~nan1));
+					// Only update entries that are not NaN.
+					tmin = tmin.blend32(tmin.min(stq0), GSVector4::cast(~nan0));
+					tmin = tmin.blend32(tmin.min(stq1), GSVector4::cast(~nan1));
+					tmax = tmax.blend32(tmax.max(stq0), GSVector4::cast(~nan0));
+					tmax = tmax.blend32(tmax.max(stq1), GSVector4::cast(~nan1));
 
-				tnan |= nan0 | nan1;
+					tnan |= nan0 | nan1;
+				}
 			}
 			else
 			{
@@ -202,6 +212,12 @@ void GSVertexTraceFMM::FindMinMax(GSVertexTrace& vt, const void* vertex, const u
 	else
 	{
 		pxAssertRel(0, "Bad n value");
+	}
+
+	if constexpr (tme && !fst && !careful)
+	{
+		if (tnan.mask() != 0) [[unlikely]]
+			return FindMinMax<primclass, iip, tme, fst, color, true>(vt, vertex, index, count);
 	}
 
 	GSVector4 o(context->XYOFFSET);

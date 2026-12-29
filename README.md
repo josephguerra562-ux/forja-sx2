@@ -244,7 +244,7 @@ The [first successful hosted build using SDK v2](https://github.com/Phoenixx1202
 | fmt, fast_float, SimpleIni, RapidYAML | Formatting and configuration/data parsing |
 | Xbyak, cpuinfo | x86 code generation and CPU support |
 | Chaos Compiler Collection | Core symbol/debug information support |
-| rcheevos headers | Core compatibility declarations; not an advertised achievements service |
+| rcheevos (MIT, RetroAchievements.org) | RetroAchievements client: login, achievement logic and unlock requests. Casual mode only, and off until you sign in |
 | Python standard library | PC debug server, telemetry, HTTP and FTP |
 
 Only the source/header subset required by this PS4 target is included for some dependencies. Their presence does not mean every upstream feature is enabled. Original licenses and notices remain alongside the dependency files.

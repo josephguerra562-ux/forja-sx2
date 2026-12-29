@@ -663,6 +663,8 @@ __fi void _cpuEventTest_Shared()
 #endif
 	OrbisPrefetchEventLines(); // vk-285-98
 	eeEventTestIsActive = true;
+	if (ForjaParejo::g_anota) [[unlikely]]
+		ForjaParejo::Anota(0);
 	if (ForjaIop::EnHilo()) [[unlikely]] // 336 in the app
 		ForjaIop::EmpezarRevision();
 	if (g_forja_ev_why_on.load(std::memory_order_relaxed)) // 206 in the app: what asked for this one

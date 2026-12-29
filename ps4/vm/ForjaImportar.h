@@ -14,12 +14,14 @@ namespace ForjaImportar
 {
 	inline constexpr const char* CardsFolder = "/data/ForjaSX2/memcards";
 	inline constexpr const char* DropFolder = "/data/ForjaSX2/partidas"; // for those who bring them by FTP
-	inline constexpr size_t BackupsKept = 5; // of each card, the last ones
+	inline constexpr size_t BackupsKept = 10; // of each card, the last ones (8 MB each); five were few for who replaced a save and wants it back
 	constexpr size_t PlayedKept = 3; // and, since Forja was opened, those with what was played between imports
 
 	// By its name, what the folders' list shows: a save, a whole card, or something compressed (that the player has to take out first).
 	bool IsSaveName(const std::string& name);
 	bool IsArchiveName(const std::string& name);
+	// A copy that Import made: of which card (0 or 1), its number (the higher the newer) and when, to show.
+	bool IsBackupName(const std::string& name, int& slot, unsigned& number, std::string& when);
 
 	ForjaPartidas::Fallo Read(const std::string& path, std::vector<ForjaPartidas::Partida>& saves, bool& is_card);
 
@@ -32,6 +34,7 @@ namespace ForjaImportar
 	};
 	Card Look(const std::string& card, const std::string& folder);
 
-	// card: its name in CardsFolder ("Mcd001.ps2"). backup: the name of the copy of the card as it was (empty if there was no card).
-	ForjaPartidas::Fallo Import(const std::string& card, const ForjaPartidas::Partida& save, bool replace, std::string& backup);
+	// card: its name in CardsFolder ("Mcd001.ps2"). from: the file the save comes from; if it's one of the copies, it isn't thrown away now.
+	// backup: the name of the copy of the card as it was (empty if there was no card).
+	ForjaPartidas::Fallo Import(const std::string& card, const ForjaPartidas::Partida& save, bool replace, const std::string& from, std::string& backup);
 } // namespace ForjaImportar

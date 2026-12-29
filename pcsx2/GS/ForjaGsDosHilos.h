@@ -12,6 +12,8 @@
 // must be the same); 4 the renderer draws from the packets, in the same thread; 2 two threads; 3 A/B by windows (HostVM.cpp, 0 and 2 in turns).
 #pragma once
 
+#include "ForjaGsDosCuentas.h"
+
 #include "common/Pcsx2Defs.h"
 
 #include <atomic>
@@ -51,7 +53,6 @@ namespace ForjaGsDos
 	// draw's vertex trace (GSVertexTrace::Update, ~5 % of the back's time in Shadow of the Colossus) and sends it in the packet. 0 off,
 	// 1 the back works it out too and compares (its own is used), 2 on (the first 4,096 and then 1 in 256 compared; a difference: 1).
 	extern std::atomic<int> g_trace;
-	extern unsigned long long g_trace_checked, g_trace_wrong, g_trace_taken; // the back's
 	unsigned long long QueueLeft(); // 356: bytes of packets not run yet
 
 	// GIF packets, with g_mode != 0, from the thread reading the MTGS ring (path 0 to 3, as GSState::Transfer).

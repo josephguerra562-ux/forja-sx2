@@ -42,6 +42,7 @@ public:
 		ForjaClutSlotShift = 3
 	};
 	u8 m_forja_role = ForjaNone;
+	const GSVertexTrace::ForjaResult* m_forja_ab_trace[2] = {}; // 573: and of each slot of a run drawn whole by passes (ForjaAbFlush)
 	const GSVertexTrace::ForjaResult* m_forja_trace = nullptr; // 378 in the app, "Traza delante": the front's vertex trace of this draw
 	bool m_forja_quiet = false; // the front while comparing: the renderer already counted for the meters
 	u32 m_forja_clut_note = 0;
@@ -59,6 +60,49 @@ public:
 	void ForjaRunDraw(const void* packet);
 	bool ForjaTraceTake(); // 378 in the app
 	void ForjaRunClut(const void* packet);
+	bool ForjaSkipClut(const void* packet, const void* next); // 573
+
+	// 574 in the app, "Vértices por lotes" (ForjaLotes.inl): what each turn of a PACKED packet of vertices brings.
+	struct ForjaFormat
+	{
+		u64 regs;
+		u8 of; // the registers of the list
+		u8 nreg, times; // and the turn that repeats in it
+		s8 st, rgba, uv, fog, xyz; // where each one is
+		bool has_st, has_rgba, has_uv, has_fog, f2, good, fast;
+	};
+	typedef void (GSState::*ForjaVerticesFn)(const GIFPackedReg* RESTRICT r, u32 n, const ForjaFormat& f);
+	static bool ForjaFormatOf(u64 regs, u32 nreg, ForjaFormat& f);
+	bool ForjaNothingToCut() const;
+	bool ForjaNoAutoFlush(u32 prim); // 575 in the app
+	void ForjaDrawBegins();
+	template <u32 prim, bool native, bool f2, bool has_uv, bool has_fog, bool nan, u32 step>
+	const GIFPackedReg* ForjaTriangles(const GIFPackedReg* RESTRICT r, const GIFPackedReg* r_end);
+	template <bool native, bool f2, bool has_uv, bool has_fog, bool nan, u32 step>
+	const GIFPackedReg* ForjaStrip(const GIFPackedReg* RESTRICT r, const GIFPackedReg* r_end);
+	template <u32 prim, bool native, bool f2, bool has_uv, bool has_fog, bool nan, u32 step>
+	static constexpr auto ForjaLoop()
+	{
+		if constexpr (prim == GS_TRIANGLESTRIP)
+			return &GSState::ForjaStrip<native, f2, has_uv, has_fog, nan, step>;
+		else
+			return &GSState::ForjaTriangles<prim, native, f2, has_uv, has_fog, nan, step>;
+	}
+	template <u32 prim, bool nan>
+	bool ForjaBatch(const GIFPackedReg* RESTRICT r, u32 n, const ForjaFormat& f, bool checks);
+	template <u32 prim, bool auto_flush, bool f2>
+	void ForjaVertices(const GIFPackedReg* RESTRICT r, u32 n, const ForjaFormat& f);
+	// CheckWriteOverlap: the blocks that a rectangle takes, for the last ones asked (0 and 1 the transfer's, the rest the waiting draw's).
+	struct ForjaSpan
+	{
+		u64 key;
+		u32 start, end;
+		GSVector4i rect;
+	};
+	ForjaSpan m_forja_spans[16] = {};
+	ForjaFormat m_forja_format = {}; // the last one, nearly always the same
+	ForjaVerticesFn m_fpForjaVertices[8][2] = {};
+	ForjaVerticesFn m_fpForjaVerticesNow[2] = {}; // the current primitive's, by UpdateVertexKick; none, as the handlers, from ResetHandlers to the next PRIM
 	void ForjaRunTransfer(const void* packet);
 	GSPixelOffset4* ForjaFzb4(const GSDrawingContext& ctx);
 
@@ -615,6 +659,9 @@ public:
 	bool m_forja_ab_both_iip = false;
 	bool m_forja_ab_no_overlap = false; // 547: a joined second pass, one fragment a pixel (ForjaAbFlush, PrimitiveOverlap)
 	int m_forja_ab_submit_why = 0;
+	u64 ForjaAbRegsKey() const; // 573
+	bool ForjaAbGoesByPasses() const; // 573
+	bool ForjaAbAloneAsIs() const; // 573
 	bool m_forja_ab_alpha_rec = false, m_forja_ab_alpha_ovr = false;
 	u32 m_forja_ab_alpha_pass = 0;
 	int m_forja_ab_talpha[2][2] = {};
@@ -687,6 +734,7 @@ public:
 	virtual void InvalidateLocalMem(const GIFRegBITBLTBUF& BITBLTBUF, const GSVector4i& r, bool clut = false) {}
 
 	virtual void Move();
+	bool m_forja_move_memory_only = false; // 569 in the app: Move() writes the GS's memory and nothing else hears of it
 
 	GSVector4i GetTEX0Rect(const GSDrawingContext& prev_ctx);
 	void CheckWriteOverlap(bool req_write, bool req_read);

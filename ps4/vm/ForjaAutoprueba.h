@@ -224,7 +224,7 @@ namespace ForjaAutotest
 			// The last '/' splits it: sections have one too (EmuCore/GS).
 			const size_t last = name.rfind('/');
 			IniKey key{Trim(name.substr(0, last)), Trim(name.substr(last + 1)), value};
-			if (key.section.empty() || key.key.empty() || equals == std::string::npos || value.size() > 200)
+			if (key.section.empty() || key.key.empty() || equals == std::string::npos || value.size() > 900)
 			{
 				why = "an option's section, key or value is missing: " + option.substr(0, 60);
 				return false;

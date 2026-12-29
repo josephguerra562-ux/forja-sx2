@@ -25,3 +25,4 @@ namespace UPnP
 
 // Small PS4 system notification (top-left bubble), used for room events the player has to see.
 void ForjaNotify(const std::string& message);
+void ForjaNotify(const std::string& message, const char* logged_as); // logged_as: what the log says, when the message has the name of a player

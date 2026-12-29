@@ -12,6 +12,7 @@
 
 #include "Achievements.h"
 #include "Config.h"
+#include "ForjaParejo.h" // 568 in the app
 #include "GameDatabase.h"
 #include "Host.h"
 #include "IopMem.h"
@@ -335,20 +336,30 @@ std::string Patch::GetPnachTemplate(const std::string_view serial, u32 crc, bool
 std::vector<std::string> Patch::FindPatchFilesOnDisk(const std::string_view serial, u32 crc, bool cheats, bool all_crcs)
 {
 	FileSystem::FindResultsArray files;
-	FileSystem::FindFiles(cheats ? EmuFolders::Cheats.c_str() : EmuFolders::Patches.c_str(),
-		GetPnachTemplate(serial, crc, true, true, all_crcs).c_str(),
-		FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
-
 	std::vector<std::string> ret;
+	// 568 in the app, "Parejo": only the package's (below), the same in every console. A file with no [group] turns itself on, asked for or not.
+	const bool only_package = ForjaParejo::Pedido();
+	if (only_package && cheats)
+		return ret;
+	if (!only_package)
+	{
+		FileSystem::FindFiles(cheats ? EmuFolders::Cheats.c_str() : EmuFolders::Patches.c_str(),
+			GetPnachTemplate(serial, crc, true, true, all_crcs).c_str(),
+			FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
+	}
+
 	ret.reserve(files.size());
 
 	for (FILESYSTEM_FIND_DATA& fd : files)
 		ret.push_back(std::move(fd.FileName));
 
 	// and patches without serials
-	FileSystem::FindFiles(cheats ? EmuFolders::Cheats.c_str() : EmuFolders::Patches.c_str(),
-		GetPnachTemplate(serial, crc, false, true, false).c_str(), FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES,
-		&files);
+	if (!only_package)
+	{
+		FileSystem::FindFiles(cheats ? EmuFolders::Cheats.c_str() : EmuFolders::Patches.c_str(),
+			GetPnachTemplate(serial, crc, false, true, false).c_str(), FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES,
+			&files);
+	}
 	ret.reserve(ret.size() + files.size());
 	for (FILESYSTEM_FIND_DATA& fd : files)
 		ret.push_back(std::move(fd.FileName));
@@ -361,7 +372,8 @@ std::vector<std::string> Patch::FindPatchFilesOnDisk(const std::string_view seri
 		// Forja SX2 (compilation 44): the settings center's copy (centro/parches, from the project's GitHub) before the
 		// package's, so its groups are the ones used when both have the same name.
 		const std::string center = Path::Combine(EmuFolders::DataRoot, "centro/parches");
-		if (!g_forja_build_casa) // 159 in the app
+		files.clear();
+		if (!g_forja_build_casa && !only_package) // 159 in the app
 			FileSystem::FindFiles(center.c_str(), GetPnachTemplate(serial, crc, true, true, all_crcs).c_str(),
 				FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
 		for (FILESYSTEM_FIND_DATA& fd : files)

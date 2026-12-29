@@ -34,11 +34,15 @@
 #include "IconsPromptFont.h"
 #include "fmt/format.h"
 #include "rc_client.h"
+#if defined(PCSX2_PS4_VM_BOOT)
+#include "ps4/vm/ForjaLogros.h" // Forja SX2, 570 in the app: the requests, the badges and the notices of the PS4
+#endif
 
 #include <algorithm>
 #include <array>
 #include <cstdarg>
 #include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <limits>
 #include <map>
@@ -245,6 +249,25 @@ namespace Achievements
 	static std::vector<LeaderboardTrackerIndicator> s_active_leaderboard_trackers;
 	static std::vector<AchievementChallengeIndicator> s_active_challenge_indicators;
 	static std::optional<AchievementProgressIndicator> s_active_progress_indicator;
+
+#if defined(PCSX2_PS4_VM_BOOT)
+	// Forja SX2 (570 in the app): how the last login and the last search of the game went, to say it in the menu and to ask again when it was the
+	// network's fault.
+	static int s_forja_login = RC_OK, s_forja_load = RC_OK;
+	static constexpr u32 FORJA_WARNING_ID = 101000001; // rc_client.c, RC_CLIENT_ACHIEVEMENT_WARNING_ID: a notice of the server, not an achievement
+	static int s_forja_http = 0; // the last answer's: an achievement's doesn't say more than "failed"
+	static Common::Timer s_forja_retry;
+	static bool s_forja_unsent = false; // one failed and is waiting to be sent again
+	static int s_forja_awards = 0; // on their way
+	static bool ForjaRefused(int result) { return result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN || result == RC_ACCESS_DENIED; }
+	static void ForjaRetry();
+	static ForjaLogros::Resumen ForjaSummary();
+	static void ForjaNotice(ForjaLogros::Aviso notice)
+	{
+		if (MTGS::IsOpen())
+			MTGS::RunOnGSThread([notice = std::move(notice)]() { ForjaLogros::Avisar(notice); });
+	}
+#endif
 } // namespace Achievements
 
 
@@ -346,6 +369,10 @@ std::string Achievements::GetGameHash(const std::string& elf_path)
 
 void Achievements::DownloadImage(std::string url, std::string cache_filename)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaLogros::PedirIcono(cache_filename, url); // on its own thread: nothing of the game waits for a picture
+	return;
+#endif
 	auto callback = [cache_filename = std::move(cache_filename)](s32 status_code, const std::string& content_type, HTTPDownloader::Request::Data data) {
 		if (status_code != HTTPDownloader::HTTP_STATUS_OK)
 			return;
@@ -478,7 +505,13 @@ bool Achievements::Initialize()
 
 	if (!username.empty() && !api_token.empty())
 	{
+#if defined(PCSX2_PS4_VM_BOOT)
+		Console.WriteLn("Achievements: Attempting login..."); // the name stays out of the log: players send it in their reports
+		s_forja_login = s_forja_load = RC_OK;
+		s_forja_retry.Reset();
+#else
 		Console.WriteLn("Achievements: Attempting login with user '%s'...", username.c_str());
+#endif
 		s_login_request =
 			rc_client_begin_login_with_token(s_client, username.c_str(), api_token.c_str(), ClientLoginWithTokenCallback, nullptr);
 	}
@@ -538,12 +571,22 @@ bool Achievements::CreateClient(rc_client_t** client, std::unique_ptr<HTTPDownlo
 
 void Achievements::DestroyClient(rc_client_t** client, std::unique_ptr<HTTPDownloader>* http)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	// An achievement won just before leaving still goes; a dead network doesn't hold the exit, and nothing else is worth the wait.
+	if (!(*http)->WaitForAllRequests(s_forja_awards > 0 ? 4.0f : 0.0f))
+		(*http)->CancelAllRequests();
+#else
 	(*http)->WaitForAllRequests();
+#endif
 
 	rc_client_destroy(*client);
 	*client = nullptr;
 
 	http->reset();
+#if defined(PCSX2_PS4_VM_BOOT)
+	s_forja_unsent = false;
+	s_forja_awards = 0;
+#endif
 }
 
 void Achievements::UpdateNotificationPosition()
@@ -715,6 +758,12 @@ void Achievements::EnsureCacheDirectoriesExist()
 
 void Achievements::ClientMessageCallback(const char* message, const rc_client_t* client)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	// The player's name, or the server's answer as it came: neither goes in a log that players send in their reports.
+	for (const char* const word : {"logged in", "log in", "Logging", "Login failed", "Token", "JSON"})
+		if (std::strstr(message, word))
+			return;
+#endif
 	Console.WriteLn("Achievements: %s", message);
 }
 
@@ -749,7 +798,13 @@ uint32_t Achievements::ClientReadMemory(uint32_t address, uint8_t* buffer, uint3
 void Achievements::ClientServerCall(
 	const rc_api_request_t* request, rc_client_server_callback_t callback, void* callback_data, rc_client_t* client)
 {
-	HTTPDownloader::Request::Callback hd_callback = [callback, callback_data](s32 status_code, const std::string& content_type, HTTPDownloader::Request::Data data)
+#if defined(PCSX2_PS4_VM_BOOT)
+	const bool award = request->post_data && std::strstr(request->post_data, "r=awardachievement");
+	s_forja_awards += award;
+#else
+	constexpr bool award = false;
+#endif
+	HTTPDownloader::Request::Callback hd_callback = [callback, callback_data, award](s32 status_code, const std::string& content_type, HTTPDownloader::Request::Data data)
 	{
 		const bool is_error = (status_code <= 0);
 		const bool is_retryable =
@@ -766,7 +821,15 @@ void Achievements::ClientServerCall(
 		rr.body_length = data.size();
 		rr.body = reinterpret_cast<const char*>(data.data());
 
+#if defined(PCSX2_PS4_VM_BOOT)
+		s_forja_http = status_code;
+		s_forja_awards -= award; // the client may send it again at once, from the callback
+#endif
 		callback(&rr, callback_data);
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (award)
+			ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+#endif
 	};
 
 	HTTPDownloader* http = static_cast<HTTPDownloader*>(rc_client_get_userdata(client));
@@ -815,6 +878,9 @@ void Achievements::FrameUpdate()
 #endif
 
 	auto lock = GetLock();
+#if defined(PCSX2_PS4_VM_BOOT)
+	const Common::Timer::Value forja_start = Common::Timer::GetCurrentValue();
+#endif
 
 	s_http_downloader->PollRequests();
 
@@ -824,8 +890,106 @@ void Achievements::FrameUpdate()
 	else
 		rc_client_idle(s_client);
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	{
+		// What it takes of the game's thread: said after a minute, and then every ten.
+		static u32 s_frames = 0;
+		static double s_total = 0, s_worst = 0;
+		const double us = Common::Timer::ConvertValueToNanoseconds(Common::Timer::GetCurrentValue() - forja_start) / 1000.0;
+		s_total += us;
+		s_worst = std::max(s_worst, us);
+		if (++s_frames == 3000 || s_frames % 30000 == 0)
+			Console.WriteLn("Achievements: %.0f us per frame (%.0f at worst) in %u frames", s_total / s_frames, s_worst, s_frames);
+	}
+	ForjaRetry(); // rich presence goes with rcheevos' own ping; here nobody else reads it
+#else
 	UpdateRichPresence(lock);
+#endif
 }
+
+#if defined(PCSX2_PS4_VM_BOOT)
+void Achievements::ForjaRetry()
+{
+	if ((s_forja_login == RC_OK && s_forja_load == RC_OK) || s_login_request || s_load_game_request || !s_forja_retry.ResetIfSecondsPassed(45.0))
+		return;
+	if (s_forja_login != RC_OK)
+	{
+		if (ForjaRefused(s_forja_login))
+			return;
+		const std::string username = Host::GetBaseStringSettingValue("Achievements", "Username");
+		const std::string api_token = Host::GetStringSettingValue("Achievements", "Token");
+		s_login_request = rc_client_begin_login_with_token(s_client, username.c_str(), api_token.c_str(), ClientLoginWithTokenCallback, nullptr);
+	}
+	else if (s_forja_load != RC_NO_GAME_LOADED && VMManager::HasValidVM())
+		BeginLoadGame();
+}
+
+ForjaLogros::Resumen Achievements::ForjaSummary()
+{
+	return {s_game_summary.num_unlocked_achievements, s_game_summary.num_core_achievements, s_game_summary.points_unlocked, s_game_summary.points_core};
+}
+
+ForjaLogros::Estado Achievements::ForjaState(ForjaLogros::Resumen& summary, std::string& game)
+{
+	using ForjaLogros::Estado;
+	const auto lock = GetLock();
+	summary = {};
+	game.clear();
+	if (!IsActive())
+		return ForjaLogros::g_apagado;
+	if (s_forja_login != RC_OK && !s_login_request)
+		return ForjaRefused(s_forja_login) ? Estado::Vencida : Estado::SinRed;
+	if (s_login_request || s_load_game_request)
+		return Estado::Conectando;
+	if (!HasActiveGame())
+		return s_forja_load == RC_OK || s_forja_load == RC_NO_GAME_LOADED ? Estado::NoReconocido : Estado::SinRed;
+	summary = ForjaSummary();
+	game = s_game_title;
+	return s_has_achievements && summary.total > 0 ? Estado::Listo : Estado::SinLogros;
+}
+
+bool Achievements::ForjaUnsent()
+{
+	const auto lock = GetLock();
+	return IsActive() && (s_forja_unsent || s_forja_awards > 0);
+}
+
+std::vector<ForjaLogros::Logro> Achievements::ForjaList()
+{
+	std::vector<ForjaLogros::Logro> out;
+	const auto lock = GetLock();
+	if (!IsActive() || !HasActiveGame())
+		return out;
+	rc_client_achievement_list_t* const list =
+		rc_client_create_achievement_list(s_client, RC_CLIENT_ACHIEVEMENT_CATEGORY_CORE, RC_CLIENT_ACHIEVEMENT_LIST_GROUPING_LOCK_STATE);
+	if (!list)
+		return out;
+	for (const bool won : {false, true}) // the ones left first
+		for (u32 b = 0; b < list->num_buckets; b++)
+			for (u32 i = 0; i < list->buckets[b].num_achievements; i++)
+			{
+				const rc_client_achievement_t* const a = list->buckets[b].achievements[i];
+				if (a->id >= FORJA_WARNING_ID || (a->state == RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED || a->unlocked != 0) != won)
+					continue;
+				ForjaLogros::Logro& one = out.emplace_back();
+				one.id = a->id;
+				one.titulo = a->title ? a->title : "";
+				one.detalle = a->description ? a->description : "";
+				one.puntos = a->points;
+				one.ganado = won;
+				if (!won)
+					one.avance = a->measured_progress;
+				if (a->badge_name[0])
+				{
+					one.icono = Path::Combine(s_image_directory, TinyString::from_format("achievement_{}{}.png", a->badge_name, won ? "" : "_lock"));
+					if (const char* const url = won ? a->badge_url : a->badge_locked_url)
+						one.icono_url = url;
+				}
+			}
+	rc_client_destroy_achievement_list(list);
+	return out;
+}
+#endif
 
 void Achievements::ClientEventHandler(const rc_client_event_t* event, rc_client_t* client)
 {
@@ -972,7 +1136,13 @@ void Achievements::IdentifyGame(u32 disc_crc, u32 crc)
 	if (s_game_crc == crc_to_use)
 		return;
 
-	const std::string game_hash = GetGameHash(booted_elf ? VMManager::GetCurrentELF() : VMManager::GetDiscELF());
+	std::string game_hash = GetGameHash(booted_elf ? VMManager::GetCurrentELF() : VMManager::GetDiscELF());
+#if defined(PCSX2_PS4_VM_BOOT)
+	// Another disc of the same game is in, and what runs is the first one's: its executable isn't in this disc. The list asked for now (they
+	// have just been turned on) is this disc's.
+	if (game_hash.empty() && booted_elf)
+		game_hash = GetGameHash(VMManager::GetDiscELF());
+#endif
 	if (s_game_hash == game_hash)
 		return;
 
@@ -1032,7 +1202,16 @@ void Achievements::BeginLoadGame()
 
 void Achievements::ClientLoadGameCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (result == RC_ABORTED) // the search before this one (the disc's, then the login's): the handle is the new one's by now
+		return;
+#endif
 	s_load_game_request = nullptr;
+#if defined(PCSX2_PS4_VM_BOOT)
+	s_forja_load = result == RC_LOGIN_REQUIRED ? RC_OK : result;
+	s_forja_retry.Reset();
+	ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+#endif
 
 	if (result == RC_NO_GAME_LOADED)
 	{
@@ -1135,6 +1314,10 @@ void Achievements::ClearGameHash()
 
 void Achievements::DisplayAchievementSummary()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaNotice({"achievement_summary", "RetroAchievements", s_game_title, ForjaLogros::TextoResumen(ForjaSummary()), s_game_icon, 6.0f, 0});
+	return;
+#endif
 	if (EmuConfig.Achievements.Notifications)
 	{
 		std::string title;
@@ -1202,6 +1385,16 @@ void Achievements::HandleUnlockEvent(const rc_client_event_t* event)
 	Console.WriteLn("Achievements: Achievement %s (%u) for game %u unlocked", cheevo->title, cheevo->id, s_game_id);
 	UpdateGameSummary();
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (cheevo->id >= FORJA_WARNING_ID) // what the server tells the player, as an achievement: nothing was won
+	{
+		ForjaNotice({"achievement_warning", "RetroAchievements", cheevo->title, cheevo->description, {}, 12.0f, 0});
+		return;
+	}
+	ForjaNotice({fmt::format("achievement_unlock_{}", cheevo->id), ForjaLogros::TextoGanado(cheevo->points), cheevo->title, cheevo->description,
+		GetAchievementBadgePath(cheevo, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED), 7.0f, 0});
+	ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+#else
 	if (EmuConfig.Achievements.Notifications)
 	{
 		std::string title;
@@ -1218,6 +1411,7 @@ void Achievements::HandleUnlockEvent(const rc_client_event_t* event)
 					std::move(title), std::move(summary), std::move(badge_path));
 			});
 	}
+#endif
 	Achievements::PlayAchievementSound(EmuConfig.Achievements.UnlockSound, EmuConfig.Achievements.UnlockSoundName, DEFAULT_UNLOCK_SOUND_NAME);
 }
 
@@ -1225,6 +1419,10 @@ void Achievements::HandleGameCompleteEvent(const rc_client_event_t* event)
 {
 	Console.WriteLn("Achievements: Game %u complete", s_game_id);
 	UpdateGameSummary();
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaNotice({"achievement_mastery", ForjaLogros::TextoCompleto(), s_game_title, ForjaLogros::TextoResumen(ForjaSummary()), s_game_icon, 12.0f, 0});
+	return;
+#endif
 
 	if (EmuConfig.Achievements.Notifications)
 	{
@@ -1250,6 +1448,14 @@ void Achievements::HandleSubsetCompleteEvent(const rc_client_event_t* event)
 	const rc_client_subset_t* subset = event->subset;
 	Console.WriteLn("Achievements: Subset '%s' (%u) complete", subset->title, subset->id);
 	UpdateGameSummary();
+#if defined(PCSX2_PS4_VM_BOOT)
+	rc_client_user_game_summary_t own = {};
+	rc_client_get_user_subset_summary(s_client, subset->id, &own);
+	ForjaNotice({"achievement_subset_mastery", "RetroAchievements", subset->title,
+		ForjaLogros::TextoResumen({own.num_unlocked_achievements, own.num_core_achievements, own.points_unlocked, own.points_core}),
+		GetSubsetBadgePath(subset), 12.0f, 0});
+	return;
+#endif
 
 	if (EmuConfig.Achievements.Notifications)
 	{
@@ -1443,8 +1649,17 @@ void Achievements::HandleAchievementChallengeIndicatorHideEvent(const rc_client_
 
 void Achievements::HandleAchievementProgressIndicatorShowEvent(const rc_client_event_t* event)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	// One that counts frames changes sixty times a second: five are enough to see it move, and it isn't for the log.
+	static Common::Timer s_said;
+	static u32 s_said_id = 0;
+	if (!s_said.ResetIfSecondsPassed(0.2) && s_said_id == event->achievement->id)
+		return;
+	s_said_id = event->achievement->id;
+#else
 	DevCon.WriteLn("Achievements: Showing progress indicator: %u (%s): %s", event->achievement->id, event->achievement->title,
 		event->achievement->measured_progress);
+#endif
 
 	if (!s_active_progress_indicator.has_value())
 		s_active_progress_indicator.emplace();
@@ -1454,6 +1669,9 @@ void Achievements::HandleAchievementProgressIndicatorShowEvent(const rc_client_e
 	s_active_progress_indicator->achievement = event->achievement;
 	s_active_progress_indicator->badge_path = GetAchievementBadgePath(event->achievement, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED);
 	s_active_progress_indicator->active = true;
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaNotice({"achievement_progress", {}, event->achievement->title, event->achievement->measured_progress, s_active_progress_indicator->badge_path, 3.0f, 0});
+#endif
 }
 
 void Achievements::HandleAchievementProgressIndicatorHideEvent(const rc_client_event_t* event)
@@ -1468,6 +1686,10 @@ void Achievements::HandleAchievementProgressIndicatorHideEvent(const rc_client_e
 
 void Achievements::HandleAchievementProgressIndicatorUpdateEvent(const rc_client_event_t* event)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	HandleAchievementProgressIndicatorShowEvent(event);
+	return;
+#endif
 	DevCon.WriteLn("Achievements: Updating progress indicator: %u (%s): %s", event->achievement->id, event->achievement->title,
 		event->achievement->measured_progress);
 	s_active_progress_indicator->achievement = event->achievement;
@@ -1480,12 +1702,31 @@ void Achievements::HandleServerErrorEvent(const rc_client_event_t* event)
 		event->server_error->api ? event->server_error->api : "UNKNOWN",
 		event->server_error->error_message ? event->server_error->error_message : "UNKNOWN");
 	Console.Error("Achievements: %s", message.c_str());
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (s_forja_http == 401 || ForjaRefused(event->server_error->result)) // the session ended in the middle of the game
+	{
+		s_forja_login = RC_EXPIRED_TOKEN;
+		ForjaLogros::Vencio();
+		ForjaNotice({"achievements_network", "RetroAchievements", ForjaLogros::TextoSinEntrar(true, true), ForjaLogros::TextoSinEntrar(true, false), {}, 8.0f, 0});
+	}
+	else
+		ForjaNotice({"achievements_error", "RetroAchievements", ForjaLogros::TextoNoGuardado(),
+			event->server_error->error_message ? event->server_error->error_message : "", s_game_icon, 8.0f, 0});
+	ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+	return;
+#endif
 	Host::AddOSDMessage(std::move(message), Host::OSD_ERROR_DURATION);
 }
 
 void Achievements::HandleServerDisconnectedEvent(const rc_client_event_t* event)
 {
 	Console.Warning("Achievements: Server disconnected.");
+#if defined(PCSX2_PS4_VM_BOOT)
+	s_forja_unsent = true;
+	ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+	ForjaNotice({"achievements_network", "RetroAchievements", ForjaLogros::TextoConexion(false, true), ForjaLogros::TextoConexion(false, false), s_game_icon, 7.0f, 0});
+	return;
+#endif
 
 	MTGS::RunOnGSThread([]() {
 		if (ImGuiManager::InitializeFullscreenUI())
@@ -1499,6 +1740,12 @@ void Achievements::HandleServerDisconnectedEvent(const rc_client_event_t* event)
 void Achievements::HandleServerReconnectedEvent(const rc_client_event_t* event)
 {
 	Console.Warning("Achievements: Server reconnected.");
+#if defined(PCSX2_PS4_VM_BOOT)
+	s_forja_unsent = false;
+	ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+	ForjaNotice({"achievements_network", "RetroAchievements", ForjaLogros::TextoConexion(true, true), ForjaLogros::TextoConexion(true, false), s_game_icon, 6.0f, 0});
+	return;
+#endif
 
 	MTGS::RunOnGSThread([]() {
 		if (ImGuiManager::InitializeFullscreenUI())
@@ -1664,7 +1911,11 @@ void Achievements::LoadState(std::span<const u8> data)
 	{
 		bool was_running_idle;
 		BeginLoadingScreen("Downloading achievements data...", &was_running_idle);
+#if defined(PCSX2_PS4_VM_BOOT)
+		s_http_downloader->WaitForAllRequests(3.0f); // a slow network doesn't hold the game: its counters start again, no achievement is lost
+#else
 		s_http_downloader->WaitForAllRequests();
+#endif
 		EndLoadingScreen(was_running_idle);
 	}
 
@@ -1885,6 +2136,22 @@ void Achievements::ClientLoginWithPasswordCallback(int result, const char* error
 void Achievements::ClientLoginWithTokenCallback(int result, const char* error_message, rc_client_t* client, void* userdata)
 {
 	s_login_request = nullptr;
+#if defined(PCSX2_PS4_VM_BOOT)
+	const bool forja_first = s_forja_login == RC_OK;
+	s_forja_login = result;
+	s_forja_retry.Reset();
+	ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed);
+	if (result != RC_OK)
+	{
+		Console.Error("Achievements: login failed (%d)", result);
+		if (ForjaRefused(result))
+			ForjaLogros::Vencio();
+		if (forja_first)
+			ForjaNotice({"achievements_network", "RetroAchievements", ForjaLogros::TextoSinEntrar(ForjaRefused(result), true),
+				ForjaLogros::TextoSinEntrar(ForjaRefused(result), false), {}, 8.0f, 0});
+		return;
+	}
+#endif
 
 	if (result != RC_OK)
 	{
@@ -1893,7 +2160,9 @@ void Achievements::ClientLoginWithTokenCallback(int result, const char* error_me
 		return;
 	}
 
+#if !defined(PCSX2_PS4_VM_BOOT) // the game's own notice is enough
 	ShowLoginSuccess(client);
+#endif
 
 	if (VMManager::HasValidVM())
 		BeginLoadGame();

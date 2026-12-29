@@ -27,6 +27,7 @@
 #include <cstdio>
 
 std::atomic<int> g_forja_vu1_mano_shadow{0}; // set by ps4/vm/main.cpp
+std::atomic<bool> g_forja_vu1_save_bad{false}; // main.cpp: 574 in the app, the lab's (vm-vu1-corridas-mal)
 extern std::atomic<int> g_forja_vu1_ligero; // Gif_Unit.cpp (379 in the app)
 extern std::atomic<int> g_forja_copia_ab; // pcsx2/MTVU.cpp ("Copia A/B"): 1 on side B
 extern void (*g_forja_vu1_kick_hook)(u32 addr); // pcsx2/ForjaVU1Mano.cpp: every XGKICK of microVU's run inside a comparison
@@ -46,7 +47,7 @@ namespace ForjaShadow
 	void NoteKick(KickLog& log, const u8* mem, u32 addr) // the packet as the GIF walks it (as in ForjaVU1Mano.cpp)
 	{
 		u32 a = addr & 0x3ff, total = 0;
-		u64 h = Mix(0x2545f4914f6cdd1dull, a);
+		u64 h = Mix(0x2545f4914f6cdd1dull, a), quiet = h;
 		for (;;)
 		{
 			u64 tag[2];
@@ -59,6 +60,25 @@ namespace ForjaShadow
 				u64 q[2];
 				std::memcpy(q, mem + ((a + i) & 0x3ff) * 16, 16);
 				h = Mix(Mix(h, q[0]), q[1]);
+				const __m128i v = _mm_loadu_si128(reinterpret_cast<const __m128i*>(q)), sign = _mm_set1_epi32(0x7fffffff);
+				const __m128i nan = _mm_cmpgt_epi32(_mm_and_si128(v, sign), _mm_set1_epi32(0x7f800000));
+				if (const int which = _mm_movemask_ps(_mm_castsi128_ps(nan)); which != 0)
+				{
+					u32 w[4];
+					std::memcpy(w, q, 16);
+					for (u32 l = 0; l < 4; l++)
+					{
+						if ((which >> l & 1) == 0)
+							continue;
+						if (log.nans < KickLog::kNans)
+							log.nan[log.nans] = w[l];
+						else
+							log.more = Mix(log.more, w[l]);
+						log.nans++;
+					}
+				}
+				_mm_storeu_si128(reinterpret_cast<__m128i*>(q), _mm_or_si128(_mm_andnot_si128(nan, v), _mm_and_si128(nan, sign)));
+				quiet = Mix(Mix(quiet, q[0]), q[1]);
 			}
 			a = (a + size) & 0x3ff;
 			if (((tag[0] >> 15) & 1) != 0 || total >= 1024)
@@ -67,6 +87,7 @@ namespace ForjaShadow
 		if (log.n < 24)
 			log.each[log.n] = h;
 		log.all = Mix(log.all, h);
+		log.quiet = Mix(log.quiet, quiet);
 		log.n++;
 	}
 } // namespace ForjaShadow
@@ -104,7 +125,7 @@ namespace
 	{
 		u64 runs, hand, left; // seen with its microcode, done by hand, sent to microVU (by reason)
 		u64 reasons[kReasons];
-		u64 checked, bad, fields[fFields], other_mac, other_status, other_q;
+		u64 checked, bad, fields[fFields], other_mac, other_status, other_q, other_nan;
 		u64 check_hand, check_mvu; // ticks of the two in the comparisons
 		u64 hand_ticks, hand_n, mvu_ticks, mvu_n; // of the ones timed alone
 		u64 notes[kNotes];
@@ -127,6 +148,7 @@ namespace
 
 	alignas(64) VURegs s_copy;
 	alignas(64) u8 s_mem[0x4000];
+	alignas(64) u8 s_before[sizeof(VURegs) + 0x4000]; // what a compared run was given
 	u32 s_pick = 0x3c6ef35fu, s_calls = 0, s_logged = 0;
 	KickLog s_kicks_hand, s_kicks_mvu;
 	void NoteMvuKick(u32 addr) { NoteKick(s_kicks_mvu, VU1.Mem, addr); }
@@ -186,6 +208,9 @@ namespace
 		add(t, n);
 		n = 0;
 		t = ProgramsD(n); // 481 in the app
+		add(t, n);
+		n = 0;
+		t = ProgramsE(n); // 572 in the app
 		add(t, n);
 		printf("[vu1shadow] %u programas a mano:", s_count);
 		for (u32 i = 0; i < s_count; i++)
@@ -264,9 +289,9 @@ namespace
 				for (int f = 0, some = 0; f < fFields; f++)
 					if (s.fields[f])
 						printf("%s%s %llu", some++ ? ", " : " en ", s_field_names[f], ull(s.fields[f]));
-			printf("; toleradas: otra MAC %llu, otro estado %llu, otra Q anterior %llu | tics por corrida: a mano %.0f (%llu medidas), microVU %.0f "
+			printf("; toleradas: otra MAC %llu, otro estado %llu, otra Q anterior %llu, otro no-número %llu | tics por corrida: a mano %.0f (%llu medidas), microVU %.0f "
 				   "(%llu); en las comparadas %.0f y %.0f | ahorra %.2f %% del reloj del hilo",
-				ull(s.other_mac), ull(s.other_status), ull(s.other_q), hand, ull(s.hand_n), mvu, ull(s.mvu_n), per(s.check_hand, s.checked),
+				ull(s.other_mac), ull(s.other_status), ull(s.other_q), ull(s.other_nan), hand, ull(s.hand_n), mvu, ull(s.mvu_n), per(s.check_hand, s.checked),
 				per(s.check_mvu, s.checked), saved);
 			const u64 done = (s.hand + s.checked) - (w.hand + w.checked);
 			for (u32 n = 0, some = 0; n < kNotes; n++)
@@ -296,6 +321,54 @@ namespace
 		fflush(stdout);
 	}
 
+	// 575 in the app. A strip's last vertices also read what is behind it, and Battlefield 2 leaves small negative integers there, which are NaNs
+	// for the x86. An operation on two of them gives back its first operand's bits, and which one is first depends on how microVU gave out
+	// the registers (seen on the PS4: ffffffc9 by hand and ffffffe0 microVU, both of the same input quadword; on the PC both gave ffffffc9). true:
+	// a and b are both NaNs, and both were in the run's input: next to each other in memory (a vertex, or two in a row), or one in a register.
+	__attribute__((noinline)) bool OtherNaN(u32 a, u32 b)
+	{
+		if ((a & 0x7fffffff) <= 0x7f800000 || (b & 0x7fffffff) <= 0x7f800000)
+			return false;
+		constexpr s32 kNever = -0x10000, kNear = 128;
+		bool near = false, has_a = false, has_b = false;
+		const auto look = [&](const u8* from, u32 bytes) {
+			s32 at_a = kNever, at_b = kNever * 2;
+			for (u32 i = 0; i < bytes; i += 4)
+			{
+				u32 w;
+				std::memcpy(&w, from + i, 4);
+				w |= 0x400000; // a signaling one comes out quiet
+				const bool is_a = w == (a | 0x400000), is_b = w == (b | 0x400000);
+				if (!is_a && !is_b)
+					continue;
+				at_a = is_a ? static_cast<s32>(i) : at_a;
+				at_b = is_b ? static_cast<s32>(i) : at_b;
+				near |= std::abs(at_a - at_b) <= kNear;
+			}
+			has_a |= at_a >= 0;
+			has_b |= at_b >= 0;
+		};
+		const VURegs& in = *reinterpret_cast<const VURegs*>(s_before);
+		look(reinterpret_cast<const u8*>(&in.VF), sizeof(in.VF));
+		look(reinterpret_cast<const u8*>(&in.ACC), sizeof(in.ACC));
+		const bool some = has_a || has_b;
+		look(s_before + sizeof(VURegs), 0x4000);
+		return near || (some && has_a && has_b);
+	}
+
+	// The packets sent, when they aren't the same bytes: whether each word that differs is one of those pairs. (A packet that the same run wrote
+	// over afterwards is only here, not in what the memory's comparison sees.)
+	bool KicksOtherNaN()
+	{
+		const KickLog &a = s_kicks_hand, &b = s_kicks_mvu;
+		if (a.quiet != b.quiet || a.nans != b.nans || a.more != b.more)
+			return false;
+		for (u32 i = 0; i < std::min(a.nans, KickLog::kNans); i++)
+			if (a.nan[i] != b.nan[i] && !OtherNaN(a.nan[i], b.nan[i]))
+				return false;
+		return true;
+	}
+
 	// The run by hand (on s_copy and s_mem) against microVU's (on VU1). true: the same.
 	bool Compare(Entry& e, const Run& r)
 	{
@@ -306,8 +379,13 @@ namespace
 				LogBad(e, f, r, idx, a, b);
 			wrong[f] = true;
 		};
+		u32 nans = 0;
 		const auto same = [&](Field f, int idx, u32 a, u32 b) {
-			if (a != b)
+			if (a == b)
+				return;
+			if ((f == fMem || f == fVF || f == fACC) && OtherNaN(a, b))
+				nans++;
+			else
 				mark(f, idx, a, b);
 		};
 		if (std::memcmp(s_mem, VU1.Mem, 0x4000) != 0)
@@ -346,6 +424,8 @@ namespace
 		same(fKick, 0, r.kick_vi & 0xffff, ForjaVU1ManoKickVI() & 0xffff);
 		if (s_kicks_hand.n != s_kicks_mvu.n)
 			mark(fKick, 100, s_kicks_hand.n, s_kicks_mvu.n);
+		else if (s_kicks_hand.all != s_kicks_mvu.all && KicksOtherNaN())
+			nans++;
 		else if (s_kicks_hand.all != s_kicks_mvu.all)
 		{
 			u32 k = 0;
@@ -361,6 +441,7 @@ namespace
 				any = true;
 			}
 		s.bad += any;
+		s.other_nan += nans != 0;
 		s.other_q += s_copy.pending_q != VU1.pending_q;
 		s.other_mac += s_copy.VI[REG_MAC_FLAG].UL != VU1.VI[REG_MAC_FLAG].UL || std::memcmp(s_copy.micro_macflags, VU1.micro_macflags, 16) != 0;
 		s.other_status += s_copy.VI[REG_STATUS_FLAG].UL != VU1.VI[REG_STATUS_FLAG].UL ||
@@ -439,6 +520,28 @@ namespace
 		return true;
 	}
 
+	// 574 in the app, the lab's (vm-vu1-corridas-mal): the inputs of the first 32 runs that came out different, each one to a file as MTVU.cpp's
+	// ForjaVU1RecordRun makes them (they hold the game's microcode: they stay on the PC).
+	__attribute__((noinline)) void SaveBad(const u8* before, u32 start, u32 top, u32 itop)
+	{
+		static u32 s_saved = 0;
+		if (s_saved >= 32)
+			return;
+		char path[96];
+		std::snprintf(path, sizeof(path), "/data/ForjaSX2/logs/vu1corridas-mal-%u.bin", s_saved++);
+		if (FILE* const f = std::fopen(path, "wb"))
+		{
+			const u32 all[2] = {1, static_cast<u32>(sizeof(VURegs))}, head[4] = {start, top, itop, 0};
+			std::fwrite("VU1RUNS1", 1, 8, f);
+			std::fwrite(all, 1, 8, f);
+			std::fwrite(head, 1, 16, f);
+			std::fwrite(before, 1, sizeof(VURegs), f);
+			std::fwrite(VU1.Micro, 1, 0x4000, f);
+			std::fwrite(before + sizeof(VURegs), 1, 0x4000, f);
+			std::fclose(f);
+		}
+	}
+
 	// A run compared: by hand on a copy, then microVU's on VU1 (the one kept). false: this doesn't do it, and microVU didn't run.
 	__attribute__((noinline)) bool CheckRun(Entry& e, u32 run_cycles, u32 top, u32 itop, int mode)
 	{
@@ -448,24 +551,30 @@ namespace
 		std::memcpy(static_cast<void*>(&s_copy), &VU1, sizeof(VURegs));
 		std::memcpy(s_mem, VU1.Mem, sizeof(s_mem));
 		s_copy.Mem = s_mem;
-		s_kicks_hand.n = s_kicks_mvu.n = 0;
-		s_kicks_hand.all = s_kicks_mvu.all = 0;
+		s_kicks_hand.Clear();
+		s_kicks_mvu.Clear();
 		const u64 t0 = __builtin_ia32_rdtsc();
 		const bool done = Hand(*e.p, s_copy, false, &s_kicks_hand, r);
 		const u64 t1 = __builtin_ia32_rdtsc();
 		if (!done)
 			return Left(e, r);
+		// What came in, for OtherNaN and SaveBad: VU1 is still as it was.
+		std::memcpy(s_before, static_cast<const void*>(&VU1), sizeof(VURegs));
+		std::memcpy(s_before + sizeof(VURegs), VU1.Mem, 0x4000);
+		const u64 t1b = __builtin_ia32_rdtsc();
 		g_forja_vu1_kick_hook = NoteMvuKick;
 		CpuVU1->Execute(run_cycles);
 		g_forja_vu1_kick_hook = nullptr;
 		const u64 t2 = __builtin_ia32_rdtsc();
 		s.checked++;
 		s.check_hand += t1 - t0;
-		s.check_mvu += t2 - t1;
+		s.check_mvu += t2 - t1b;
 		for (u32 n = 0; n < kNotes; n++)
 			s.notes[n] += r.notes[n];
 		if (!Compare(e, r))
 		{
+			if (g_forja_vu1_save_bad.load(std::memory_order_relaxed)) [[unlikely]]
+				SaveBad(s_before, e.p->start, top, itop);
 			if (!e.off && mode != 4)
 			{
 				e.off = true;
@@ -520,6 +629,14 @@ bool ForjaVU1ManoShadow(u32 run_cycles, u32 top, u32 itop, u32 start_pc)
 	}
 	// 379 in the app, "VU1 ligero": one in 4,096 of each, once 2,048 came out clean.
 	const bool light = s.checked >= 2048 && g_forja_vu1_ligero.load(std::memory_order_relaxed);
+	// 576: a program that nearly always leaves the run to microVU (paths not done by hand) would never get to kArm, and each look costs a copy of
+	// the VU1's 16 KB: then only one in 64 is looked at.
+	if (!e.armed && s.left > 64 + 4 * s.checked && (pick & 63) != 1)
+	{
+		s.left++;
+		s.reasons[kPath]++;
+		return false;
+	}
 	if (!e.armed || (pick & (light ? 4095 : (e.p->fpu ? kEvery : kEveryCopy) - 1)) == 1)
 		return CheckRun(e, run_cycles, top, itop, mode);
 	if ((pick & (light ? 4095 : 511)) == 2) // so that the log has microVU's time without the A/B

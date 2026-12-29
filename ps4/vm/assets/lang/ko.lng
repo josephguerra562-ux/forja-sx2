@@ -73,6 +73,15 @@ tr: 게임 언어
 es: Importar una partida
 tr: 세이브 가져오기
 
+es: Crear una sala
+tr: 방 만들기
+
+es: Entrar con un código
+tr: 코드로 들어가기
+
+es: Logros (RetroAchievements)
+tr: 도전 과제 (RetroAchievements)
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: 에뮬레이터 전체의 언어. X로 언어 목록을 엽니다
 
@@ -142,6 +151,15 @@ tr: 여러 언어가 있는 게임(대부분의 PAL)은 PS2의 언어를 사용�
 es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
 tr: 다운로드했거나 다른 콘솔에서 가져온 세이브를 USB 메모리에서 메모리 카드로 옮깁니다. X로 선택
 
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: 한 콘솔에서 둘 이상이 하는 게임을 친구와 각자 집에서 즐기세요: 격투, 레이싱, 협동. 게임은 직접 고릅니다
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: 친구가 준 코드를 입력하세요. 모두 같은 버전의 Forja, 같은 BIOS, 같은 게임 파일이 필요합니다
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: retroachievements.org 무료 계정으로 PS2 게임의 도전 과제를 달성하세요. X로 로그인
+
 es: El de la BIOS
 tr: BIOS 언어
 
@@ -204,6 +222,15 @@ tr: 끄기
 
 es: Elegir
 tr: 선택
+
+es: Elegir el juego
+tr: 게임 선택
+
+es: Escribirlo
+tr: 입력하기
+
+es: Entrar
+tr: 열기
 
 es: Original de Forja
 tr: Forja 오리지널
@@ -313,11 +340,11 @@ tr: 파일이 손상되었거나 불완전합니다. 다시 다운로드하세�
 es: Está vacío: no trae ninguna partida.
 tr: 비어 있습니다. 세이브가 없습니다.
 
-es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
-tr: 이 메모리 카드에 끝나지 않은 저장이 있습니다. 게임을 실행해 완료한 뒤 다시 시도하세요.
-
 es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
 tr: 이 메모리 카드는 손상되어 건드리지 않았습니다. 다른 카드를 사용해 보세요.
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: 이 메모리 카드에 끝나지 않은 저장이 있습니다. 게임을 실행해 완료한 뒤 다시 시도하세요.
 
 es: No cabe en esa memory card. Borra algo en ella o usa la otra.
 tr: 이 메모리 카드에 공간이 부족합니다. 무언가를 삭제하거나 다른 카드를 사용하세요.
@@ -346,6 +373,15 @@ tr: PS4의 폴더
 es: Para las que copias por FTP
 tr: FTP로 복사한 세이브용
 
+es: Copias de tu memory card
+tr: 메모리 카드 사본
+
+es: Las que Forja guardó antes de importar
+tr: 가져오기 전에 Forja가 저장한 사본
+
+es: Ranura %d
+tr: 슬롯 %d
+
 es: Carpeta
 tr: 폴더
 
@@ -367,9 +403,6 @@ tr: %s용: 같은 지역판 게임에서만 보입니다
 es: Memory card
 tr: 메모리 카드
 
-es: Ranura %d
-tr: 슬롯 %d
-
 es: %u KB libres
 tr: %u KB 남음
 
@@ -385,11 +418,209 @@ tr: 되돌릴 수 있도록 먼저 메모리 카드의 사본을 저장합니다
 es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
 tr: 압축 파일입니다. PC에서 열어 안에 있는 세이브를 복사하세요.
 
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: 메모리 카드 %d의 세이브를 바꿨습니다. 이전 세이브는 메모리 카드 사본에 있습니다.
+
 es: Partida importada en la memory card %d. Abre el juego y cárgala.
 tr: 메모리 카드 %d에 세이브를 가져왔습니다. 게임을 열고 불러오세요.
 
-es: Entrar
-tr: 열기
+es: Código que te devolvió tu amigo
+tr: 친구가 보내 준 코드
+
+es: Código de la sala
+tr: 방 코드
+
+es: Llamando a tu amigo...
+tr: 친구를 부르는 중...
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: 이 방의 코드가 아닙니다. 글자를 확인하세요.
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: PS2 BIOS가 없습니다: FTP로 /data/ForjaSX2/bios에 복사하세요
+
+es: 1 jugador
+tr: 1인용
+
+es: Hasta 4 jugadores
+tr: 최대 4인용
+
+es: 2 jugadores
+tr: 2인용
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: 1인용 게임입니다: 다른 게임을 고르세요.
+
+es: No se pudo leer ese juego: elige otro.
+tr: 게임을 읽을 수 없습니다: 다른 게임을 고르세요.
+
+es: El teclado de la PS4 no abrió
+tr: PS4 키보드가 열리지 않았습니다
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: 아직 안 됩니다: 다른 플레이어가 들어오고 모두 게임이 있어야 합니다.
+
+es: Crear una sala: elige el juego
+tr: 방 만들기: 게임 선택
+
+es: No hay juegos de PS2 en la biblioteca
+tr: 라이브러리에 PS2 게임이 없습니다
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: 격투 게임은 2인용이고, 더 많이 되는 게임은 콘솔 4대까지
+
+es: Abriendo la sala...
+tr: 방을 여는 중...
+
+es: Llamando a la sala...
+tr: 방을 부르는 중...
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: 안 들어가지나요? 방을 만든 사람에게 이 코드를 주세요: %s
+
+es: Quien la creó tiene que tenerla abierta
+tr: 만든 사람이 방을 열어 두어야 합니다
+
+es: Código:  %s
+tr: 코드:  %s
+
+es: Sala de %s
+tr: %s의 방
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: 인터넷이 응답하지 않습니다: 이 코드는 집 안에서만 쓸 수 있습니다
+
+es: Pásales el código a tus amigos
+tr: 친구에게 코드를 알려 주세요
+
+es: No tienes este juego: %s (%s)
+tr: 이 게임이 없습니다: %s (%s)
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: 이 게임(%s)은 다른 버전입니다: 같은 파일을 쓰세요
+
+es: %s empieza la partida
+tr: %s 님이 게임을 시작합니다
+
+es: Lugar libre
+tr: 빈자리
+
+es: (tú)
+tr: (나)
+
+es: Listo
+tr: 준비 완료
+
+es: No tiene el juego
+tr: 게임이 없음
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: 모든 콘솔에서 게임이 열립니다. 메모리 카드 없이 합니다
+
+es: Conexión buena: %d ms
+tr: 연결 좋음: %d ms
+
+es: Conexión regular: %d ms
+tr: 연결 보통: %d ms
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: 연결 느림: %d ms, 조작이 늦게 느껴집니다
+
+es: Mi amigo no logra entrar
+tr: 친구가 못 들어와요
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: 내 인터넷 환경이 까다롭습니다: 친구 화면의 코드를 입력하거나 친구가 방을 만들게 하세요
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: 친구 화면에 다른 코드가 나옵니다: 여기에 입력하세요
+
+es: Empezar
+tr: 시작
+
+es: La sala se cerró
+tr: 방이 닫혔습니다
+
+es: Volver
+tr: 돌아가기
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: 로그인하지 않았습니다. 키보드에서 R2를 누르면 입력이 확정됩니다
+
+es: No se pudo guardar: revisa el espacio libre
+tr: 저장하지 못했습니다. 남은 공간을 확인하세요
+
+es: Saliste de la cuenta en esta PS4
+tr: 이 PS4에서 로그아웃했습니다
+
+es: Tu usuario de RetroAchievements
+tr: RetroAchievements 사용자 이름
+
+es: Tu contraseña de RetroAchievements
+tr: RetroAchievements 비밀번호
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: 준비됐습니다! PS2 게임을 열고 도전 과제를 달성하세요
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: 사용자 이름 또는 비밀번호가 맞지 않습니다. 다시 시도하세요
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: RetroAchievements에 연결하지 못했습니다. PS4의 인터넷을 확인하세요
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: RetroAchievements가 제대로 응답하지 않았습니다. 나중에 다시 시도하세요
+
+es: RetroAchievements dice: %s
+tr: RetroAchievements 응답: %s
+
+es: Entrando a tu cuenta...
+tr: 계정에 로그인하는 중...
+
+es: Un momento
+tr: 잠시만요
+
+es: La PS4 habla con retroachievements.org
+tr: PS4가 retroachievements.org와 통신 중입니다
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: 무료입니다. 휴대폰이나 컴퓨터로 retroachievements.org에서 계정을 만드세요
+
+es: Entrar con mi cuenta
+tr: 내 계정으로 로그인
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: 사용자 이름을 입력한 다음 비밀번호를 입력하세요. Forja는 비밀번호를 저장하지 않습니다
+
+es: Cuenta: %s
+tr: 계정: %s
+
+es: Logros al jugar
+tr: 게임 중 도전 과제
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: PS2 게임을 열면 도전 과제를 찾습니다. 온라인 대전에서는 인정되지 않습니다
+
+es: Sonido al ganar uno
+tr: 달성 시 소리
+
+es: Dos notas cortas sobre el sonido del juego
+tr: 게임 소리 위에 짧은 음 두 개
+
+es: Salir de la cuenta
+tr: 로그아웃
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: 이 PS4의 로그인 정보를 지웁니다. 도전 과제는 계정에 남습니다
+
+es: %u puntos
+tr: %u점
+
+es: Ganado
+tr: 달성
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: 위/아래: 선택     L1 / R1: 다른 페이지     동그라미: 뒤로
 
 es: No se detectó ningún disco
 tr: 디스크가 감지되지 않았습니다
@@ -402,6 +633,9 @@ tr: 즐겨찾기한 게임이 없습니다
 
 es: Memoria interna o USB
 tr: 내부 메모리 또는 USB
+
+es: En línea
+tr: 온라인
 
 es: Ajustes de juegos (valen para todos)
 tr: 게임 설정(모든 게임에 적용)
@@ -886,9 +1120,6 @@ tr: 성능
 es: Extras
 tr: 부가 기능
 
-es: En línea
-tr: 온라인
-
 es: No tocar
 tr: 손대지 않기
 
@@ -927,9 +1158,6 @@ tr: 해상도: 1x-%ux (3x 이상은 실험 기능).   '화면'과 '성능'에서
 
 es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: L1 / R1: 다른 섹션     위/아래: 선택     왼쪽/오른쪽: 값이나 슬롯 변경
-
-es: Volver
-tr: 돌아가기
 
 es: ¿Cerrar Forja SX2?
 tr: Forja SX2를 닫을까요?
@@ -1267,11 +1495,71 @@ tr: 최대 2명
 es: Hasta 4
 tr: 최대 4명
 
+es: Auto (este juego: %s)
+tr: 자동 (이 게임: %s명)
+
 es: Jugadores en esta PS4:  < %s >
 tr: 이 PS4의 플레이어:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: 지원하는 게임을 여기서 3명이나 4명이 하려면 각자 자신의 컨트롤러와 사용자, 또는 게스트로 로그인합니다. 자동은 게임을 열 때 컨트롤러가 3개 있으면 켜집니다. 게임을 다시 시작해야 적용됩니다
+
+es: %u de %u  ·  %u puntos
+tr: %u / %u  ·  %u점
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: X를 누르면 이 게임의 도전 과제 목록과 각각의 진행 상황이 열립니다. 왼쪽이나 오른쪽을 누르면 게임을 다시 시작하지 않고 끌 수 있습니다
+
+es: sin cuenta
+tr: 계정 없음
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: 라이브러리의 온라인 > 도전 과제에서 RetroAchievements 무료 계정으로 로그인하세요
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: 꺼져 있으며 아무 자원도 쓰지 않습니다. 왼쪽이나 오른쪽을 누르면 게임을 다시 시작하지 않고 켤 수 있습니다
+
+es: no en esta partida
+tr: 이번 게임은 제외
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: 온라인 대전에서는 인정되지 않습니다. 혼자 할 때는 인정됩니다
+
+es: conectando...
+tr: 연결 중...
+
+es: Forja está buscando los logros de este juego
+tr: Forja가 이 게임의 도전 과제를 찾고 있습니다
+
+es: sin conexión
+tr: 연결 없음
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: RetroAchievements가 응답하지 않았습니다. 게임하는 동안 Forja가 다시 시도합니다
+
+es: tu sesión venció
+tr: 로그인 만료
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: 라이브러리의 온라인 > 도전 과제에서 다시 로그인하세요
+
+es: copia no reconocida
+tr: 알 수 없는 사본
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: RetroAchievements가 모르는 사본입니다. 다른 지역 버전, 번역판, 수정된 디스크에서 발생합니다
+
+es: este juego no tiene
+tr: 이 게임에는 없음
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: RetroAchievements에 아직 이 게임의 도전 과제가 없습니다
+
+es: Logros:  %s
+tr: 도전 과제:  %s
+
+es: Logros:  < %s >
+tr: 도전 과제:  < %s >
 
 es: Internet
 tr: 인터넷
@@ -1552,8 +1840,32 @@ tr: 대전이나 곡이 시작하거나 끝날 때
 es: En los videos
 tr: 동영상에서
 
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: 방이 끝났습니다. 저장하거나 설정을 바꾸려면 라이브러리에서 게임을 다시 여세요.
+
+es: Esto no se cambia durante una partida en línea
+tr: 온라인 대전 중에는 바꿀 수 없습니다
+
 es: %d/%m a las %H:%M
 tr: %m월 %d일 %H:%M
+
+es: El juego sigue solo contigo.
+tr: 이제 혼자 계속합니다.
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: 메모리 카드가 없습니다. 지금 플레이한 내용은 저장되지 않습니다.
+
+es: Esperando a %s... Círculo para salir
+tr: %s 기다리는 중... 동그라미로 나가기
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: %s 님을 기다리는 중. L3+R3: 이 사람 없이 계속하기
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: %s 님이 메뉴를 열었습니다. L3+R3: 방에서 나가 혼자 계속하기
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: %s 님을 기다리는 중. L3+R3: 방에서 나가 혼자 계속하기
 
 es: Prueba automática: paso %d de %d
 tr: 자동 테스트: %d / %d 단계
@@ -1644,9 +1956,6 @@ tr: 가상 머신 시작 중...
 
 es: Encendiendo la PlayStation 2...
 tr: 플레이스테이션 2 켜는 중...
-
-es: Listo
-tr: 준비 완료
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
 tr: 게임 %.0f / 화면 %.0f FPS (FG)
@@ -1744,9 +2053,6 @@ tr: %s 복사 중: 시작하는 중... · □로 취소
 es: sin red
 tr: 네트워크 없음
 
-es: sin conexión
-tr: 연결 없음
-
 es: no se pudo preparar la conexión
 tr: 연결을 준비할 수 없습니다
 
@@ -1839,6 +2145,105 @@ tr: SYSTEM.CNF에 PS2의 BOOT2 줄이 없습니다.
 
 es: Los datos del disco no son válidos.
 tr: 디스크 데이터가 올바르지 않습니다.
+
+es: Este juego todavía no tiene logros
+tr: 이 게임에는 아직 도전 과제가 없습니다
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: 도전 과제 %u / %u  ·  점수 %u / %u
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: 도전 과제 달성!  ·  %u점
+
+es: ¡Logro ganado!
+tr: 도전 과제 달성!
+
+es: ¡Todos los logros de este juego!
+tr: 이 게임의 모든 도전 과제 달성!
+
+es: Volvió la conexión
+tr: 연결이 돌아왔습니다
+
+es: Lo que ganaste ya está en tu cuenta
+tr: 달성한 것이 계정에 저장되었습니다
+
+es: Se fue la conexión
+tr: 연결이 끊겼습니다
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: 달성한 것은 연결이 돌아오면 전송됩니다. 아직 게임을 닫지 마세요
+
+es: Un logro no se guardó en tu cuenta
+tr: 도전 과제가 계정에 저장되지 않았습니다
+
+es: Vuelve a entrar a tu cuenta
+tr: 계정에 다시 로그인하세요
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: 로그인이 만료되었습니다. 라이브러리에서: 온라인 > 도전 과제
+
+es: Sin conexión con el servidor
+tr: 서버에 연결되지 않음
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: 게임하는 동안 Forja가 다시 시도합니다
+
+es: el otro jugador
+tr: 상대 플레이어
+
+es: Jugador %d
+tr: 플레이어 %d
+
+es: La PS4 no tiene conexión a la red.
+tr: PS4가 네트워크에 연결되어 있지 않습니다.
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: 방 코드가 아닙니다. 글자를 확인하세요.
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: 방의 Forja 버전이 다릅니다: 모두 같은 버전이 필요합니다.
+
+es: Esa sala ya está llena.
+tr: 방이 이미 가득 찼습니다.
+
+es: Los demás siguieron la partida sin ti.
+tr: 다른 사람들이 당신 없이 게임을 계속했습니다.
+
+es: Esa partida ya empezó.
+tr: 이미 시작된 게임입니다.
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: 방이 닫혔습니다: 만든 사람이 나갔거나 연결이 끊겼습니다.
+
+es: %s salió o perdió la conexión.
+tr: %s 님이 나갔거나 연결이 끊겼습니다.
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: %s 님의 게임 속도 설정이 다릅니다. Forja를 다시 시작하고 다시 해 보세요.
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: 방의 BIOS는 %s인데 내 것은 다릅니다: 모두 같아야 합니다.
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: PS2 BIOS가 서로 다릅니다: 모두 같아야 합니다.
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: %s 님의 게임 파일이 다릅니다: 모두 같은 파일을 쓰세요.
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: %s 님의 게임이 다른 메모리 모드로 열렸습니다. Forja를 다시 시작하고 다시 해 보세요.
+
+es: El juego de %s quedó en otro idioma.
+tr: %s 님의 게임이 다른 언어입니다.
+
+es: %s tardó demasiado en abrir el juego.
+tr: %s 님이 게임을 여는 데 너무 오래 걸렸습니다.
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: 게임이 서로 달라졌습니다. 라이브러리로 돌아가 모두 같은 게임 파일로 새 방을 만드세요.
+
+es: Saliste de la sala.
+tr: 방에서 나왔습니다.
 
 es: Menos efectos: sombreado de personajes
 tr: 효과 줄이기: 캐릭터 음영

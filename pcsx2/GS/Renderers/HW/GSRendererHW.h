@@ -409,8 +409,9 @@ public:
 
 	// 322 in the app (test version), "Dibujo repetido" (pcsx2/ForjaGsRepeat.h): draws that went the whole way, kept so the next draw with
 	// the same state can skip the lookups and the configuration (modes 2/3), or only be compared with it (mode 1).
-	// 340: a table of 1,024 (it was 8 per context), found by a hash of the key; nothing in it points into the texture cache.
-	static constexpr u32 kForjaRepSets = 256, kForjaRepWays = 4;
+	// 340: a table of 1,024 (it was 8 per context), found by a hash of the key; nothing in it points into the texture cache. 571: 4,096:
+	// Battlefield 2: Modern Combat threw out 6,900 a second that came back in its next frame, Need for Speed Most Wanted 650.
+	static constexpr u32 kForjaRepSets = 1024, kForjaRepWays = 4;
 	static constexpr u32 kForjaRepKeys = 18, kForjaRepRegKeys = 9; // the first ones are the registers
 	struct ForjaRepNow // this draw's
 	{
@@ -453,15 +454,15 @@ public:
 			u32 used[kForjaRepWays]; // m_forja_rep_clock when last used
 		};
 		Set sets[kForjaRepSets] = {};
-		u32 seen[2048] = {}; // states seen once: a draw is only kept the second time (most of a moving scene's never come back)
-		struct { u32 tag, tries; } no_keep[1024] = {}; // states whose draw could not be kept: tried again 1 in 16
+		u32 seen[8192] = {}; // states seen once: a draw is only kept the second time (most of a moving scene's never come back)
+		struct { u32 tag, tries; } no_keep[2048] = {}; // states whose draw could not be kept: tried again 1 in 16
 		// Registers seen, the slot + 1 of a draw kept with them, the looks since a hit, and whether their texture was a target's the last
 		// time it had to be made (then it is Draw who makes it).
-		struct { u32 tag, slot, cold, from_target; } regs[2048] = {};
+		struct { u32 tag, slot, cold, from_target; } regs[4096] = {};
 		u32 kept = 0; // slots in use
 		ForjaRepSlot slots[kForjaRepSets * kForjaRepWays];
 	};
-	std::unique_ptr<ForjaRepTable> m_forja_rep_table; // made the first time it is used (about 1 MB)
+	std::unique_ptr<ForjaRepTable> m_forja_rep_table; // made the first time it is used (about 4 MB)
 	u32 m_forja_rep_clock = 0;
 	u64 m_forja_rep_t0 = 0; // a timed draw going the whole way: the clock at its start
 	int m_forja_rep_t_at = 2; // ... and where in g_forja_rep_ticks it counts

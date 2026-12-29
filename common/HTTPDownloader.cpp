@@ -205,6 +205,37 @@ void HTTPDownloader::WaitForAllRequests()
 	}
 }
 
+bool HTTPDownloader::WaitForAllRequests(float max_seconds)
+{
+	const Common::Timer::Value start = Common::Timer::GetCurrentValue();
+	std::unique_lock<std::mutex> lock(m_pending_http_request_lock);
+	while (!m_pending_http_requests.empty())
+	{
+		if (Common::Timer::ConvertValueToSeconds(Common::Timer::GetCurrentValue() - start) >= max_seconds)
+			return false;
+		lock.unlock();
+		Threading::Sleep(1);
+		lock.lock();
+		LockedPollRequests(lock);
+	}
+	return true;
+}
+
+void HTTPDownloader::CancelAllRequests()
+{
+	std::vector<Request*> left;
+	{
+		std::unique_lock<std::mutex> lock(m_pending_http_request_lock);
+		left.swap(m_pending_http_requests);
+	}
+	for (Request* req : left)
+	{
+		req->state.store(Request::State::Cancelled);
+		req->callback(HTTP_STATUS_CANCELLED, std::string(), Request::Data());
+		CloseRequest(req);
+	}
+}
+
 void HTTPDownloader::LockedAddRequest(Request* request)
 {
 	m_pending_http_requests.push_back(request);

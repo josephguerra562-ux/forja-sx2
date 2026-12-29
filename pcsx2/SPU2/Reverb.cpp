@@ -8,6 +8,7 @@
 
 #include <array>
 #include <unistd.h> // Forja SX2: access() for the PS4 test markers
+#include "ForjaParejo.h" // 568 in the app: Marca
 
 void V_Core::AnalyzeReverbPreset()
 {
@@ -68,7 +69,7 @@ StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 	// MixCore(). While FxVol is 0 and no IRQ is armed (the reverb's memory accesses can raise one), only its input and output
 	// histories move on (silence out); when the volume comes back, the work area starts from silence, like a reverb just
 	// switched on. /data/ForjaSX2/vm-reverb-exacto keeps the full reverb.
-	static const bool s_forja_reverb_skip = access("/data/ForjaSX2/vm-reverb-exacto", F_OK) != 0;
+	static const bool s_forja_reverb_skip = !ForjaParejo::Marca("/data/ForjaSX2/vm-reverb-exacto");
 	static bool s_forja_reverb_skipped[2] = {false, false};
 	if (s_forja_reverb_skip && FxVol.Left == 0 && FxVol.Right == 0 && !Cores[0].IRQEnable && !Cores[1].IRQEnable)
 	{

@@ -86,7 +86,7 @@ namespace ForjaGsRepeat
 		SpecialNoColor, // writes no colour
 		SpecialNoTexture, // the texture's colour and alpha are not used
 		SpecialEmpty, // outside the scissor
-		SpecialMip, // mipmaps of a texture that is not in the hash cache
+		SpecialMip, // a mipmapped texture outside the hash cache with a level still to upload (571; before, any of them)
 		SpecialOther,
 		// More misses.
 		MissNoSource, // the texture has to be made, and nothing was drawn before with these registers

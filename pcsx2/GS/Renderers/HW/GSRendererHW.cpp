@@ -20,6 +20,7 @@
 #include <atomic>
 #include <cstring>
 #include "ForjaGsRules.h"
+#include "ForjaParejo.h" // 569 in the app
 // PS5 port (vk-285-107): this file's printf/fflush(stdout) go to the deferred log (OrbisDeferredLog.h), which the
 // ticker thread writes out: the [gsout] line's printf+fflush every 200 frames left the GS thread asleep ~33 ms in a
 // write now and then (vk-285-106's [vsslow], the "output" phase).
@@ -138,6 +139,56 @@ void GSRendererHW::UpdateSettings(const Pcsx2Config::GSOptions& old_config)
 #endif
 }
 
+#if defined(PCSX2_PS4)
+// 575 in the app, "Texturas por contenido" ([Forja] GSTexturasPorContenido, by ps4/vm/main.cpp). PCSX2's list keeps some games in "Partial": a
+// texture the game uploads again is hashed level by level, decoded and uploaded again, though it's the same as the frame before (Battlefield 2
+// brings its own from the RAM in every frame). "Full", what the other games run with, finds it by its content. Between two frames; if they take
+// too much memory, or most of them are new, it goes back to "Partial" and stays there.
+std::atomic<int> g_forja_gs_full{0};
+bool g_forja_gs_full_mine = false; // the GS thread's: it's this that put "Full" (GSUpdateConfig keeps it when the settings come again)
+static void ForjaFullTextures()
+{
+	constexpr u32 kFrames = 300, kMostMB = 256;
+	static u32 s_frames = 0, s_bad = 0;
+	static u64 s_lookups = 0, s_misses = 0;
+	const int want = g_forja_gs_full.load(std::memory_order_relaxed);
+	const auto change = [](TexturePreloadingLevel to) {
+		g_texture_cache->RemoveAll(true, false, true);
+		g_gs_device->PurgePool();
+		GSConfig.TexturePreloading = to;
+	};
+	if (want != 1)
+	{
+		if (g_forja_gs_full_mine && GSConfig.TexturePreloading == TexturePreloadingLevel::Full)
+			change(TexturePreloadingLevel::Partial);
+		g_forja_gs_full_mine = false;
+		return;
+	}
+	if (GSConfig.TexturePreloading == TexturePreloadingLevel::Partial)
+	{
+		change(TexturePreloadingLevel::Full);
+		g_forja_gs_full_mine = true;
+		s_frames = s_bad = 0;
+		s_lookups = g_orbis_tcstat.hc_lookup;
+		s_misses = g_orbis_tcstat.hc_miss;
+		return;
+	}
+	if (!g_forja_gs_full_mine || ++s_frames < kFrames)
+		return;
+	const u64 lookups = g_orbis_tcstat.hc_lookup - s_lookups, misses = g_orbis_tcstat.hc_miss - s_misses;
+	const u32 mb = static_cast<u32>(g_texture_cache->GetHashCacheMemoryUsage() >> 20);
+	s_bad = misses * 2 > lookups && misses > kFrames * 8 ? s_bad + 1 : 0;
+	printf("[texturas] por contenido (575): %llu buscadas, %llu nuevas en %u cuadros; %u MB%s\n", static_cast<unsigned long long>(lookups),
+		static_cast<unsigned long long>(misses), s_frames, mb, mb > kMostMB || s_bad >= 3 ? ": vuelve a como estaba" : "");
+	fflush(stdout);
+	s_frames = 0;
+	s_lookups = g_orbis_tcstat.hc_lookup;
+	s_misses = g_orbis_tcstat.hc_miss;
+	if (mb > kMostMB || s_bad >= 3)
+		g_forja_gs_full.store(2, std::memory_order_relaxed);
+}
+#endif
+
 void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 {
 	if (GSConfig.LoadTextureReplacements)
@@ -172,6 +223,9 @@ void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 		GL_INS("HW: No draws or transfers, not aging TC");
 	}
 
+#if defined(PCSX2_PS4)
+	ForjaFullTextures();
+#endif
 	if (g_texture_cache->GetHashCacheMemoryUsage() > 1024 * 1024 * 1024)
 	{
 		Host::AddKeyedOSDMessage("HashCacheOverflow",
@@ -181,6 +235,10 @@ void GSRendererHW::VSync(u32 field, bool registers_written, bool idle_frame)
 		g_texture_cache->RemoveAll(true, false, true);
 		g_gs_device->PurgePool();
 		GSConfig.TexturePreloading = TexturePreloadingLevel::Partial;
+#if defined(PCSX2_PS4)
+		int full = 1;
+		g_forja_gs_full.compare_exchange_strong(full, 2, std::memory_order_relaxed); // or the next frame would ask for it again
+#endif
 	}
 
 	m_skip = 0;
@@ -2421,6 +2479,13 @@ void GSRendererHW::Move()
 	if (g_texture_cache->Move(m_env.BITBLTBUF.SBP, m_env.BITBLTBUF.SBW, m_env.BITBLTBUF.SPSM, sx, sy,
 			m_env.BITBLTBUF.DBP, m_env.BITBLTBUF.DBW, m_env.BITBLTBUF.DPSM, dx, dy, w, h))
 	{
+		if (ForjaParejo::On()) // 569 in the app: whether the cache can do it depends on the resolution; what the game reads later can't
+		{
+			ForjaClearOnce::Forget(m_mem.GetOffset(m_env.BITBLTBUF.DBP, m_env.BITBLTBUF.DBW, m_env.BITBLTBUF.DPSM), GSVector4i(dx, dy, dx + w, dy + h));
+			m_forja_move_memory_only = true;
+			GSRenderer::Move();
+			m_forja_move_memory_only = false;
+		}
 		m_env.TRXDIR.XDIR = 3;
 		// Handled entirely in TC, no need to update local memory.
 		return;
@@ -12470,13 +12535,28 @@ int GSRendererHW::ForjaRepLook(ForjaRepNow& n, TextureMinMaxResult& tmm, bool& h
 		g_forja_rep_n[SourceMade]++;
 	}
 	reg.from_target = 0;
+	// 571: a mipmapped texture outside the hash cache too (Battlefield 2: Modern Combat and every game with partial preloading, where each
+	// draw was left out: 14,000 looks a second). Its levels are uploaded one by one, by the draw that first reaches them (Draw's "Round 2"),
+	// and a level already there is left alone, whatever part of it the draw reads: with all of this draw's there, Draw only clears the
+	// texture's mark below. One missing goes the whole way, and so do the region modes, which look at the last level's edges.
 	if (mip && !src->m_from_hash_cache)
-		return SpecialMip;
+	{
+		if (!GSConfig.HWMipmap || edges)
+			return SpecialMip;
+		for (int layer = n.lod.x + 1; layer <= n.lod.y; layer++)
+		{
+			const GIFRegTEX0 level_tex0 = GetTex0Layer(layer);
+			if (src->m_layer_TEX0[layer - n.lod.x].U64 != level_tex0.U64)
+				return SpecialMip;
+		}
+	}
 	if (!src->m_from_hash_cache && !(src->m_complete_layers & 1)) // LookupSource's end: the pages the game wrote on, read again
 	{
 		area();
 		src->Update(tmm.coverage);
 	}
+	if (mip && !src->m_from_hash_cache)
+		src->m_texture->ClearMipmapGenerationFlag();
 	n.src = src;
 
 	// The targets.
@@ -13198,8 +13278,8 @@ void GSRendererHW::ForjaRepAfterSetup(GSTextureCache::Target* rt, GSTextureCache
 	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.HasColorROV() || m_conf.ps.HasDepthROV())) << 33; // rov
 	// 338 in the app: automatic_lod is set on every triangle draw without manual mipmaps (EmulateTextureSampler), so it says nothing by
 	// itself; the generated chain is brought up to date by the short way too. 340: nor manual_lod when the whole chain was uploaded with
-	// the texture (the hash cache's).
-	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.manual_lod && !(tex && tex->m_from_hash_cache))) << 34; // auto_lod
+	// the texture (the hash cache's). 571: nor with the game's own levels uploaded one by one: ForjaRepLook asks for each draw's.
+	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.manual_lod && !(tex && (tex->m_from_hash_cache || GSConfig.HWMipmap)))) << 34; // auto_lod
 	// 340: a target with its alpha scaled can be kept when the draw finds it scaled and leaves it so. One that scales it, or puts it back,
 	// draws over the whole target first (rt_swapped: its texture is another one).
 	no |= static_cast<u64>(static_cast<bool>(m_conf.ps.rta_source_correction || (rt && rt->m_rt_alpha_scale != n.rt_scaled_pre))) << 35; // rta

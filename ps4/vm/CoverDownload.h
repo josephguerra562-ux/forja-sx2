@@ -23,6 +23,22 @@ namespace PS4CoverHttp
 	// `response` up to 16 KB of the answer; true for a 2xx answer. No redirects; 8 s to connect, 20 s for the answer.
 	bool Post(const std::string& url, const char* user_agent, const std::string& content_type, const std::string& body, int& http,
 		std::string& response);
+	// 570 in the app: several requests to one server, on one connection (ForjaLogros.cpp). One thread's.
+	class Session
+	{
+	public:
+		explicit Session(const char* user_agent);
+		~Session();
+		Session(const Session&) = delete;
+		Session& operator=(const Session&) = delete;
+		// post: a form's text, or null to GET. True when the whole answer came, whatever its status code says.
+		bool Ask(const std::string& url, const std::string* post, int& http, std::vector<unsigned char>& body, size_t max_bytes);
+		void Close(); // the connection; the next request opens another
+
+	private:
+		std::string m_agent, m_origin;
+		int m_template = -1, m_connection = -1;
+	};
 }
 
 // (AI-assisted) One menu-owned request; no detached work or GPU access.

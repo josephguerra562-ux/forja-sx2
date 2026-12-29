@@ -14,6 +14,7 @@
 #include "imgui_internal.h"
 #include "GameMenu.h"
 #include "ForjaLang.h"
+#include "ForjaLogros.h" // 570 in the app
 #include "ForjaSettings.h"
 #include <algorithm>
 #include <atomic>
@@ -184,7 +185,7 @@ namespace ImGuiManager
 	}
 	bool InitializeFullscreenUI()
 	{
-		return false;
+		return true; // 570 in the app: only the achievements ask, before their notices (GameMenu.cpp draws them)
 	}
 	bool Initialize()
 	{
@@ -271,6 +272,8 @@ namespace ImGuiManager
 	void Shutdown(bool clear_state)
 	{
 		(void)clear_state;
+		if (ImGui::GetCurrentContext())
+			ForjaLogros::SoltarTexturas(); // 570 in the app
 		ImGui::DestroyContext();
 	}
 	void NewFrame()
@@ -281,6 +284,7 @@ namespace ImGuiManager
 	{
 		if (PS4GameMenu::Render())
 			return;
+		PS4GameMenu::DrawNotices(); // 570 in the app
 		// (AI-assisted) Use the GS thread's existing samples; avoid CPU/GS sharing.
 		if (!s_show_performance_hud || VMManager::GetState() != VMState::Running || PerformanceMetrics::GetFPS() <= 0.0f)
 			return;
@@ -445,13 +449,10 @@ namespace ImGuiFullscreen
 	{
 		(void)str_id;
 	}
-	void AddNotification(std::string title, float duration, std::string message, std::string key, std::string text)
+	// 570 in the app: the achievements' (GS thread); GameMenu.cpp draws them.
+	void AddNotification(std::string key, float duration, std::string title, std::string text, std::string image_path)
 	{
-		(void)title;
-		(void)duration;
-		(void)message;
-		(void)key;
-		(void)text;
+		ForjaLogros::Avisar({std::move(key), {}, std::move(title), std::move(text), std::move(image_path), duration, 0});
 	}
 	bool InvalidateCachedTexture(const std::string& name)
 	{

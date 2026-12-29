@@ -5,6 +5,7 @@
 #endif
 #include "Host.h"
 #include "Achievements.h"
+#include "ForjaLogros.h" // 570 in the app
 #include "VMManager.h"
 #include "common/Error.h"
 #include "SaveState.h"
@@ -35,8 +36,8 @@ namespace BuildVersion
 std::atomic<u32> g_forja_state_loads{0}; // 527 in the app: save states loaded (main.cpp, ForjaScriptsVsync)
 namespace Host
 {
-	void OnAchievementsLoginRequested(Achievements::LoginRequestReason) {}
-	void OnAchievementsRefreshed() {}
+	void OnAchievementsLoginRequested(Achievements::LoginRequestReason) { ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed); }
+	void OnAchievementsRefreshed() { ForjaLogros::g_cambios.fetch_add(1, std::memory_order_relaxed); }
 	void OnAchievementsHardcoreModeChanged(bool) {}
 	void OnAchievementsLoginSuccess(const char*, u32, u32, u32) {}
 	void OnSaveStateLoading(std::string_view) {}
@@ -47,7 +48,8 @@ namespace Host
 namespace Common
 {
 	bool InhibitScreensaver(bool) { return false; }
-	bool PlaySoundAsync(const char*) { return false; }
+	// 570 in the app: only an achievement's (ForjaLogros.cpp); PCSX2's files aren't in the package.
+	bool PlaySoundAsync(const char* path) { return path && std::string_view(path).find("unlock") != std::string_view::npos && ForjaLogros::Sonar(); }
 } // namespace Common
 namespace PageFaultHandler
 {
@@ -173,7 +175,6 @@ namespace InputManager
 	std::optional<u32> ConvertHostKeyboardStringToCode(std::string_view) { return std::nullopt; }
 	std::optional<std::string> ConvertHostKeyboardCodeToString(u32) { return std::nullopt; }
 } // namespace InputManager
-std::unique_ptr<HTTPDownloader> HTTPDownloader::Create(std::string) { return nullptr; }
 namespace ImGuiManager
 {
 	float GetGlobalScale() { return 1.0f; }

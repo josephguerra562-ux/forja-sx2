@@ -193,6 +193,7 @@ def efectos():
 
 
 def _tipo(t):
+    t = re.sub(r"\bFORJA_(?:FRONT|BACK)_S\b", " ", t)  # la 573: en qué zona de la memoria va la variable; no es parte del tipo
     t = re.sub(r"\s+", " ", t.replace("static ", "").strip())
     for a, b in (("std::uint32_t", "u32"), ("uint32_t", "u32"), ("std::uint64_t", "u64"), ("uint64_t", "u64"),
                  ("std::int32_t", "s32"), ("int32_t", "s32"), ("std::int64_t", "s64"), ("int64_t", "s64"),

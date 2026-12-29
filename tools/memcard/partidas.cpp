@@ -630,6 +630,68 @@ int main(int argc, char** argv)
 		}
 		const std::clock_t empieza = std::clock();
 		di("files over one another don't go on for ever", Leer(b, v, tarjeta, Inflar) == Fallo::Danada && std::clock() - empieza < 5 * CLOCKS_PER_SEC);
+		// 570: cards made on purpose. A root of thousands of folders whose chain bites its tail: nothing comes out, and soon.
+		b = s;
+		const auto fat = [](Bytes& c, uint32_t i) { // SinEcc's image: the superblock's list > the FAT's clusters > the FAT
+			const uint32_t lista = U32(&c[80 + i / 65536 * 4]), tabla = U32(&c[static_cast<size_t>(lista) * Cluster + i / 256 % 256 * 4]);
+			return &c[static_cast<size_t>(tabla) * Cluster + i % 256 * 4];
+		};
+		{
+			const uint32_t usables = U32(&b[56]);
+			std::vector<uint32_t> cadena;
+			for (uint32_t c = usables / 2; c < usables - 2; c++)
+				cadena.push_back(c);
+			for (size_t k = 0; k < cadena.size(); k++)
+				Pon32(fat(b, cadena[k]), (k + 1 < cadena.size() ? cadena[k + 1] : 0x7fffffff) | 0x80000000u);
+			Pon32(fat(b, 0), cadena[0] | 0x80000000u); // the root goes on there
+			Pon32(fat(b, usables - 1), (usables - 1) | 0x80000000u); // the one that bites its tail
+			const uint32_t cuantas = static_cast<uint32_t>(cadena.size()) * 2;
+			for (uint32_t k = 0; k < cuantas; k++)
+			{
+				uint8_t* const e = datos_de(b, cadena[k / 2]) + k % 2 * Entrada;
+				std::memset(e, 0, Entrada);
+				Pon16(e, ModoCarpeta);
+				Pon32(e + 4, 3);
+				Pon32(e + 16, usables - 1);
+				std::snprintf(reinterpret_cast<char*>(e + 64), 32, "V%u", k);
+			}
+			Pon32(datos_de(b, 0) + 4, cuantas + 2);
+			const std::clock_t reloj = std::clock();
+			const Fallo que = Leer(b, v, tarjeta, Inflar);
+			const double tardo = static_cast<double>(std::clock() - reloj) / CLOCKS_PER_SEC;
+			std::printf("  %u folders that go round: result %d, %.1f s\n", cuantas, static_cast<int>(que), tardo);
+			di("folders that go round and round don't go on for ever", que == Fallo::Danada && tardo < 5);
+			// And one folder with more inside than a save may have.
+			b = s;
+			uint8_t* const e = entrada(b, cuatro[0].carpeta, 0);
+			Pon32(e + 4, MaxArchivos + 3);
+			for (size_t k = 0; k < cadena.size(); k++)
+				Pon32(fat(b, cadena[k]), (k + 1 < cadena.size() ? cadena[k + 1] : 0x7fffffff) | 0x80000000u);
+			Pon32(e + 16, cadena[0]);
+			di("a folder with too many inside is left out", Leer(b, v, tarjeta, Inflar) == Fallo::Ninguno && v == sin(0));
+			// 500 folders, all of them the same one, with 500 more in it, empty: 250000 names.
+			Pon32(e + 4, 502);
+			for (size_t k = 0; k < cadena.size(); k++)
+				Pon32(fat(b, cadena[k]), k == 250 || k == 501 ? 0xffffffffu : cadena[(k + 1) % cadena.size()] | 0x80000000u);
+			for (uint32_t k = 0; k < 1004; k++)
+			{
+				uint8_t* const f = datos_de(b, cadena[k / 2]) + k % 2 * Entrada;
+				std::memset(f, 0, Entrada);
+				Pon16(f, ModoCarpeta);
+				Pon32(f + 4, k < 502 ? 502 : 2);
+				Pon32(f + 16, k < 502 ? cadena[251] : cadena[502]);
+				std::snprintf(reinterpret_cast<char*>(f + 64), 32, "D%u", k);
+			}
+			Pon32(fat(b, cadena[502]), 0xffffffffu);
+			std::memset(datos_de(b, cadena[502]), 0, Cluster);
+			Tarjeta suelta;
+			size_t mayor = 0;
+			const bool abre = suelta.Abrir(ConEcc(b), true);
+			if (abre)
+				for (const Partida& x : suelta.Partidas(true))
+					mayor = std::max(mayor, x.archivos.size());
+			di("folders inside folders are counted too", abre && mayor <= 3 && Leer(b, v, tarjeta, Inflar) == Fallo::Ninguno && v == sin(0));
+		}
 		di("the serial, from the folder", Serie("BASLUS-21978DBZT4") == "SLUS-21978" && Serie("BWNETCNF").empty() && Serie("BASLUS-2197").empty());
 	}
 	// Broken files: cut, with bytes changed, or both. None may be read past its end (the sanitizers say so) or make a card that isn't right.

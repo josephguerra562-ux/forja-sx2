@@ -595,10 +595,10 @@ namespace
 	}
 
 	// The first 0x40 bytes are Bully's too, in another program (485): 0x100, so that it isn't hashed whole at each of its uploads.
-	const Chunk k_city[] = {{0x0000, 0x100, 0xf921e20755da259dull}, {0x0000, 0x27c8, 0xc1305d6bf9938d66ull}};
+	const Chunk k_city[] = {{0x0000, 0x10, 0x7d734520e30f35dbull}, {0x0000, 0x100, 0xf921e20755da259dull}, {0x0000, 0x27c8, 0xc1305d6bf9938d66ull}};
 	const Program k_programas[] = {
-		{0x0000, "gta 0000", k_city, 2, true, RunCity<true>, {}, true, 0xf0000004u, 0xf000, true},
-		{0x25e8, "gta 25e8", k_city, 2, true, RunCity<false>, {}, true, 0xf0000004u, 0xf000, true},
+		{0x0000, "gta 0000", k_city, 3, true, RunCity<true>, {}, true, 0xf0000004u, 0xf000, true},
+		{0x25e8, "gta 25e8", k_city, 3, true, RunCity<false>, {}, true, 0xf0000004u, 0xf000, true},
 	};
 } // namespace
 

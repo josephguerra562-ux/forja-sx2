@@ -5,6 +5,7 @@
 #if defined(PCSX2_PS4)
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
 #include "ForjaSinEE.h" // 344 in the app, "Cadena sin el EE"
+#include "ForjaParejo.h"
 #include "ForjaVU1Mano.h" // 235 in the app, "VU1 a mano"
 #include "ForjaVU1Mano2120.h" // 347 in the app, "VU1 a mano (Bully)"
 #include "ForjaVU1ManoShadow.h" // 362 in the app, "VU1 a mano (Shadow)"
@@ -1956,6 +1957,9 @@ void VU_Thread::Reset()
 	for (size_t i = 0; i < 4; ++i)
 		vu1Thread.vuCycles[i] = 0;
 	vu1Thread.mtvuInterrupts = 0;
+#if defined(PCSX2_PS4)
+	ParejoCero();
+#endif
 }
 
 // 381 in the app, "VU1 ligero" (Gif_Unit.h)
@@ -2037,6 +2041,8 @@ void VU_Thread::ExecuteRingBuffer()
 								}
 								vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
 								vuCycleIdx = (vuCycleIdx + 1) & 3;
+								if (ForjaParejo::On())
+									ParejoHecho();
 								g_orbis_vu1_cycles.store(g_orbis_vu1_cycles.load(std::memory_order_relaxed) + VU1.cycle, std::memory_order_relaxed);
 								g_orbis_vu1_runs.store(g_orbis_vu1_runs.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 								return;
@@ -2153,6 +2159,10 @@ void VU_Thread::ExecuteRingBuffer()
 					semaXGkick.Post(); // Tell MTGS a path1 packet is complete
 					vuCycles[vuCycleIdx].store(VU1.cycle, std::memory_order_release);
 					vuCycleIdx = (vuCycleIdx + 1) & 3;
+#if defined(PCSX2_PS4)
+					if (ForjaParejo::On())
+						ParejoHecho();
+#endif
 					// vk-285-74: only this thread writes them, so no locked adds.
 					g_orbis_vu1_cycles.store(g_orbis_vu1_cycles.load(std::memory_order_relaxed) + VU1.cycle, std::memory_order_relaxed);
 					g_orbis_vu1_runs.store(g_orbis_vu1_runs.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
@@ -2852,6 +2862,10 @@ __fi void VU_Thread::WriteRegs(VIFregisters* src)
 // Used for vu cycle stealing hack
 u32 VU_Thread::Get_vuCycles()
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]]
+		return ParejoCiclos();
+#endif
 	return (vuCycles[0].load(std::memory_order_acquire) +
 			vuCycles[1].load(std::memory_order_acquire) +
 			vuCycles[2].load(std::memory_order_acquire) +
@@ -2859,8 +2873,212 @@ u32 VU_Thread::Get_vuCycles()
 		   2;
 }
 
+// What Get_MTVUChanges does with each notice (567: apart, for "Parejo").
+static void VU1Senal(u64 signal)
+{
+	ORBIS_EEDIAG(OrbisEEDiag::mtvu_signal++); // 150 in the app
+	GUNIT_WARN("SIGNAL firing");
+	const u32 signalMsk = (u32)(signal >> 32);
+	const u32 signalData = (u32)signal;
+	if (CSRreg.SIGNAL)
+	{
+		GUNIT_WARN("Queue SIGNAL");
+		gifUnit.gsSIGNAL.queued = true;
+		//DevCon.Warning("Firing pending signal");
+		gifUnit.gsSIGNAL.data[0] = signalData;
+		gifUnit.gsSIGNAL.data[1] = signalMsk;
+	}
+	else
+	{
+		CSRreg.SIGNAL = true;
+		GSSIGLBLID.SIGID = (GSSIGLBLID.SIGID & ~signalMsk) | (signalData & signalMsk);
+
+		if (!GSIMR.SIGMSK)
+			gsIrq();
+	}
+}
+
+static void VU1Finish()
+{
+	ORBIS_EEDIAG(OrbisEEDiag::mtvu_finish++); // 150 in the app
+	GUNIT_WARN("Finish firing");
+	gifUnit.gsFINISH.gsFINISHFired = false;
+	gifUnit.gsFINISH.gsFINISHPending = true;
+
+	if (!gifUnit.checkPaths(false, true, true, true))
+		Gif_FinishIRQ();
+}
+
+static void VU1Etiqueta(u64 label)
+{
+	ORBIS_EEDIAG(OrbisEEDiag::mtvu_label++); // 150 in the app
+	GUNIT_WARN("LABEL firing");
+	const u32 labelMsk = (u32)(label >> 32);
+	const u32 labelData = (u32)label;
+	GSSIGLBLID.LBLID = (GSSIGLBLID.LBLID & ~labelMsk) | (labelData & labelMsk);
+}
+
+static void VU1TBit()
+{
+	VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
+	VU0.VI[REG_VPU_STAT].UL |= 0x0400;
+	ORBIS_EEDIAG(OrbisEEDiag::mtvu_tbit++); // 150 in the app
+	//DevCon.Warning("T-Bit registered %x", VU0.VI[REG_VPU_STAT].UL);
+	hwIntcIrq(7);
+}
+
+#if defined(PCSX2_PS4)
+// 567 in the app, "Parejo" with the VU1 in its thread. A program's SIGNAL, FINISH, LABEL and T bit reached the game when this console's
+// thread got to them: Crash Nitro Kart came out another game after 746 frames. Here each program has its number: the thread leaves what
+// it sent in its place, and the EE takes the places in order, at a cycle that only depends on the game: kPlazo cycles after it asked for the
+// program, waiting for the thread if it isn't there yet. It only waits when the game could notice: with the notice's interrupt on, or when it
+// reads the GS's registers; and a game that reads them over and over since its last program is waiting for the VU1, so it gets all of them.
+namespace
+{
+	struct AvisoVU1
+	{
+		u64 senal, etiqueta;
+		u32 avisos, ciclos;
+	};
+	constexpr u32 kAvisos = 4096; // programs asked for and not taken yet, at most
+	constexpr u32 kLecturas = 8;
+	AvisoVU1 s_av[kAvisos]; // the thread writes a program's before counting it
+	u64 s_av_ciclo[kAvisos]; // EE: when it asked for it
+	alignas(64) std::atomic<u32> s_av_hechos{0}; // the thread's
+	alignas(64) u32 s_av_pedidos = 0; // from here on, the EE's
+	u32 s_av_tomados = 0, s_av_hechos_vistos = 0, s_av_lecturas = 0;
+	bool s_av_tbit = false;
+} // namespace
+u32 g_forja_parejo_plazo = 300000; // ~1 ms of the PS2 ([Forja] ParejoPlazoVU1, ForjaParejo.cpp)
+u64 g_forja_parejo_espera_ticks = 0, g_forja_parejo_esperas = 0; // the EE's, waiting for the thread
+
+void VU_Thread::ParejoCero()
+{
+	s_av_hechos.store(0, std::memory_order_relaxed);
+	s_av_pedidos = s_av_tomados = s_av_hechos_vistos = s_av_lecturas = 0;
+	s_av_tbit = false;
+}
+
+void VU_Thread::ParejoHecho()
+{
+	const u32 n = s_av_hechos.load(std::memory_order_relaxed);
+	AvisoVU1& a = s_av[n % kAvisos];
+	const u32 avisos = mtvuInterrupts.load(std::memory_order_relaxed);
+	a.avisos = avisos;
+	a.ciclos = static_cast<u32>(VU1.cycle);
+	if (avisos & ~InterruptFlagVUEBit) // the end's stays set, as always; this thread is the only one that touches them here
+	{
+		mtvuInterrupts.store(0, std::memory_order_relaxed);
+		a.senal = gsSignal.load(std::memory_order_relaxed);
+		a.etiqueta = gsLabel.exchange(0, std::memory_order_relaxed);
+	}
+	s_av_hechos.store(n + 1, std::memory_order_release);
+}
+
+void VU_Thread::ParejoEsperar(u32 hechos)
+{
+	const auto listo = [hechos]() {
+		s_av_hechos_vistos = s_av_hechos.load(std::memory_order_acquire);
+		return static_cast<s32>(s_av_hechos_vistos - hechos) >= 0;
+	};
+	if (static_cast<s32>(s_av_hechos_vistos - hechos) >= 0 || listo())
+		return;
+	FlushKick();
+	MTGS::ForjaFlushMtvuIf(2); // the thread may be waiting for the GS's to read its packets
+	const u64 t0 = GetCPUTicks();
+	const u64 tope = GetTickFrequency() / 50;
+	bool hecho = false;
+	for (u32 i = 0; !(hecho = listo()); i++)
+	{
+		if (i < 2000)
+			_mm_pause();
+		else if (GetCPUTicks() - t0 < tope)
+			Threading::Timeslice();
+		else
+			break;
+	}
+	if (!hecho) // 20 ms: the wait everything else uses, until the ring is empty
+	{
+		WaitVU();
+		if (!listo())
+			Console.Error("Parejo: the VU1's thread ended %u programs, %u asked for", s_av_hechos_vistos, hechos);
+	}
+	g_forja_parejo_espera_ticks += GetCPUTicks() - t0;
+	g_forja_parejo_esperas++;
+}
+
+void VU_Thread::ParejoEntregar()
+{
+	ParejoEsperar(s_av_tomados + 1);
+	const AvisoVU1& a = s_av[s_av_tomados % kAvisos];
+	s_av_tomados++;
+	if (a.avisos == InterruptFlagVUEBit && !(VU0.VI[REG_VPU_STAT].UL & 0xFF00))
+		return;
+	if (a.avisos & InterruptFlagSignal)
+		VU1Senal(a.senal);
+	if (a.avisos & InterruptFlagFinish)
+		VU1Finish();
+	if (a.avisos & InterruptFlagLabel)
+		VU1Etiqueta(a.etiqueta);
+	if ((a.avisos & InterruptFlagVUEBit) && INSTANT_VU1)
+		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
+	if (a.avisos & InterruptFlagVUTBit)
+		VU1TBit();
+}
+
+void VU_Thread::ParejoPedido(u32 fbrst)
+{
+	if (s_av_pedidos - s_av_tomados >= kAvisos - 1)
+		ParejoEntregar();
+	s_av_ciclo[s_av_pedidos % kAvisos] = cpuRegs.cycle;
+	s_av_pedidos++;
+	s_av_lecturas = 0;
+	s_av_tbit = (fbrst & 0x0c00) != 0; // DE1, TE1
+}
+
+void VU_Thread::ParejoAtender(Mira mira)
+{
+	if (s_av_tomados == s_av_pedidos)
+		return;
+	if (mira == Mira::Lee)
+	{
+		if (++s_av_lecturas >= kLecturas)
+		{
+			while (s_av_tomados != s_av_pedidos)
+				ParejoEntregar();
+			return;
+		}
+	}
+	else if (mira == Mira::Pasa && GSIMR.SIGMSK && GSIMR.FINISHMSK && !s_av_tbit)
+		return; // it can't notice until it reads them
+	while (s_av_tomados != s_av_pedidos && cpuRegs.cycle - s_av_ciclo[s_av_tomados % kAvisos] >= g_forja_parejo_plazo)
+		ParejoEntregar();
+}
+
+u32 VU_Thread::ParejoCiclos()
+{
+	// Get_vuCycles is the last four the thread has ended: here, four that it surely has, always the same ones.
+	constexpr u32 kDetras = 8;
+	if (s_av_pedidos < kDetras + 4)
+		return 0;
+	const u32 hasta = s_av_pedidos - kDetras;
+	ParejoEsperar(hasta);
+	u32 suma = 0;
+	for (u32 i = 1; i <= 4; i++)
+		suma += s_av[(hasta - i) % kAvisos].ciclos;
+	return suma >> 2;
+}
+#endif
+
 void VU_Thread::Get_MTVUChanges()
 {
+#if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]]
+	{
+		ParejoAtender(Mira::Pasa);
+		return;
+	}
+#endif
 	// Note: Atomic communication is with Gif_Unit.cpp Gif_HandlerAD_MTVU
 	u32 interrupts = mtvuInterrupts.load(std::memory_order_relaxed);
 	if (!interrupts)
@@ -2878,37 +3096,12 @@ void VU_Thread::Get_MTVUChanges()
 		// If load of signal was moved after clearing the flag, the other thread could write a new value before we load without noticing the double signal
 		// Prevent that with release semantics
 		mtvuInterrupts.fetch_and(~InterruptFlagSignal, std::memory_order_release);
-		ORBIS_EEDIAG(OrbisEEDiag::mtvu_signal++); // 150 in the app
-		GUNIT_WARN("SIGNAL firing");
-		const u32 signalMsk = (u32)(signal >> 32);
-		const u32 signalData = (u32)signal;
-		if (CSRreg.SIGNAL)
-		{
-			GUNIT_WARN("Queue SIGNAL");
-			gifUnit.gsSIGNAL.queued = true;
-			//DevCon.Warning("Firing pending signal");
-			gifUnit.gsSIGNAL.data[0] = signalData;
-			gifUnit.gsSIGNAL.data[1] = signalMsk;
-		}
-		else
-		{
-			CSRreg.SIGNAL = true;
-			GSSIGLBLID.SIGID = (GSSIGLBLID.SIGID & ~signalMsk) | (signalData & signalMsk);
-
-			if (!GSIMR.SIGMSK)
-				gsIrq();
-		}
+		VU1Senal(signal);
 	}
 	if (interrupts & InterruptFlagFinish)
 	{
 		mtvuInterrupts.fetch_and(~InterruptFlagFinish, std::memory_order_relaxed);
-		ORBIS_EEDIAG(OrbisEEDiag::mtvu_finish++); // 150 in the app
-		GUNIT_WARN("Finish firing");
-		gifUnit.gsFINISH.gsFINISHFired = false;
-		gifUnit.gsFINISH.gsFINISHPending = true;
-
-		if (!gifUnit.checkPaths(false, true, true, true))
-			Gif_FinishIRQ();
+		VU1Finish();
 	}
 	if (interrupts & InterruptFlagLabel)
 	{
@@ -2916,12 +3109,7 @@ void VU_Thread::Get_MTVUChanges()
 		// If other thread updates gsLabel for a second interrupt, that's okay.  Worst case we think there's a label interrupt but gsLabel is 0
 		// We do not want the exchange of gsLabel to move ahead of clearing the flag, or the other thread could add more work before we clear the flag, resulting in an update with the flag unset
 		// acquire semantics should supply that guarantee
-		const u64 label = gsLabel.exchange(0, std::memory_order_relaxed);
-		ORBIS_EEDIAG(OrbisEEDiag::mtvu_label++); // 150 in the app
-		GUNIT_WARN("LABEL firing");
-		const u32 labelMsk = (u32)(label >> 32);
-		const u32 labelData = (u32)label;
-		GSSIGLBLID.LBLID = (GSSIGLBLID.LBLID & ~labelMsk) | (labelData & labelMsk);
+		VU1Etiqueta(gsLabel.exchange(0, std::memory_order_relaxed));
 	}
 	if (interrupts & InterruptFlagVUEBit)
 	{
@@ -2940,11 +3128,7 @@ void VU_Thread::Get_MTVUChanges()
 		// vk-285-84: an E-bit flag already seen above goes with it, so a stale one can't clear the
 		// T-bit stop set here.
 		mtvuInterrupts.fetch_and(~(InterruptFlagVUTBit | (interrupts & InterruptFlagVUEBit)), std::memory_order_relaxed);
-		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
-		VU0.VI[REG_VPU_STAT].UL |= 0x0400;
-		ORBIS_EEDIAG(OrbisEEDiag::mtvu_tbit++); // 150 in the app
-		//DevCon.Warning("T-Bit registered %x", VU0.VI[REG_VPU_STAT].UL);
-		hwIntcIrq(7);
+		VU1TBit();
 	}
 }
 
@@ -3047,7 +3231,7 @@ void VU_Thread::ForjaExecuteVUFromVifThread(u32 vu_addr, u32 vif_top, u32 vif_it
 	KickAfterWrite();
 	ForjaVifT::g_mtvu_gif_pending.fetch_add(1, std::memory_order_release); // 196 in the app: one per program (the 195 kept a flag)
 	const int skip_fine = g_forja_skip16.load(std::memory_order_relaxed);
-	const u32 cycle_skip16 = skip_fine >= 0 ? static_cast<u32>(skip_fine) :
+	const u32 cycle_skip16 = ForjaParejo::On() ? 0 : skip_fine >= 0 ? static_cast<u32>(skip_fine) : // 569 in the app: not in "Parejo"
 	                                          (EmuConfig.Speedhacks.EECycleSkip * 4u + EmuConfig.Speedhacks.EECycleSkipQuarters) * 4u;
 	if (cycle_skip16)
 	{
@@ -3063,7 +3247,7 @@ void VU_Thread::ForjaExecuteVUFromVifThread(u32 vu_addr, u32 vif_top, u32 vif_it
 u32 VU_Thread::ForjaSalto16()
 {
 	const int fine = g_forja_skip16.load(std::memory_order_relaxed);
-	return fine >= 0 ? static_cast<u32>(fine) : (EmuConfig.Speedhacks.EECycleSkip * 4u + EmuConfig.Speedhacks.EECycleSkipQuarters) * 4u;
+	return ForjaParejo::On() ? 0 : fine >= 0 ? static_cast<u32>(fine) : (EmuConfig.Speedhacks.EECycleSkip * 4u + EmuConfig.Speedhacks.EECycleSkipQuarters) * 4u;
 }
 
 void VU_Thread::ForjaSuelta(u32 k, u32 seq, u32 t_ee)
@@ -3221,6 +3405,10 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 	MTVU_LOG("MTVU - ExecuteVU!");
 	Get_MTVUChanges(); // Clear any pending interrupts
 #if defined(PCSX2_PS4)
+	if (ForjaParejo::On()) [[unlikely]]
+		ParejoPedido(fbrst);
+#endif
+#if defined(PCSX2_PS4)
 	// 256 in the app, "Programas desde la copia": in a chain whose unpacks already go as markers, a program the VIF1 starts goes from the copy.
 	// 258: right away, as the last of the count (2 words: the unpacks counted before it and the program), not as a bit sent later: the 256
 	// and 257 started the VU1's programs later and the EE's work went up with it. g_forja_copia_ab 0: whole (the 255's way).
@@ -3269,7 +3457,7 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 	// Compilation 135: in sixteenths while "Salto de ciclo: Al vuelo" has it (g_forja_skip16, ps4/vm/main.cpp, ForjaSkipInstantVsync, on this
 	// same EE thread); -1 = the row's quarters.
 	const int skip_fine = g_forja_skip16.load(std::memory_order_relaxed);
-	const u32 cycle_skip16 = skip_fine >= 0 ? static_cast<u32>(skip_fine) :
+	const u32 cycle_skip16 = ForjaParejo::On() ? 0 : skip_fine >= 0 ? static_cast<u32>(skip_fine) : // 569 in the app: not in "Parejo"
 	                                          (EmuConfig.Speedhacks.EECycleSkip * 4u + EmuConfig.Speedhacks.EECycleSkipQuarters) * 4u;
 	const bool instant = INSTANT_VU1;
 	u32 cycles = 4;

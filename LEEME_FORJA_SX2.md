@@ -49,14 +49,17 @@
 Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xplorer desde la USB.
 
 ## 3. Controles
-- **Biblioteca:** X = jugar, Cuadrado = favorito, Triángulo = actualizar, Círculo = salir.
+- **Biblioteca:** L1 y R1 = cambiar de sección, X = jugar, Cuadrado = favorito, Triángulo = actualizar, Círculo = salir.
 - **En el juego:** OPTIONS = Start, clic en el touchpad = Select, **L3+R3 = menú del emulador**. Desde la 53, en
   Ajustes > **Botón del menú del emulador** eliges L3+R3, la **mitad derecha del panel táctil** (la mitad izquierda sigue
   siendo el Select de la PS2, que algunos juegos usan) o los dos.
 - **Dos jugadores (desde la 43):** prende el segundo control. La PS4 pregunta "¿Quién usa este control?": elige otro
   usuario o **Usuario nuevo > Jugar**, que es el usuario temporal de la PS4 y no queda guardado. En un segundo Forja lo
   conecta al puerto 2 de la PS2, sin tocar nada más. Si ese usuario cierra sesión, el puerto 2 queda libre para el siguiente.
-  El menú L3+R3 lo maneja solo el jugador 1. (Tres o cuatro jugadores, con el multitap, todavía no.)
+  El menú L3+R3 lo maneja solo el jugador 1.
+- **Tres o cuatro jugadores en la misma PS4 (en prueba, desde la 168):** en los juegos que lo permiten, prende todos los controles
+  **antes** de abrir el juego, cada uno con su usuario; Forja conecta el multitap sola. Si los prendes después, usa L3+R3 > Partida >
+  Reiniciar juego. Ahí mismo, **Jugadores en esta PS4** lo fija a mano.
 - **El menú L3+R3 va por secciones** (como el menú rápido de Dolphin): Partida, Imagen, Rendimiento, Extras, En línea, Reportes y Sistema. **L1 y R1** cambian de sección,
   Arriba/Abajo eligen dentro de ella e Izq./Der. cambian el valor:
   - **Partida:** volver al juego, guardar estado, cargar estado, reiniciar el juego y **cambiar disco** (desde la 44, para
@@ -162,9 +165,9 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     antes de apagarse: así no se prende y se apaga a cada rato, que era un tirón cada vez.
     **Auto** busca solo el punto justo de cada video: desde la 51 mide cuántos cuadros salen, prueba un paso más arriba
     (y si no mejora, uno más abajo) y se queda con el que da más cuadros, entre 31 y 100 %. Vuelve a medir cada 40 s y
-    recuerda dónde quedó para el siguiente video del juego. Arranca desde el último valor fijo que elegiste para el juego:
-    si sabes que tu juego va mejor al 75 %, ponlo en 75 % y luego en Auto. Cada prueba da un tironcito en el video
-    (el CPU de la PS2 se recompila). Con 100 % o 75 % fijos todo el video puede ir más lento si la PS4 no da
+    recuerda dónde quedó para el siguiente video del juego. **Desde la 168** arranca con la CPU casi entera (60 % en una PS4 normal
+    o Slim), sin tirones, baja solo si el video va lento y se la devuelve al juego un segundo después de la última imagen. Si sabes que
+    tu juego va mejor con un valor, déjalo fijo. Con 100 % o 75 % fijos todo el video puede ir más lento si la PS4 no da
     abasto: en Tales of the Abyss, al 100 % salían 14 cuadros por segundo y al 60 %, 23. God of War II lo trae de fábrica. Desde la 48 también lo **sube**: con el
     juego al 27 %, los videos de God of War II se decodificaban con muy poco CPU y salían a 17-21 cuadros en vez de 25.
     **Desde la 76 también baja cuando le sobran imágenes:** si el video saca un 30 % más de las que necesita y va bajo el
@@ -340,6 +343,13 @@ Lo que se guarde para un juego en L3+R3 manda sobre esto.
   CRC-32 de la copia (`Disc copy: done`), para compararlo con redump.org.
 - Basado en la copia de discos de PS5SX2 (swordpdf, GPL-3.0).
 
+## 3d. Importar una partida (en prueba, desde la 168)
+Pestaña **Memoria o USB** > **Importar una partida**. Sirven `.max`, `.psu`, `.cbs`, `.sps`, `.xps`, `.psv` y memory cards enteras
+(`.ps2`, `.mc2`, `.vmc`). Ponlas en una memoria USB o, por FTP, en `/data/ForjaSX2/partidas`. Si están en un `.zip` o `.rar`, ábrelo antes en la PC.
+- **La partida tiene que ser de la misma región que tu juego** (el código, como SLUS-21678): la pantalla te dice de cuál es.
+- Eliges la ranura 1 o 2. Antes de tocar la memory card, Forja guarda una copia. **Para volver atrás:** Importar una partida >
+  **Copias de tu memory card**, elige la fecha y la partida que quieres de vuelta. Quedan las últimas 10 de cada ranura.
+
 ## 4. Perfiles por juego (como Dolphin)
 Cada juego arma sus ajustes en tres capas. La de más abajo gana:
 1. **Global:** la pestaña Ajustes y `nucleos.txt`.
@@ -495,8 +505,8 @@ Viene **apagado**: solo se prende en el juego cuyo perfil lo pide, así los dem�
 5. En `logs/`, al entrar al juego, deben salir `DEV9: PS4 adapter ps4net, IP ...` y `DEV9: PS2 network adapter on`.
    Si sale `PS4 has no IP address`, la PS4 no tiene internet.
 
-Qué no hace: no es "netplay" entre dos Forja (eso que se ve en páginas web que sincronizan los controles); es el
-online que el juego ya traía. Para los juegos con modo LAN está la Sala LAN (5c). El ping (ICMP) todavía no.
+Qué no hace: esta parte no sincroniza los controles entre dos Forja; es el online que el juego ya traía. **Para jugar con un amigo un
+juego que nunca tuvo modo en línea, ve a la 5d.** Para los juegos con modo LAN está la Sala LAN (5c). El ping (ICMP) todavía no.
 
 ## 5c. Sala LAN: tu propia sala, sin servidores de la comunidad
 Para los juegos con **modo LAN** (los mismos que se juegan por XLink Kai: Gran Turismo 4, Star Wars Battlefront,
@@ -514,7 +524,7 @@ EthApi = Forja LAN
 ; Vacío = yo creo la sala
 Host =
 Port = 41020
-; Clave opcional: los demás tienen que poner la misma
+; Clave obligatoria para abrir la sala: los demás tienen que poner la misma
 Key = mortal
 ```
 Al entrar al juego, la PS4 avisa (arriba a la izquierda) la IP que tus amigos tienen que poner. Forja intenta abrir
@@ -532,6 +542,70 @@ En el juego: configuración de red con **IP automática**. Cada jugador recibe s
 (192.168.242.10 el anfitrión, .11, .12...). Todos tienen que tener el mismo juego y la misma versión; si no, la
 PS4 avisa. En la misma casa (dos PS4 en el mismo router) se usa la IP local del anfitrión y no hace falta abrir
 nada.
+
+## 5d. En línea: jugar con amigos cualquier juego de dos o más (en prueba, desde la 168)
+
+Sirve para los juegos en que dos personas juegan en la misma consola (pelea, carreras, cooperativo), aunque nunca hayan tenido
+modo en línea. Cada consola corre el juego entero y por internet solo viajan los mandos, así que todos ven la misma pantalla: si
+el juego la parte en dos, cada uno la ve partida. Es para juegos de PS2 que estén en la biblioteca: los de PS1 no salen en la lista, y un
+DVD hay que copiarlo antes a la PS4 (sección 3c).
+
+**Está en prueba:** se comprobó con una PS4 Pro y una PC que hace de las otras consolas. Falta probarlo entre PS4 distintas y entre casas
+distintas: si lo pruebas, cuéntanos en el Discord cómo te fue.
+
+Todo se hace **en la biblioteca, antes de abrir el juego** (L1 y R1 cambian de sección). La sección En línea del menú L3+R3 es otra cosa: la de
+5b y 5c.
+
+1. **Quien invita:** en la biblioteca, pestaña **En línea** > **Crear una sala** > elige el juego. Sale un código de 16 letras y números: pásaselo a tus amigos.
+2. **Los demás:** en la biblioteca, pestaña **En línea** > **Entrar con un código**. Aparecen en la sala con su nombre.
+3. Cuando todos dicen **Listo**, quien creó la sala elige **Empezar** y el juego se abre en todas las consolas.
+
+Todos necesitan **la misma versión de Forja, la misma BIOS y la misma copia del juego**. De la versión cuenta el número entre paréntesis que sale
+en la biblioteca: una 1.13 (168) y una 1.13 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
+
+- **Cuántos entran:** dos, o hasta cuatro en los juegos que admiten más (Crash Nitro Kart, Downhill Domination). Los de tres o
+  más salen de una lista y de lo que el juego pide. **Los demás aparecen como de dos, aunque sean de uno solo:** antes de invitar, mira que tu
+  juego tenga modo para dos.
+- **"Mi amigo no logra entrar":** algunos routers no dejan pasar la llamada. A los pocos segundos, a tu amigo le sale otro código en su pantalla. Que
+  no salga de ahí y te lo pase: escríbelo tú en la fila **Mi amigo no logra entrar**. Si tampoco, prueben a que la sala la cree el otro. Si sabes
+  entrar a tu router, también puede ayudar abrir **UDP 41021** hacia la PS4 que crea la sala (no es el 41020 de la Sala LAN).
+- **Se juega sin memory card**, sin trucos y sin cargar ni guardar estados: cada consola tendría algo distinto y dejarían de ir iguales.
+- **Puede ir más lento que a solas:** en la sala no corren el CPU automático, el Salto de ciclo ni Saltar cuadros, y tampoco los parches (60 FPS,
+  pantalla ancha), porque todas las consolas tienen que hacer lo mismo. El juego va al paso de la más lenta. Para saber cómo irá, pruébalo antes a
+  solas con L3+R3 > Rendimiento: velocidad del CPU de la PS2 en 100 %, y CPU automático, Salto de ciclo y Saltar cuadros en No.
+- **El retraso de los mandos se ajusta solo** según la conexión. Con el otro lejos se nota más.
+- Si alguien abre el menú, los demás esperan. **L3+R3 mientras esperas te saca de la sala** y el juego sigue solo contigo. En una sala de
+  tres o cuatro, quien la creó deja fuera solo al que falta y los demás siguen juntos.
+- Si a alguien se le va la conexión, lo esperan unos 12 segundos. Después queda fuera y no puede volver a esa partida. Si era quien creó la
+  sala, cada uno sigue solo.
+- Los nombres son los usuarios de cada PS4, y el código lleva dentro la dirección de internet de quien crea la sala: dáselo solo a tus amigos.
+- Para saber con qué dirección te ven desde fuera, la consola le pregunta a dos servidores públicos (stun.cloudflare.com y stun.l.google.com), al
+  crear una sala y al entrar a una. Solo ven tu dirección de internet: no se les manda tu nombre ni tu juego. Los mandos van de consola a consola,
+  sin pasar por ningún servidor.
+
+## 5e. Logros (RetroAchievements) (en prueba, desde la 168)
+
+Gana logros en los juegos de PS2, como los trofeos, con la comunidad de [RetroAchievements](https://retroachievements.org).
+**Está en prueba:** se comprobó en una PS4 Pro con un servidor de prueba. Falta probarlo con una cuenta de verdad.
+
+1. **Crea tu cuenta** gratis en retroachievements.org, desde tu celular o tu computadora, y confirma el correo que te mandan.
+2. En la biblioteca: pestaña **En línea** > **Logros (RetroAchievements)** > **Entrar con mi cuenta**. Escribe tu usuario y tu contraseña.
+   Forja no guarda la contraseña: solo una llave que da el servidor, en `/data/ForjaSX2/logros.ini`. **No le pases ese archivo a nadie.**
+3. Abre un juego de PS2. Arriba a la izquierda sale cuántos logros tiene, y un aviso cada vez que ganas uno.
+
+Dentro del juego, **L3+R3 > Partida > Logros** abre la lista: los que faltan primero, con su avance, y después los ganados.
+
+**Para apagarlos o encenderlos:** en esa misma fila, Izquierda o Derecha, sin reiniciar el juego. También en la biblioteca, en **Logros al jugar**.
+Apagados, Forja no mira la memoria del juego ni usa internet para esto. La sala en línea (5d) tampoco gasta nada si no entras a una.
+
+- **Modo Casual:** Forja usa el modo normal de RetroAchievements, en el que se pueden usar estados guardados y trucos. El modo difícil (Hardcore)
+  es solo para los emuladores que ellos aprueban, así que aquí no está, y las tablas de puntajes tampoco.
+- **"Copia no reconocida":** RetroAchievements conoce cada juego por su disco exacto. Las versiones de otro país, las traducciones y los
+  discos modificados a veces no están en su lista.
+- **"Este juego no tiene":** nadie ha hecho logros para ese juego todavía.
+- **Sin internet:** el juego va igual. Si lo abres sin conexión, los logros empiezan a contar cuando Forja logra conectarse. Si se cae
+  después, lo que ganes se manda cuando vuelva, si no cierras el juego antes.
+- **No cuentan** en las partidas en línea de la sección 5d ni en los juegos de PS1.
 
 ## 6. Interruptores generales (archivos vacíos en `/data/ForjaSX2/`)
 Afectan a TODOS los juegos. Si el archivo existe, la opción se activa. Reinicia la app después de ponerlo o quitarlo.
@@ -630,7 +704,7 @@ Para una sesión anterior, usa su carpeta de `logs/sesiones/` (trae los mismos a
 
 ## Menú lateral desde la 97
 
-Biblioteca, Disco, Recientes, Favoritos, **Memoria o USB** (qué juegos mostrar: todas, solo la interna o solo la carpeta elegida; elegir la carpeta, y cuántos juegos y memorias hay), **Ajustes de juegos** (CPU, resolución, relación de aspecto, cargas, lecturas de la gráfica, modo video, generación de cuadros) y **Ajustes del emulador** (idioma, saltar el logo, botón del menú, contador de FPS, palanca). Dentro de la app las memorias USB son `/usb0` a `/usb7`.
+Biblioteca, Disco, Recientes, Favoritos, **En línea** (salas y logros: 5d y 5e), **Memoria o USB** (qué juegos mostrar: todas, solo la interna o solo la carpeta elegida; elegir la carpeta, y cuántos juegos y memorias hay), **Ajustes de juegos** (CPU, resolución, relación de aspecto, cargas, lecturas de la gráfica, modo video, generación de cuadros) y **Ajustes del emulador** (idioma, saltar el logo, botón del menú, contador de FPS, palanca). Dentro de la app las memorias USB son `/usb0` a `/usb7`.
 
 ## Desde la 102
 

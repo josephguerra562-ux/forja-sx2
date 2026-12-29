@@ -101,5 +101,11 @@ void ForjaTidChecked(u64 id)
 }
 u64 g_orbis_tid_checks = 0;
 u64 g_orbis_tid_mismatches = 0;
+void ForjaTidReinicio() // 569 in the app: as ForjaSemaReinicio
+{
+	g_orbis_tid = {};
+	g_orbis_hle_tid.store(0, std::memory_order_relaxed);
+	g_forja_tid_kcycles_sum = g_forja_tid_kcycles_n = g_orbis_tid_checks = g_orbis_tid_mismatches = 0;
+}
 u64 g_orbis_eret_skips = 0;
 u64 g_orbis_eret_block[4] = {};

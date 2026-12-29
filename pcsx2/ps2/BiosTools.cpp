@@ -13,6 +13,7 @@
 #include "BiosTools.h"
 #include "Config.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "ForjaParejo.h" // 568 in the app
 
 static constexpr u32 MIN_BIOS_SIZE = 4 * _1mb;
 static constexpr u32 MAX_BIOS_SIZE = 8 * _1mb;
@@ -215,6 +216,9 @@ static void ChecksumIt(u32& result, u32 offset, u32 size)
 //
 static void LoadExtraRom(const char* ext, u32 offset, u32 size)
 {
+	if (ForjaParejo::On()) // 568 in the app: one console may have it and the other not, and the PS2 looks into it when it starts
+		return;
+
 	// Try first a basic extension concatenation (normally results in something like name.bin.rom1)
 	std::string Bios1(StringUtil::StdStringFromFormat("%s.%s", BiosPath.c_str(), ext));
 
@@ -457,6 +461,26 @@ bool IsBIOS(const char* filename, u32& version, std::string& description, u32& r
 	// FPS2BIOS is smaller and of variable size
 	//if (inway.Length() < 512*1024) return false;
 	return LoadBiosVersion(fp.get(), version, description, region, zone, serial);
+}
+
+bool ForjaBiosLook(u32& sum, std::string& name)
+{
+	std::string path = EmuConfig.FullpathToBios();
+	if (path.empty() || !FileSystem::FileExists(path.c_str()))
+		path = FindBiosImage();
+	u32 version = 0, region = 0;
+	std::string description, zone;
+	if (path.empty() || !IsBIOS(path.c_str(), version, description, region, zone))
+		return false;
+	const auto fp = FileSystem::OpenManagedCFile(path.c_str(), "rb");
+	if (!fp)
+		return false;
+	std::vector<u8> rom(Ps2MemSize::Rom);
+	if (std::fread(rom.data(), 1, rom.size(), fp.get()) == 0)
+		return false;
+	sum = ForjaParejo::Suma(rom.data(), rom.size());
+	name = StringUtil::StdStringFromFormat("%s v%u.%02u", zone.c_str(), version >> 8, version & 0xff);
+	return true;
 }
 
 bool IsBIOSAvailable(const std::string& full_path)

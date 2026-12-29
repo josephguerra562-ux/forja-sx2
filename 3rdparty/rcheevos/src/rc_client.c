@@ -4728,7 +4728,7 @@ static void rc_client_award_achievement_callback(const rc_api_server_response_t*
             ach_data->hardcore ? award_achievement_response.new_player_score : award_achievement_response.new_player_score_softcore);
       }
 
-      if (award_achievement_response.achievements_remaining == 0) {
+      if (award_achievement_response.achievements_remaining == 0 && ach_data->client->game) { /* Forja SX2: the game may be unloaded already */
         rc_client_subset_info_t* subset;
         for (subset = ach_data->client->game->subsets; subset; subset = subset->next) {
           if (subset->mastery == RC_CLIENT_MASTERY_STATE_NONE &&

@@ -8,7 +8,7 @@
 #include <ctime>
 #include <string>
 
-class GSPerfMon
+class alignas(64) GSPerfMon // 573: on lines of its own: the back GS thread writes it for every draw
 {
 public:
 	enum counter_t

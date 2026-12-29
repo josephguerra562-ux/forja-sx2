@@ -85,6 +85,18 @@ string(REPLACE "*(.text .text.*)" "*(.text.unlikely .text.unlikely.* .text.split
 		*(.text.hot .text.hot.*)
 		. = ALIGN(4096);
 		*(.text .text.*)" PS4_LINK_SCRIPT_TEXT "${PS4_LINK_SCRIPT_TEXT}")
+# Forja SX2 (576 in the app): create-fself drops the read-only-after-relocation part (.data.rel.ro to .got) from the segments, as the console wants
+# it, only if its size is no more than that size rounded up to 16 KB pages; and it rounds with "size + 0x3fff, without bit 14" in place of
+# "without the 14 low bits". That's right for an even number of pages; with an odd one the part becomes a second copy of the data segment.
+# So .got, the last one of the part and smaller than a page, starts at an odd number of pages from .data.rel.ro.
+set(PS4_GOT_RULE ".got : ALIGN(SIZEOF(.data.rel.ro) > 0 ? 8 : 0x4000) {")
+string(FIND "${PS4_LINK_SCRIPT_TEXT}" "${PS4_GOT_RULE}" PS4_RULE_POS)
+if (PS4_RULE_POS EQUAL -1)
+    message(FATAL_ERROR "Unexpected ${PS4_LINK_SCRIPT_IN}: no '${PS4_GOT_RULE}' rule to patch")
+endif ()
+string(REPLACE "${PS4_GOT_RULE}" ". = ALIGN(0x4000);
+	. = . + (((. - ADDR(.data.rel.ro)) & 0x4000) ? 0 : 0x4000);
+	${PS4_GOT_RULE}" PS4_LINK_SCRIPT_TEXT "${PS4_LINK_SCRIPT_TEXT}")
 # Forja SX2 (458 in the app), FORJA_PGO=generate: the counters and their tables, inside .data for the same reason (ps4/vm/ForjaPgo.cpp).
 if (FORJA_PGO STREQUAL "generate")
     string(REPLACE "*(.data .data.*)" "*(.data .data.*)
@@ -95,7 +107,14 @@ if (FORJA_PGO STREQUAL "generate")
 		__forja_prf_names_begin = .; *(__llvm_prf_names) __forja_prf_names_end = .;
 		. = ALIGN(64);" PS4_LINK_SCRIPT_TEXT "${PS4_LINK_SCRIPT_TEXT}")
 endif ()
-file(WRITE ${PS4_LINK_SCRIPT} "${PS4_LINK_SCRIPT_TEXT}")
+# Only when it changes: the executable is linked again after that (LINK_DEPENDS in ps4_add_eboot).
+set(PS4_LINK_SCRIPT_OLD "")
+if (EXISTS ${PS4_LINK_SCRIPT})
+    file(READ ${PS4_LINK_SCRIPT} PS4_LINK_SCRIPT_OLD)
+endif ()
+if (NOT PS4_LINK_SCRIPT_OLD STREQUAL PS4_LINK_SCRIPT_TEXT)
+    file(WRITE ${PS4_LINK_SCRIPT} "${PS4_LINK_SCRIPT_TEXT}")
+endif ()
 string(REPLACE "${PS4_LINK_SCRIPT_IN}" "${PS4_LINK_SCRIPT}" CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS}")
 if (NOT CMAKE_EXE_LINKER_FLAGS MATCHES "ps4-link.x")
     string(APPEND CMAKE_EXE_LINKER_FLAGS " --script ${PS4_LINK_SCRIPT}")
@@ -161,9 +180,10 @@ endfunction()
 # ELF -> <binary dir>/<target>_eboot/eboot.bin (fake SELF), then check the result: PacBrew's
 # create-fself (Nov 2024) predates OpenOrbis create-fself 626d440, and depending on the size of
 # .data.rel.ro it emits the data PT_LOAD twice, which the console rejects at launch
-# ("CE-41839-5", LNC 0x80aa001a).
+# ("CE-41839-5", LNC 0x80aa001a). The link script above keeps that size among the good ones (576).
 function(ps4_add_eboot target)
     set(out_dir ${CMAKE_CURRENT_BINARY_DIR}/${target}_eboot)
+    set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS ${PS4_LINK_SCRIPT})
     add_custom_command(
         OUTPUT ${out_dir}/eboot.bin
         COMMAND ${CMAKE_COMMAND} -E make_directory ${out_dir}

@@ -9,6 +9,9 @@ tr:
 es: Preguntar el idioma al iniciar
 tr: 
 
+es: Carpeta de juegos
+tr: 
+
 es: Velocidad del CPU de la PS2
 tr: 
 
@@ -45,13 +48,49 @@ tr:
 es: Botón del menú del emulador
 tr: 
 
+es: Qué juegos mostrar
+tr: 
+
+es: Juegos en la memoria interna
+tr: 
+
+es: Juegos en la carpeta elegida
+tr: 
+
+es: Memorias USB conectadas
+tr: 
+
+es: Diseño de la biblioteca
+tr: 
+
+es: Color de la biblioteca
+tr: 
+
+es: Idioma de los juegos
+tr: 
+
+es: Importar una partida
+tr: 
+
+es: Crear una sala
+tr: 
+
+es: Entrar con un código
+tr: 
+
+es: Logros (RetroAchievements)
+tr: 
+
 es: El idioma de todo el emulador. X abre la lista de idiomas
 tr: 
 
 es: Sí: la lista de idiomas sale cada vez que abres Forja SX2
 tr: 
 
-es: Todo juego empieza aquí. Si uno va en cámara lenta, súbelo en L3+R3 (se guarda para ese juego)
+es: Otra carpeta con juegos, por ejemplo en una memoria USB. X para elegirla
+tr: 
+
+es: 100 % es la PS2 real y lo mejor para casi todos los juegos: el CPU automático lo baja solo en las escenas pesadas
 tr: 
 
 es: Si subes el CPU de un juego y se pone lento, baja solo en las escenas pesadas, hasta este piso
@@ -87,6 +126,42 @@ tr:
 es: Panel táctil: aprieta su mitad DERECHA. La izquierda sigue siendo el SELECT de la PS2
 tr: 
 
+es: Todas: la memoria interna y la carpeta elegida. También puedes ver solo una de las dos
+tr: 
+
+es: Los que están en /data/ForjaSX2/roms
+tr: 
+
+es: Se leen desde ahí mismo, sin copiarlos a la PS4. No saques la memoria mientras juegas
+tr: 
+
+es: Si no sale la tuya, conéctala de nuevo. Para juegos de más de 4 GB la memoria debe estar en exFAT
+tr: 
+
+es: Original de Forja: cinco portadas por fila con su nombre debajo. Carrusel: el juego elegido grande en el centro y los demás girando a los lados
+tr: 
+
+es: El color de las secciones y del juego elegido, en los dos diseños
+tr: 
+
+es: Los juegos con varios idiomas (casi todos los PAL) lo toman de la PS2. Aquí lo eliges con cualquier BIOS
+tr: 
+
+es: Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla
+tr: 
+
+es: Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego
+tr: 
+
+es: Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego
+tr: 
+
+es: Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar
+tr: 
+
+es: El de la BIOS
+tr: 
+
 es: 100 % (PS2 real)
 tr: 
 
@@ -120,6 +195,18 @@ tr:
 es: Sí
 tr: 
 
+es: Ninguna
+tr: 
+
+es: Todas
+tr: 
+
+es: Solo la interna
+tr: 
+
+es: Solo la carpeta elegida
+tr: 
+
 es: %dx (nativa)
 tr: 
 
@@ -132,10 +219,100 @@ tr:
 es: Desactivadas
 tr: 
 
+es: Elegir
+tr: 
+
+es: Elegir el juego
+tr: 
+
+es: Escribirlo
+tr: 
+
+es: Entrar
+tr: 
+
+es: Original de Forja
+tr: 
+
+es: Carrusel
+tr: 
+
+es: Azul
+tr: 
+
+es: Morado
+tr: 
+
+es: Rojo
+tr: 
+
+es: Verde
+tr: 
+
+es: Naranja
+tr: 
+
 es: Panel táctil (derecha)
 tr: 
 
 es: Los dos
+tr: 
+
+es: Al vuelo
+tr: 
+
+es: 1 de 2 rápido
+tr: 
+
+es: 2 de 3
+tr: 
+
+es: Fluido
+tr: 
+
+es: 30 fijos
+tr: 
+
+es: Idioma del juego
+tr: 
+
+es: Saltar cuadros
+tr: 
+
+es: Volver a lo de fábrica
+tr: 
+
+es: El general (%s)
+tr: 
+
+es: tienes cambios: X los borra
+tr: 
+
+es: ya está de fábrica
+tr: 
+
+es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
+tr: 
+
+es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
+tr: 
+
+es: Al vuelo deja fuera cuadros solo cuando la parte gráfica no da abasto. Si algo parpadea, ponlo en No
+tr: 
+
+es: 1x da más FPS. En PS4 Pro, 2x suele costar poco: en God of War II dio los mismos FPS
+tr: 
+
+es: Muestra 60 cuadros por segundo en un juego que va a 30, inventando los del medio. Cuesta cuadros del juego
+tr: 
+
+es: Borra lo que cambiaste para este juego (aquí y en L3+R3) y vuelve a su perfil de fábrica
+tr: 
+
+es: Solo para este juego. Se guarda al cambiar y vale desde la próxima vez que lo abras
+tr: 
+
+es: No se pudo leer la imagen de este juego: sus ajustes se cambian dentro, con L3+R3
 tr: 
 
 es: Elige el idioma
@@ -150,6 +327,300 @@ tr:
 es: Atrás
 tr: 
 
+es: No es una partida de PS2 que Forja conozca.
+tr: 
+
+es: Es una partida de PS1: por ahora solo se importan las de PS2.
+tr: 
+
+es: El archivo está dañado o incompleto. Bájalo otra vez.
+tr: 
+
+es: Está vacío: no trae ninguna partida.
+tr: 
+
+es: Esa memory card tiene daños y no se tocó. Prueba con la otra.
+tr: 
+
+es: Quedó un guardado a medias en esa memory card. Abre un juego para que lo termine y prueba otra vez.
+tr: 
+
+es: No cabe en esa memory card. Borra algo en ella o usa la otra.
+tr: 
+
+es: No se pudo leer. Conecta de nuevo la memoria.
+tr: 
+
+es: No se pudo guardar: la memory card quedó como estaba. Revisa el espacio de la PS4.
+tr: 
+
+es: La comprobación falló: la memory card quedó como estaba.
+tr: 
+
+es: Memoria USB %u
+tr: 
+
+es: Formatos: .max .psu .cbs .sps .xps .psv y memory cards .ps2
+tr: 
+
+es: Conecta una memoria USB con la partida y vuelve a entrar
+tr: 
+
+es: Carpeta de la PS4
+tr: 
+
+es: Para las que copias por FTP
+tr: 
+
+es: Copias de tu memory card
+tr: 
+
+es: Las que Forja guardó antes de importar
+tr: 
+
+es: Ranura %d
+tr: 
+
+es: Carpeta
+tr: 
+
+es: %u archivos de partidas en esta carpeta
+tr: 
+
+es: Aquí no hay archivos de partidas
+tr: 
+
+es: Memory card con %u partidas
+tr: 
+
+es: Es de %s, que está en tu biblioteca
+tr: 
+
+es: Es de %s: solo la ve el juego de esa misma región
+tr: 
+
+es: Memory card
+tr: 
+
+es: %u KB libres
+tr: 
+
+es: Reemplazar la partida que ya hay
+tr: 
+
+es: Importar
+tr: 
+
+es: Antes se guarda una copia de la memory card, por si la quieres de vuelta
+tr: 
+
+es: Está comprimido: ábrelo en la PC y copia la partida que trae dentro.
+tr: 
+
+es: Partida reemplazada en la memory card %d. La de antes quedó en: Copias de tu memory card.
+tr: 
+
+es: Partida importada en la memory card %d. Abre el juego y cárgala.
+tr: 
+
+es: Código que te devolvió tu amigo
+tr: 
+
+es: Código de la sala
+tr: 
+
+es: Llamando a tu amigo...
+tr: 
+
+es: Ese código no es de esta sala. Revisa las letras.
+tr: 
+
+es: Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios
+tr: 
+
+es: 1 jugador
+tr: 
+
+es: Hasta 4 jugadores
+tr: 
+
+es: 2 jugadores
+tr: 
+
+es: Ese juego es para un solo jugador: elige otro.
+tr: 
+
+es: No se pudo leer ese juego: elige otro.
+tr: 
+
+es: El teclado de la PS4 no abrió
+tr: 
+
+es: Todavía no: tiene que entrar otro jugador, y todos tener el juego.
+tr: 
+
+es: Crear una sala: elige el juego
+tr: 
+
+es: No hay juegos de PS2 en la biblioteca
+tr: 
+
+es: Los de pelea son de dos; en los que admiten más, hasta cuatro consolas
+tr: 
+
+es: Abriendo la sala...
+tr: 
+
+es: Llamando a la sala...
+tr: 
+
+es: ¿No entra? Pásale este código a quien creó la sala: %s
+tr: 
+
+es: Quien la creó tiene que tenerla abierta
+tr: 
+
+es: Código:  %s
+tr: 
+
+es: Sala de %s
+tr: 
+
+es: Internet no responde: este código solo sirve dentro de tu casa
+tr: 
+
+es: Pásales el código a tus amigos
+tr: 
+
+es: No tienes este juego: %s (%s)
+tr: 
+
+es: Tu copia de este juego (%s) es otra versión: usen el mismo archivo
+tr: 
+
+es: %s empieza la partida
+tr: 
+
+es: Lugar libre
+tr: 
+
+es: (tú)
+tr: 
+
+es: Listo
+tr: 
+
+es: No tiene el juego
+tr: 
+
+es: El juego se abre en todas las consolas. Se juega sin memory card
+tr: 
+
+es: Conexión buena: %d ms
+tr: 
+
+es: Conexión regular: %d ms
+tr: 
+
+es: Conexión lenta: %d ms, se sentirá tarde
+tr: 
+
+es: Mi amigo no logra entrar
+tr: 
+
+es: Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala
+tr: 
+
+es: A él le sale otro código en su pantalla: escríbelo aquí
+tr: 
+
+es: Empezar
+tr: 
+
+es: La sala se cerró
+tr: 
+
+es: Volver
+tr: 
+
+es: No se entró. En el teclado, R2 acepta lo escrito
+tr: 
+
+es: No se pudo guardar: revisa el espacio libre
+tr: 
+
+es: Saliste de la cuenta en esta PS4
+tr: 
+
+es: Tu usuario de RetroAchievements
+tr: 
+
+es: Tu contraseña de RetroAchievements
+tr: 
+
+es: ¡Listo! Abre un juego de PS2 y empieza a ganar logros
+tr: 
+
+es: El usuario o la contraseña no coinciden. Prueba otra vez
+tr: 
+
+es: No se pudo hablar con RetroAchievements. Revisa el internet de la PS4
+tr: 
+
+es: RetroAchievements no respondió bien. Prueba más tarde
+tr: 
+
+es: RetroAchievements dice: %s
+tr: 
+
+es: Entrando a tu cuenta...
+tr: 
+
+es: Un momento
+tr: 
+
+es: La PS4 habla con retroachievements.org
+tr: 
+
+es: Es gratis. Crea tu cuenta en retroachievements.org, desde tu celular o tu computadora
+tr: 
+
+es: Entrar con mi cuenta
+tr: 
+
+es: Escribe tu usuario y luego tu contraseña. Forja no guarda la contraseña
+tr: 
+
+es: Cuenta: %s
+tr: 
+
+es: Logros al jugar
+tr: 
+
+es: Al abrir un juego de PS2 busca sus logros. En las partidas en línea no cuentan
+tr: 
+
+es: Sonido al ganar uno
+tr: 
+
+es: Dos notas cortas sobre el sonido del juego
+tr: 
+
+es: Salir de la cuenta
+tr: 
+
+es: Borra la sesión de esta PS4. Tus logros siguen en tu cuenta
+tr: 
+
+es: %u puntos
+tr: 
+
+es: Ganado
+tr: 
+
+es: Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver
+tr: 
+
 es: No se detectó ningún disco
 tr: 
 
@@ -159,7 +630,19 @@ tr:
 es: No hay juegos favoritos
 tr: 
 
-es: Ajustes de Forja SX2 (para todos los juegos)
+es: Memoria interna o USB
+tr: 
+
+es: En línea
+tr: 
+
+es: Ajustes de juegos (valen para todos)
+tr: 
+
+es: Ajustes del emulador
+tr: 
+
+es: Estilos del menú
 tr: 
 
 es: No se encontraron juegos
@@ -168,7 +651,88 @@ tr:
 es: Cargando...
 tr: 
 
+es: Biblioteca
+tr: 
+
+es: Disco
+tr: 
+
+es: Recientes
+tr: 
+
+es: Favoritos
+tr: 
+
+es: Memoria o USB
+tr: 
+
+es: Ajustes de juegos
+tr: 
+
+es: Estilos
+tr: 
+
+es: Versión %d.%02d (%d)
+tr: 
+
+es: Versión %d.%02d (local)
+tr: 
+
+es: %u juegos
+tr: 
+
+es: Cambiar
+tr: 
+
+es: Secciones
+tr: 
+
+es: DVD de PS2
+tr: 
+
+es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
+tr: 
+
+es: □ cancela la copia. No saques el disco hasta que termine.
+tr: 
+
+es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
+tr: 
+
+es: Mete un DVD y pulsa Triángulo para actualizar.
+tr: 
+
+es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
+tr: 
+
+es: Jugar
+tr: 
+
+es: Revisar disco
+tr: 
+
+es: Salir
+tr: 
+
+es: Quitar favorito
+tr: 
+
+es: Agregar favorito
+tr: 
+
+es: Actualizar biblioteca
+tr: 
+
+es: Ajustes del juego
+tr: 
+
+es: Cerrar
+tr: 
+
 es: No se pudieron guardar los ajustes.
+tr: 
+
+es: Estilo guardado.
 tr: 
 
 es: Guardado. Se aplica al iniciar el próximo juego.
@@ -198,6 +762,9 @@ tr:
 es: Leyendo la unidad. Puedes seguir navegando.
 tr: 
 
+es: Guardado. %u juegos en la biblioteca.
+tr: 
+
 es: Idioma guardado.
 tr: 
 
@@ -223,6 +790,9 @@ es: DVD no disponible
 tr: 
 
 es:  Descargando portada...
+tr: 
+
+es: Este juego volvió a sus ajustes de fábrica.
 tr: 
 
 es: Cancelando la copia...
@@ -307,7 +877,7 @@ es: Resolución interna:  < %ux >
 tr: 
 
 es: Resolución interna:  < %ux >  (bajó sola desde %ux)
-tr:
+tr: 
 
 es: Relación de aspecto:  < %s >
 tr: 
@@ -375,9 +945,6 @@ tr:
 es: Generación de cuadros:  < %s >
 tr: 
 
-es: 30 fijos
-tr: 
-
 es: Deja el juego en 30 parejos y genera los otros 30 (25 y 25 en los europeos a 50 Hz). Para juegos que van entre 35 y 55; si ya va a 60, se ve mejor en No.
 tr: 
 
@@ -391,6 +958,15 @@ es: 1 de 2
 tr: 
 
 es: Saltar cuadros (GS):  < %s >
+tr: 
+
+es: Salta un cuadro solo cuando el GS se atrasa, y hasta dos seguidos: a velocidad completa con todas las imágenes que se puedan (Dragon Ball a dos)  ·  ahora: %s  ·  %s
+tr: 
+
+es: Dibuja 1 cuadro de cada 3, con el guardián rápido: más velocidad que 1 de 2 donde el GS no da abasto (Dragon Ball a dos), pero la imagen va más a saltos  ·  ahora: %s  ·  %s
+tr: 
+
+es: 1 de cada 2 cuadros con el guardián rápido: pausa poco donde se notaría, para que las peleas vayan rápido (Dragon Ball a dos). Al abrir un menú puede verse una tanda corta  ·  ahora: %s  ·  %s
 tr: 
 
 es: Siempre 1 de cada 2 cuadros, aunque el GS no lo necesite: mejor en Auto  ·  ahora: %s  ·  %s
@@ -414,13 +990,16 @@ tr:
 es: Plan B
 tr: 
 
+es: Apoyo gráfico
+tr: 
+
 es: Propio
 tr: 
 
 es: Núcleos de la CPU:  < %s >
 tr: 
 
-es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3). Para este juego  ·  ahora: %s
+es: Reparto de EE, VU1 y GS (Plan B: EE 1, VU1 2, GS 3; Apoyo gráfico: además el sonido con los ayudantes en el 4 y el apoyo del GS solo en el 5). Para este juego  ·  ahora: %s
 tr: 
 
 es: Hasta 36 % (exp.)
@@ -543,10 +1122,10 @@ tr:
 es: No tocar
 tr: 
 
-es: Sistema
+es: Reportes
 tr: 
 
-es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
+es: Sistema
 tr: 
 
 es: AJUSTAR
@@ -555,10 +1134,13 @@ tr:
 es: ELEGIR
 tr: 
 
+es: ELEGIR  ·  X
+tr: 
+
 es: ELEGIR  ·  X  ·  CUADRADO
 tr: 
 
-es: ELEGIR  ·  X
+es: ESCRIBIR  ·  X  ·  CUADRADO
 tr: 
 
 es: CAMBIAR
@@ -567,82 +1149,13 @@ tr:
 es: X  ·  RANURA
 tr: 
 
+es: Experimentos para medir y mejorar los juegos (en prueba). Si no sabes qué hace algo, déjalo como está.
+tr: 
+
 es: Resolución: 1x-%ux (3x o más es experimental).   Lo que cambias en Imagen y Rendimiento se guarda solo para este juego.
 tr: 
 
-es: L1 / R1: cambiar de pestaña     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
-tr: 
-
-es: Volver
-tr: 
-
-es: EMULADOR DE PLAYSTATION 2
-tr: 
-
-es: Biblioteca
-tr: 
-
-es: Disco
-tr: 
-
-es: Recientes
-tr: 
-
-es: Favoritos
-tr: 
-
-es: Ajustes
-tr: 
-
-es: Versión %d.%02d (%d)
-tr: 
-
-es: Versión %d.%02d (local)
-tr: 
-
-es: DVD de PS2
-tr: 
-
-es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
-tr: 
-
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: 
-
-es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
-tr: 
-
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: 
-
-es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
-tr: 
-
-es: Cambiar
-tr: 
-
-es: Izq./Der.: ajustar   Arriba/Abajo: elegir
-tr: 
-
-es: Menú lateral
-tr: 
-
-es: Jugar
-tr: 
-
-es: Quitar favorito
-tr: 
-
-es: Agregar favorito
-tr: 
-
-es: Revisar disco
-tr: 
-
-es: Actualizar biblioteca
-tr: 
-
-es: Salir
+es: L1 / R1: otra sección     Arriba/Abajo: elegir     Izq./Der.: cambiar valor o ranura
 tr: 
 
 es: ¿Cerrar Forja SX2?
@@ -672,6 +1185,24 @@ tr:
 es: Ahora no
 tr: 
 
+es: Elige una memoria USB o la PS4
+tr: 
+
+es: %u juegos en esta carpeta
+tr: 
+
+es: No hay más carpetas aquí
+tr: 
+
+es: Quitar la carpeta
+tr: 
+
+es: Usar esta carpeta
+tr: 
+
+es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
+tr: 
+
 es: Parches:  ninguno para este juego
 tr: 
 
@@ -693,7 +1224,55 @@ tr:
 es:   ·  aquí: %.0f %% del GS
 tr: 
 
-es: Pon tus trucos en /data/ForjaSX2/cheats/%s_%08X.pnach (escritos como un parche) y vuelve a abrir este menú
+es: Trucos:  < %s >
+tr: 
+
+es: Los trucos de este juego, por grupos: elige aquí el grupo y en la fila de abajo el truco
+tr: 
+
+es: Bajando los trucos de este juego...
+tr: 
+
+es: Trucos bajados para este juego:  %u
+tr: 
+
+es: Bajar trucos:  no hay de este juego en la colección
+tr: 
+
+es: Bajar trucos:  no se pudo, revisa el internet de la PS4
+tr: 
+
+es: Bajar los trucos de este juego
+tr: 
+
+es: X: los busca en la colección de xs1l3n7x en GitHub (más de 500 juegos, nombres en inglés) y los pone arriba, todos en No. Son de aficionados y cambian la memoria del juego: guarda antes en otra ranura.
+tr: 
+
+es: Escribir un truco tuyo:  ese código no se entiende
+tr: 
+
+es: Escribir un truco tuyo
+tr: 
+
+es: X: primero el nombre y luego el código. De botones, como R1 R2 L1 X U D L R, o de memoria sin cifrar, como 2034ABCD 0000270F. Cuadrado sobre un truco tuyo lo borra.
+tr: 
+
+es: X: se cierra el menú y Forja aprieta los botones del truco por ti (unos 2 segundos; no toques los botones).
+tr: 
+
+es: Si el truco se queda puesto, elígelo otra vez para quitarlo.
+tr: 
+
+es: Este puede quedarse en tu partida guardada: guarda antes en otra ranura.
+tr: 
+
+es:   ·  Cuadrado: borrar
+tr: 
+
+es: Truco %u de %u:  < %s >
+tr: 
+
+es: Bájalos o escribe el tuyo en las dos filas de abajo. También sirve un archivo de PCSX2 en /data/ForjaSX2/cheats/%s_%08X.pnach
 tr: 
 
 es: Trucos:  ninguno para este juego
@@ -705,13 +1284,16 @@ tr:
 es:   ·  X: quitar
 tr: 
 
-es: Avance rápido:  < Sí >
+es: Míos, de memoria
 tr: 
 
-es: Avance rápido:  < No >
+es: Puestos ahora
 tr: 
 
-es: X: el juego corre lo más rápido que aguante la PS4 (cargas, diálogos). No se guarda
+es: De memoria
+tr: 
+
+es: De memoria, parte %u de %u
 tr: 
 
 es: Filtro VU1:  sin datos todavía
@@ -846,6 +1428,336 @@ tr:
 es: No actúa: el CPU de la PS2 de este juego (%d %%) ya está igual o más bajo. Elige un límite más bajo o sube el CPU de la PS2
 tr: 
 
+es: Salto de ciclo:  < %s >
+tr: 
+
+es: Quita trabajo a la consola: la velocidad se acerca al 100 %, pero el juego puede repetir cuadros. Al vuelo lo ajusta solo en cada refresco y recuerda lo de la última partida. Se guarda para este juego
+tr: 
+
+es: Límite de velocidad:  < %s >
+tr: 
+
+es: Sin límite
+tr: 
+
+es: 100 % es la velocidad real. Más alto: el juego y su sonido van más rápido si a la PS4 le sobra potencia; no da más rendimiento. Se guarda para este juego
+tr: 
+
+es: Mezcla
+tr: 
+
+es: Sin mezcla
+tr: 
+
+es: Desentrelazado:  < %s >
+tr: 
+
+es: Si la imagen parpadea: Mezcla lo quita, pero se ve un poco más suave. Auto usa lo que se midió para este juego, si lo hay. Se guarda para este juego
+tr: 
+
+es: Filtro de texturas:  < %s >
+tr: 
+
+es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
+tr: 
+
+es: Público por software:  este juego no lo usa
+tr: 
+
+es: Solo los Guitar Hero dibujan su público por software. En este juego no cambia nada
+tr: 
+
+es: Público por software:  < Al vuelo >
+tr: 
+
+es: Dibuja el público en cada cuadro mientras a la consola le sobra tiempo, y menos veces (hasta 1 de 4) solo cuando le falta. Así se mueve fluido sin quitar velocidad. Se guarda para este juego
+tr: 
+
+es: Público por software:  < todos los cuadros (lento) >
+tr: 
+
+es: Público por software:  < 1 de cada %u cuadros >
+tr: 
+
+es: Este juego dibuja su público con la CPU, lo que más lo frena. Menos veces = más velocidad; el público se mueve menos fluido. Se guarda para este juego
+tr: 
+
+es: Auto (hasta 4)
+tr: 
+
+es: Auto (hasta 2)
+tr: 
+
+es: Hasta 2
+tr: 
+
+es: Hasta 4
+tr: 
+
+es: Auto (este juego: %s)
+tr: 
+
+es: Jugadores en esta PS4:  < %s >
+tr: 
+
+es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
+tr: 
+
+es: %u de %u  ·  %u puntos
+tr: 
+
+es: X abre la lista de los logros de este juego, con lo que falta para cada uno. Izquierda o derecha los apaga, sin reiniciar el juego
+tr: 
+
+es: sin cuenta
+tr: 
+
+es: Entra con tu cuenta gratis de RetroAchievements en la biblioteca: En línea > Logros
+tr: 
+
+es: Están apagados y no gastan nada. Izquierda o derecha los enciende, sin reiniciar el juego
+tr: 
+
+es: no en esta partida
+tr: 
+
+es: En las partidas en línea no cuentan. Jugando solo, sí
+tr: 
+
+es: conectando...
+tr: 
+
+es: Forja está buscando los logros de este juego
+tr: 
+
+es: sin conexión
+tr: 
+
+es: RetroAchievements no respondió. Forja lo intenta de nuevo mientras juegas
+tr: 
+
+es: tu sesión venció
+tr: 
+
+es: Vuelve a entrar a tu cuenta en la biblioteca: En línea > Logros
+tr: 
+
+es: copia no reconocida
+tr: 
+
+es: RetroAchievements no conoce esta copia. Pasa con versiones de otro país, traducciones o discos modificados
+tr: 
+
+es: este juego no tiene
+tr: 
+
+es: Nadie ha hecho todavía logros para este juego en RetroAchievements
+tr: 
+
+es: Logros:  %s
+tr: 
+
+es: Logros:  < %s >
+tr: 
+
+es: Internet
+tr: 
+
+es: Sala LAN
+tr: 
+
+es: Juego en línea:  < %s >
+tr: 
+
+es: Internet: el online original del juego, en los servidores de fans que lo revivieron (pon abajo su DNS). Sala LAN: el modo LAN del juego con amigos por internet; una PS4 crea la sala y las demás entran. Reinicia el juego para que lo vea. Se guarda para este juego
+tr: 
+
+es: DNS del servidor:  < %s >
+tr: 
+
+es: Auto (PS2Online)
+tr: 
+
+es: Solo para Internet. Auto usa el de PS2Online, la comunidad que revivió el online de muchos juegos (Mortal Kombat Armageddon ya entra). Si a tu juego lo revivió otro grupo, escribe su DNS con X; Cuadrado vuelve a Auto
+tr: 
+
+es: Sala LAN, anfitrión:  < %s >
+tr: 
+
+es: esta PS4 crea la sala
+tr: 
+
+es: Vacío: esta PS4 crea la sala. Para entrar a la de un amigo, escribe su IP o su dominio. X lo escribe, Cuadrado lo borra
+tr: 
+
+es: Sala LAN, clave:  < %s >
+tr: 
+
+es: ninguna (hace falta una)
+tr: 
+
+es: La misma clave para todos los de la sala; sin clave la sala no se abre. X la escribe, Cuadrado la borra
+tr: 
+
+es: Abrir el puerto del router (UPnP):  < %s >
+tr: 
+
+es: Solo para quien crea la sala: Forja le pide al router que abra el puerto UDP 41020 mientras la sala está abierta. Con No, ábrelo tú en el router
+tr: 
+
+es: Dibujo por software con traductor:  < %s >
+tr: 
+
+es: Prueba: los dibujos que el juego hace con la CPU (el público de Guitar Hero, las paletas de Dragon Ball) usan código traducido en vez del lento. Si el juego se cierra o se ve mal, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Sí (más lento: este juego no lo pide)
+tr: 
+
+es: FPU exacto:  < %s >
+tr: 
+
+es: Las cuentas con decimales del juego, exactas pero más lentas. Algunos juegos las necesitan en un momento puntual: en Bully, ponlo en Sí para tomar la botella de la vitrina de trofeos (capítulo 2, Hattrick contra Galloway) y después vuelve a No. Se guarda para este juego
+tr: 
+
+es: Escrituras rápidas del IOP:  < %s >
+tr: 
+
+es: Prueba: cuando el IOP (el procesador del disco y del sonido) escribe en su memoria, solo borra código traducido donde de verdad lo hay. Debería verse y sonar igual. Si el juego se cierra o falla, ponlo en No. Se guarda para este juego
+tr: 
+
+es: IOP dormido en el juego:  < %s >
+tr: 
+
+es: Prueba: el IOP (el procesador del disco y del sonido) duerme mientras espera, como ya hace en los videos, y deja más tiempo al juego. Si el sonido se corta o el juego se traba, ponlo en No. Se guarda para este juego
+tr: 
+
+es: CPU automático vuelve a subir:  < %s >
+tr: 
+
+es: Prueba, con el CPU automático: cuando el juego va bien, vuelve a subir la CPU de la PS2 hasta la que elegiste. Con el Salto en Auto, primero salta y la CPU baja solo si el salto no alcanza. Cada cambio de CPU es un tirón corto. Se guarda para este juego
+tr: 
+
+es: VU1 rápido:  < %s >
+tr: 
+
+es: El VU1 deja de calcular datos que casi ningún programa usa y de recortar números, y trabaja menos. Viene en Sí, salvo en los juegos que la base de datos marca como delicados. Si aparecen polígonos estirados o formas raras, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Efectos listos al arrancar:  < %s >
+tr: 
+
+es: Al arrancar el juego, la gráfica prepara los efectos que usó en las partidas anteriores, para que no se armen en pleno juego y den tirones. Viene en Sí; la primera partida de cada juego arma la lista. Se guarda para este juego
+tr: 
+
+es: Refrescos sin repetir:  < %s >
+tr: 
+
+es: Prueba: cuando el juego no hizo un cuadro nuevo, el emulador no vuelve a mostrar el mismo y el GS se ahorra ese trabajo. Sirve en los juegos lentos que frena el GS (Shadow of the Colossus). Si la imagen da saltos raros, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Cuadros generados:  < %s >
+tr: 
+
+es: Nuevos
+tr: 
+
+es: Clásicos
+tr: 
+
+es: Clásicos: el archivo vm-fg-pase-viejo los pide para todos los juegos
+tr: 
+
+es: Cómo arma la generación de cuadros el cuadro del medio. Mezcla: mezcla los dos cuadros (sin pedazos rotos, con algo de imagen doble; casi no gasta). Nuevos y Clásicos: mueven cada parte de la imagen (más nítido, pero en lo rápido pueden romper al personaje). Cámbialo jugando para comparar. Se guarda para este juego
+tr: 
+
+es: Gráficos ligeros:  < %s >
+tr: 
+
+es: Prueba: las texturas sin niveles de lejos (mipmaps) y la mezcla de colores mínima, para que el GS tenga menos trabajo. Lo lejano se ve más granulado y el agua puede cambiar de color. Se guarda para este juego
+tr: 
+
+es: 60 FPS donde quepa:  < %s >
+tr: 
+
+es: El juego arma como mucho 30 cuadros por segundo. Con Sí, donde a la consola le alcanza pasa de 30, hasta 60, a la misma velocidad. Si algo del juego se porta raro, o prefieres los 30 parejos, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Medir
+tr: 
+
+es: A/B
+tr: 
+
+es: Dibujo repetido:  < %s >
+tr: 
+
+es: Prueba (322): cuando el juego repite un dibujo con el mismo estado que el anterior (Dragon Ball), el GS puede saltarse la búsqueda de texturas y el armado del dibujo. Medir solo cuenta y compara, sin cambiar nada; Sí lo usa; A/B lo alterna cada dos ventanas para medirlo. Si encuentra una diferencia, se apaga solo hasta reiniciar el juego. Se guarda para este juego
+tr: 
+
+es: Código listo al arrancar:  < %s >
+tr: 
+
+es: Prueba: Forja recuerda qué partes del juego tradujo en partidas anteriores y las traduce de antemano en los ratos libres, para que no den tirones al llegar a ellas. La primera partida solo aprende; se nota desde la segunda. Si el juego falla, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Saltos rápidos del VU1:  < %s >
+tr: 
+
+es: Prueba: los saltos de los programas del VU1 se resuelven sin salir del código traducido. Alivia el VU1 en los juegos que lo llenan (God of War). Si la imagen se rompe o el juego falla, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Cuadros generados con margen:  < %s >
+tr: 
+
+es: Prueba: con la generación de cuadros prendida, solo arma un cuadro cuando a la consola le sobra tiempo. Así generar nunca le quita velocidad al juego y no se apaga sola. Se guarda para este juego
+tr: 
+
+es: Empujón de cuadros:  < %s >
+tr: 
+
+es: Prueba: cuando el juego queda dando menos cuadros que hace un momento aunque a la consola le sobre fuerza, sube la CPU de la PS2 dos segundos y la devuelve. Sirve con la CPU de la PS2 por debajo de 100 %. Se guarda para este juego
+tr: 
+
+es: Parcial
+tr: 
+
+es: Total
+tr: 
+
+es: Modo seguro:  < %s >
+tr: 
+
+es: Si este juego se cierra, se traba o se ve mal, prueba Parcial y después Total: apagan mejoras internas de velocidad, y el juego puede ir más lento. Si una partida termina mal, Forja apaga por su cuenta una mejora sospechosa por vez. Se guarda para este juego
+tr: 
+
+es: Forja ya apagó en este juego: %s
+tr: 
+
+es: Disco sin esperas:  < %s >
+tr: 
+
+es: Prueba: cuando el juego pide algo del disco y la PS4 todavía no lo leyó, el emulador sigue andando en vez de congelarse a esperarlo. Sirve con las cargas rápidas del disco (Bully). Si una carga se traba o un video se corta, ponlo en No. Se guarda para este juego
+tr: 
+
+es: CPU sin tirones:  < %s >
+tr: 
+
+es: Prueba: al cambiar la velocidad de la CPU de la PS2, el emulador ya no borra el código traducido del juego y cambia sin dar tirones. Con el CPU automático prendido, este sigue la escena en un segundo: baja en lo pesado y sube al salir. Si el juego se cierra o se traba, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Revisión rápida del código:  < %s >
+tr: 
+
+es: Prueba: el EE deja de revisar el código del juego antes de cada bloque y trabaja menos. Algunos juegos que cambian su propio código (GTA San Andreas) no arrancan así: si el juego se cierra o se traba, ponlo en No. Se guarda para este juego
+tr: 
+
+es: Grabar dibujos en otro hilo:  < %s >
+tr: 
+
+es: Prueba: la gráfica se graba en un núcleo libre y el GS sigue. Si el juego se cierra o se ve mal, ponlo en No. Se guarda para este juego
+tr: 
+
 es: Pésimo
 tr: 
 
@@ -861,19 +1773,112 @@ tr:
 es: Perfecto
 tr: 
 
+es: Nada en especial
+tr: 
+
+es: Va lento
+tr: 
+
+es: Fallos de imagen
+tr: 
+
+es: Fallos de sonido
+tr: 
+
+es: Los controles
+tr: 
+
+es: Se cuelga o se cierra
+tr: 
+
+es: Se ve pixelado
+tr: 
+
+es: La imagen parpadea
+tr: 
+
+es: Faltan cosas en la pantalla
+tr: 
+
+es: Colores raros
+tr: 
+
+es: Va lento en las peleas o en el juego
+tr: 
+
+es: Va lento en los menús o en los videos
+tr: 
+
+es: Da tirones
+tr: 
+
+es: Se corta el sonido
+tr: 
+
+es: En los personajes
+tr: 
+
+es: En el fondo o el escenario
+tr: 
+
+es: En el público
+tr: 
+
+es: En los textos o los menús
+tr: 
+
+es: En las luces, los brillos o las sombras
+tr: 
+
+es: En toda la pantalla
+tr: 
+
+es: Al empezar o al terminar una pelea o canción
+tr: 
+
+es: En los videos
+tr: 
+
+es: La sala terminó. Para guardar o cambiar ajustes, abre el juego de nuevo desde la biblioteca.
+tr: 
+
+es: Esto no se cambia durante una partida en línea
+tr: 
+
 es: %d/%m a las %H:%M
+tr: 
+
+es: El juego sigue solo contigo.
+tr: 
+
+es: No hay memory card: lo que juegues ahora no se guarda.
+tr: 
+
+es: Esperando a %s... Círculo para salir
+tr: 
+
+es: Esperando a %s. L3+R3: seguir sin esa persona
+tr: 
+
+es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
+tr: 
+
+es: Esperando a %s. L3+R3: dejar la sala y seguir solo
+tr: 
+
+es: Prueba automática: paso %d de %d
 tr: 
 
 es: Reportar este juego:  < %s >
 tr: 
 
-es: Mandando el reporte...
+es: Mandando el reporte... %d s. Con internet lento puede tardar hasta un minuto; puedes seguir jugando
 tr: 
 
 es: Mandado: reporte %s. Gracias. Si quieres, cuéntanos más en el Discord de Forja
 tr: 
 
-es: No se pudo mandar (¿sin internet?): el reporte %s quedó en /data/ForjaSX2/reportes
+es: No se pudo mandar (¿sin internet?): el reporte %s quedó guardado y se vuelve a mandar solo al abrir otro juego
 tr: 
 
 es: Esta versión no tiene el canal de reportes: el reporte %s quedó en /data/ForjaSX2/reportes
@@ -886,6 +1891,54 @@ es: X: guarda en /data/ForjaSX2/reportes cómo va este juego (esta versión no t
 tr: 
 
 es: Ya mandaste uno hace poco: espera un minuto para mandar otro
+tr: 
+
+es: Qué falló:  < %s >
+tr: 
+
+es: Elige lo que notaste y manda el reporte. La velocidad la miden los medidores; la imagen, el sonido y los controles solo los ves tú
+tr: 
+
+es: Comentario:  ninguno
+tr: 
+
+es: Comentario:  %s
+tr: 
+
+es: Dónde se ve:  < sin elegir >
+tr: 
+
+es: Dónde se ve:  < %s >
+tr: 
+
+es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
+tr: 
+
+es: El teclado de la PS4 no abrió: elige una frase con Izquierda/Derecha. Cuadrado la borra
+tr: 
+
+es: X: escribe con el teclado de la PS4 qué pasó (R2 lo guarda). Izquierda/Derecha: una frase lista. Se manda con el reporte
+tr: 
+
+es: X: cambiarlo  ·  Izquierda/Derecha: otra frase  ·  Cuadrado: borrarlo. Se manda con el próximo reporte
+tr: 
+
+es: Código: botones o memoria
+tr: 
+
+es: DNS del servidor del juego
+tr: 
+
+es: IP o dominio del anfitrión de la sala
+tr: 
+
+es: Clave de la sala
+tr: 
+
+es: Nombre del truco
+tr: 
+
+es: Comentario para el reporte
 tr: 
 
 es: Preparando la BIOS de la PS2...
@@ -901,9 +1954,6 @@ es: Iniciando la máquina virtual...
 tr: 
 
 es: Encendiendo la PlayStation 2...
-tr: 
-
-es: Listo
 tr: 
 
 es: Juego %.0f / Pantalla %.0f FPS (FG)
@@ -1002,9 +2052,6 @@ tr:
 es: sin red
 tr: 
 
-es: sin conexión
-tr: 
-
 es: no se pudo preparar la conexión
 tr: 
 
@@ -1098,6 +2145,105 @@ tr:
 es: Los datos del disco no son válidos.
 tr: 
 
+es: Este juego todavía no tiene logros
+tr: 
+
+es: %u de %u logros  ·  %u de %u puntos
+tr: 
+
+es: ¡Logro ganado!  ·  %u puntos
+tr: 
+
+es: ¡Logro ganado!
+tr: 
+
+es: ¡Todos los logros de este juego!
+tr: 
+
+es: Volvió la conexión
+tr: 
+
+es: Lo que ganaste ya está en tu cuenta
+tr: 
+
+es: Se fue la conexión
+tr: 
+
+es: Lo que ganes se manda cuando vuelva. No cierres el juego todavía
+tr: 
+
+es: Un logro no se guardó en tu cuenta
+tr: 
+
+es: Vuelve a entrar a tu cuenta
+tr: 
+
+es: Tu sesión venció. En la biblioteca: En línea > Logros
+tr: 
+
+es: Sin conexión con el servidor
+tr: 
+
+es: Forja lo intenta de nuevo mientras juegas
+tr: 
+
+es: el otro jugador
+tr: 
+
+es: Jugador %d
+tr: 
+
+es: La PS4 no tiene conexión a la red.
+tr: 
+
+es: Ese código no es de una sala. Revisa las letras.
+tr: 
+
+es: La sala usa otra versión de Forja: tengan todos la misma.
+tr: 
+
+es: Esa sala ya está llena.
+tr: 
+
+es: Los demás siguieron la partida sin ti.
+tr: 
+
+es: Esa partida ya empezó.
+tr: 
+
+es: La sala se cerró: quien la creó salió o perdió la conexión.
+tr: 
+
+es: %s salió o perdió la conexión.
+tr: 
+
+es: El juego de %s quedó con otros ajustes de velocidad. Reinicien Forja y prueben otra vez.
+tr: 
+
+es: La sala usa la BIOS %s y tú tienes otra: todos necesitan la misma.
+tr: 
+
+es: No tienen la misma BIOS de PS2: todos necesitan la misma.
+tr: 
+
+es: La copia del juego de %s es distinta: usen todos el mismo archivo.
+tr: 
+
+es: El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez.
+tr: 
+
+es: El juego de %s quedó en otro idioma.
+tr: 
+
+es: %s tardó demasiado en abrir el juego.
+tr: 
+
+es: Las partidas dejaron de ser iguales: vuelvan a la biblioteca y creen otra sala, todos con el mismo archivo del juego.
+tr: 
+
+es: Saliste de la sala.
+tr: 
+
 es: Menos efectos: sombreado de personajes
 tr: 
 
@@ -1108,25 +2254,4 @@ es: Menos efectos: pasadas de pantalla (experimental)
 tr: 
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
-tr: 
-
-es: Jugadores en esta PS4:  < %s >
-tr: 
-
-es: Auto (hasta 2)
-tr: 
-
-es: Auto (hasta 4)
-tr: 
-
-es: Hasta 2
-tr: 
-
-es: Hasta 4
-tr: 
-
-es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
-tr: 
-
-es: Hay 3 o más mandos: reinicia el juego (menú > Partida) para jugar todos
 tr: 

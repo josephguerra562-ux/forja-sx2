@@ -28,6 +28,7 @@ Sio2 g_Sio2;
 // Forja SX2 (563 in the app): what the game asked of each port since the last look (ps4/vm/main.cpp, UpdateOtherPads): bit i, its place i was
 // read (0 A ... 3 D); bit 8, it asked for a multitap, plugged in or not.
 std::atomic<u32> g_forja_mtap_seen[2];
+u32 g_forja_mtap_red[2]; // 569 in the app: the same for a match between consoles, which looks at it by the PS2's frames (this thread's)
 
 Sio2::Sio2() = default;
 Sio2::~Sio2() = default;
@@ -148,6 +149,7 @@ void Sio2::Pad()
 	const u32 place = EmuConfig.Pad.IsMultitapPortEnabled(port) ? mtap.GetPadSlot() : 0;
 	PadBase* pad = Pad::GetPad(port, place);
 	g_forja_mtap_seen[port & 1].fetch_or(1u << place, std::memory_order_relaxed);
+	g_forja_mtap_red[port & 1] |= 1u << place;
 
 	// Update the third nibble with which ports have been accessed
 	if (this->CmdStat & CmdStat::ONE_PORT_OPEN)
@@ -210,7 +212,10 @@ void Sio2::Pad()
 void Sio2::Multitap()
 {
 	const bool multitapEnabled = EmuConfig.Pad.IsMultitapPortEnabled(this->port);
-	g_forja_mtap_seen[this->port & 1].fetch_or(1u << 8, std::memory_order_relaxed); // 563 in the app
+	// 563 in the app. 569: only when it asks for controllers: a game looks for memory cards in it too, and that says nothing of its players.
+	if (!g_Sio2FifoIn.empty() && (g_Sio2FifoIn.front() == static_cast<u8>(MultitapMode::PAD_SUPPORT_CHECK) ||
+									 g_Sio2FifoIn.front() == static_cast<u8>(MultitapMode::SELECT_PAD)))
+		g_forja_mtap_seen[this->port & 1].fetch_or(1u << 8, std::memory_order_relaxed);
 	
 	// Update the third nibble with which ports have been accessed
 	if (this->CmdStat & CmdStat::ONE_PORT_OPEN)

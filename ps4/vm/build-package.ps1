@@ -142,6 +142,11 @@ $cheatsFile = Join-Path $PSScriptRoot 'assets/trucos.ini'
 if (-not (Test-Path -LiteralPath $cheatsFile)) { throw 'Forja SX2 cheats (assets/trucos.ini) are missing.' }
 Copy-Item -LiteralPath $cheatsFile -Destination (Join-Path $packageDir 'resources/trucos.ini')
 $packageFiles += 'resources/trucos.ini'
+# Forja SX2 (569 in the app): how many can play each game (resources/jugadores.ini, ps4/vm/ForjaJugadores.h).
+$playersFile = Join-Path $PSScriptRoot 'assets/jugadores.ini'
+if (-not (Test-Path -LiteralPath $playersFile)) { throw 'Forja SX2 list of players (assets/jugadores.ini) is missing.' }
+Copy-Item -LiteralPath $playersFile -Destination (Join-Path $packageDir 'resources/jugadores.ini')
+$packageFiles += 'resources/jugadores.ini'
 # Forja SX2 (2026-10-19): the 12 languages besides Spanish (resources/lang/<code>.lng, ps4/vm/ForjaLang.h) and the fonts with
 # their letters (Cyrillic, Arabic, Chinese, Japanese, Korean; UIVM.cpp merges them into Gontserrat), from assets/fonts/fuentes.py.
 $langRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'assets/lang'))
@@ -166,7 +171,7 @@ Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'assets/licenses/speex-resampler
 $packageFiles += 'resources/licenses/speex-resampler.txt'
 # Forja SX2 1.08: the GPL itself (PCSX2 and Forja SX2 are GPL-3.0+), which has to travel with the program (the audit's LIC-01;
 # informes/REVISION_AUDITORIA_OTRA_IA_2026-11-20.md). A copy of the repository's COPYING.GPLv3.
-foreach ($license in @('COPYING.GPLv3.txt', 'libchdr.txt', 'lzma.txt', 'fuentes-montserrat-OFL.txt', 'fuentes-noto-OFL.txt')) {
+foreach ($license in @('COPYING.GPLv3.txt', 'libchdr.txt', 'lzma.txt', 'rcheevos.txt', 'fuentes-montserrat-OFL.txt', 'fuentes-noto-OFL.txt')) {
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot "assets/licenses/$license") -Destination (Join-Path $packageDir "resources/licenses/$license")
   $packageFiles += "resources/licenses/$license"
 }

@@ -179,6 +179,7 @@ namespace ForjaPartidas
 		{
 			m_solo_leer = solo_leer;
 			m_saltadas = 0;
+			m_pasos = 0;
 			m_cupo = SIZE_MAX;
 			m_c = std::move(imagen);
 			m_fat.clear();
@@ -382,6 +383,7 @@ namespace ForjaPartidas
 			uint32_t c = primero;
 			while (true)
 			{
+				m_pasos++;
 				if (c >= m_usables || !(m_fat[c] & Usado) || r.size() > m_usables)
 					return {};
 				r.push_back(c);
@@ -396,6 +398,8 @@ namespace ForjaPartidas
 		// A folder's entries; unlike Directorio, never the root's.
 		bool Carpeta(const uint8_t* e, std::vector<Bytes>& dentro, bool marcar)
 		{
+			if (m_solo_leer && U32(e + 4) > MaxArchivos + 2) // eight of them, one inside another, with all they could have would take up the memory
+				return false;
 			return U32(e + 4) >= 2 && Directorio(U32(e + 16), U32(e + 4), dentro, marcar);
 		}
 
@@ -427,6 +431,8 @@ namespace ForjaPartidas
 				const uint8_t* const d = dentro[k].data();
 				if (!(U16(d) & Existe))
 					continue;
+				if (m_solo_leer && p.archivos.size() > MaxArchivos) // the folders too
+					return false;
 				Archivo a;
 				a.nombre = antes + Nombre(d + 64, NombreMax);
 				a.modo = U16(d);
@@ -443,7 +449,7 @@ namespace ForjaPartidas
 					continue;
 				}
 				// Of a card only read, no more than a save may have: with files over one another it could go on and on.
-				if (m_solo_leer && ((bytes += U32(d + 4)) > MaxPartida || p.archivos.size() > MaxArchivos))
+				if (m_solo_leer && (bytes += U32(d + 4)) > MaxPartida)
 					return false;
 				if ((con_datos || a.nombre == "icon.sys") && !Contenido(U32(d + 16), U32(d + 4), a.datos, false))
 					return false;
@@ -457,6 +463,8 @@ namespace ForjaPartidas
 			datos.clear();
 			if (bytes == 0)
 				return true;
+			if (m_solo_leer && m_pasos > MaxPasos) // chains that go round and round, thousands of them
+				return false;
 			const std::vector<uint32_t> cadena = Cadena(primero);
 			if (cadena.empty() || bytes > cadena.size() * Cluster || cadena.size() * Cluster > m_cupo)
 				return false;
@@ -591,6 +599,8 @@ namespace ForjaPartidas
 		std::vector<uint32_t> m_fat;
 		std::vector<uint8_t> m_visto;
 		size_t m_cupo = SIZE_MAX, m_saltadas = 0;
+		mutable uint64_t m_pasos = 0; // clusters followed
+		static constexpr uint64_t MaxPasos = 1 << 26;
 		bool m_solo_leer = false;
 		uint32_t m_clusters = 0, m_primero = 0, m_usables = 0, m_tope = 0;
 	};
