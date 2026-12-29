@@ -791,6 +791,12 @@ struct ForjaFreeFrame
 	double last_use = 0.0, last_fps = 0.0;
 	unsigned seen = 0, looks = 0; // 436
 	unsigned foreign_run = 0; // 439
+	// 578 in the app: the limit of Battlefield 2: Modern Combat. The count and the last frame's are in an object: count_addr has its address, and
+	// the game waits until the count reaches the last one plus 2. `lag`: the vsyncs of the PS4 that the EE's thread owes.
+	bool object = false;
+	double lag = 0.0;
+	u64 kept = 0; // frames that kept their two vsyncs, to pay what was owed
+	unsigned few = 0; // windows in a row with too few frames to be worth it
 };
 static ForjaFreeFrame s_free_frame;
 
@@ -805,6 +811,21 @@ static constexpr u64 FREE_FRAME_FLIP = 0x9149f7efa18f1d72ull, FREE_FRAME_FLIP_TE
 // 543 in the app: Criterion's Black has RenderWare's limit too, but it counts its time in frames (1/25 or 1/30 of a second each, from the function that
 // this fingerprint knows): with the limit loose it drew up to 42 a second on the console and went that much faster. Never offered there.
 static constexpr u64 FREE_FRAME_FIXED_STEP = 0x71bcf5f46c80aacdull;
+// 578 in the app: Battlefield 2: Modern Combat's wait (its loop from the second word, and the function it calls for the count). Its clocks are of
+// time, not of frames: in the bench, 10 s of a battle with the limit loose gave twice the frames and the same 64 clocks (2026-12-29).
+static constexpr u64 FREE_FRAME_OBJECT_WAIT = 0x88d41bd94b091aadull;
+static bool ForjaFreeFrameObjectWait(const u32* ram, u32 code)
+{
+	if (code < 0x00100008u || code >= 0x00900000u || (code & 3) != 0)
+		return false;
+	const u32* const w = ram + code / 4 - 2; // code: the load of the last frame's count
+	const u32 to = (w[0] & 0x03ffffffu) << 2;
+	if ((w[0] >> 26) != 3 || to < 0x00100000u || to >= 0x00900000u)
+		return false;
+	const u32 look[7] = {w[1], w[2] & 0xffff0000u, w[3], w[4], w[5], ram[to / 4], ram[to / 4 + 1] & 0xffff0000u};
+	return ForjaFunciones::Huella(look, 7) == FREE_FRAME_OBJECT_WAIT;
+}
+
 static bool ForjaFreeFrameFixedStep(const u32* ram)
 {
 	for (u32 i = 0x00100000u / 4; i < 0x00900000u / 4; i++)
@@ -825,6 +846,27 @@ static bool ForjaFreeFrameFind(ForjaFreeFrame& f)
 	for (u32 i = 0x00100000u / 4; i < 0x00900000u / 4; i++)
 	{
 		const u32* const w = ram + i;
+		if (w[0] == 0x24630002u && ForjaFreeFrameObjectWait(ram, (i - 1) * 4)) // 578 in the app
+		{
+			// The object is what the only call gives to the function: lui, jal, and the load in its delay slot.
+			u32 start = i;
+			while (start > i - 64 && (ram[start] & 0xffff8000u) != 0x27bd8000u)
+				start--;
+			const u32 call = 0x0c000000u | start;
+			for (u32 j = 0x00100000u / 4 + 1; j < 0x00900000u / 4; j++)
+			{
+				if (ram[j] != call || (ram[j - 1] & 0xffe00000u) != 0x3c000000u || (ram[j + 1] & 0xfc1f0000u) != 0x8c040000u ||
+					((ram[j + 1] >> 21) & 31) != ((ram[j - 1] >> 16) & 31))
+					continue;
+				const u32 where = (ram[j - 1] << 16) + static_cast<u32>(static_cast<s32>(static_cast<s16>(ram[j + 1] & 0xffff)));
+				if (where >= 0x02000000u || (where & 3) != 0)
+					continue;
+				f.count_addr = where;
+				f.code_addr = (i - 1) * 4;
+				return true;
+			}
+			continue;
+		}
 		if (((w[0] >> 21) & 31) != 28) // both begin with a load from the game's own data (through gp)
 			continue;
 		const u32 flip[3] = {w[0] & 0xffff0000u, w[1] & 0xffff0000u, w[2]};
@@ -857,7 +899,7 @@ static bool ForjaFreeFrameFind(ForjaFreeFrame& f)
 	return false;
 }
 
-// 1 GTA San Andreas, 2 Bully, 0 another game: by the addresses of the discs measured, or by the file's name (the PS4 build has no title from the
+// 1 GTA San Andreas, 2 Bully, 3 Battlefield 2: Modern Combat (578, by its own code), 0 another game: by the addresses of the discs measured, or by the file's name (the PS4 build has no title from the
 // GameDB before the boot, and every edition the GameDB knows of those two has a profile).
 static int ForjaFreeFrameKnown(u32 count, u32 code)
 {
@@ -865,6 +907,8 @@ static int ForjaFreeFrameKnown(u32 count, u32 code)
 		return 1;
 	if (count == 0x005e4f74u && code == 0x001f3ac8u)
 		return 2;
+	if ((count == 0x006448a0u && code == 0x0022dd78u) || (eeMem && ForjaFreeFrameObjectWait(reinterpret_cast<const u32*>(eeMem->Main), code)))
+		return 3;
 	std::string title(Path::GetFileTitle(s_selected_game));
 	std::transform(title.begin(), title.end(), title.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	const auto has = [&title](const char* text) { return title.find(text) != std::string::npos; };
@@ -886,7 +930,7 @@ static bool ForjaFreeFrameOwn(u32 count, u32 code)
 static int ForjaFreeFrameTop(u32 count, u32 code)
 {
 	const int known = ForjaFreeFrameKnown(count, code);
-	return known == 2 ? 300 : known == 1 ? 140 : 200;
+	return known == 2 ? 300 : known == 1 ? 140 : known == 3 ? 0 : 200; // 578: 3 doesn't need it, the PS2's own CPU has time for 60
 }
 
 // 527 in the app: [Forja] RecogerGuiones (pcsx2/ForjaGuiones.h). On the EE's thread, at each vsync.
@@ -939,6 +983,90 @@ static void ForjaScriptsVsync()
 			(memRead32(s_scripts.heap + 68) - memRead32(s_scripts.heap + 64)) >> 10, s_scripts.saved >> 10);
 }
 
+// 578 in the app: that limit, frame by frame. A frame that began since the last vsync may end at the next one if the EE's thread owes nothing to
+// the clock; when it does (the GS's threads or the VU1's are full and it waited for them) that frame keeps its two vsyncs, as the game made it, and
+// the debt is paid there. So the frames are the ones that fit, and the speed stays. Out for a while only if the speed is lost all the same.
+// And only where they are worth it: with the GS's thread at 87 % at 30 frames it gave 33 uneven ones and left that thread at 98 % (2026-12-29). So it
+// goes in where the fullest thread has room for 42 a second, and out after 6 s under 38: the heavy places keep their 30 even ones.
+static constexpr double FREE_FRAME_OBJECT_ROOM = 0.70, FREE_FRAME_OBJECT_LEAST = 0.63; // frames a vsync
+static void ForjaFreeFrameObjectVsync(ForjaFreeFrame& f, u32 code, double use)
+{
+	const u32* const ram = reinterpret_cast<const u32*>(eeMem->Main);
+	const u32 object = memRead32(f.count_addr), of_count = ram[(ram[f.code_addr / 4 - 2] & 0x03ffffffu) + 1] & 0xffffu, of_last = code & 0xffffu;
+	f.foreign_run = 0;
+	if (object < 0x00100000u || object >= 0x01ff0000u || (object & 3) != 0 || of_count >= 0x8000u || of_last >= 0x8000u || ((of_count | of_last) & 3) != 0)
+	{
+		f.foreign++;
+		return;
+	}
+	const u32 count = memRead32(object + of_count), last = memRead32(object + of_last);
+	const bool begun = count == last;
+	f.vsyncs++;
+	f.n++;
+	f.work += use;
+	f.began += begun ? 1u : 0u;
+	f.vsyncs_on += f.on ? 1u : 0u;
+	f.lag = std::clamp(f.lag + use - 1.0, 0.0, 4.0);
+	if ((f.on || f.mode == 2) && begun && last != 0)
+	{
+		if (f.lag < 0.25 || f.mode == 2)
+		{
+			memWrite32(object + of_last, last - 1);
+			f.shortened++;
+		}
+		else
+			f.kept++;
+	}
+	if (f.warm > 0)
+	{
+		f.warm--;
+		f.n = f.began = 0;
+		f.work = 0.0;
+		return;
+	}
+	f.rest -= f.rest > 0 ? 1u : 0u;
+	if (f.n < 90)
+		return;
+	const double frames = static_cast<double>(f.began) / f.n;
+	f.last_use = f.work / f.n;
+	f.last_fps = frames * 59.94;
+	f.n = f.began = 0;
+	f.work = 0.0;
+	if (f.mode == 2)
+		return;
+	if (!f.on)
+	{
+		const double fullest = std::max({static_cast<double>(PerformanceMetrics::GetVUThreadUsage()), static_cast<double>(PerformanceMetrics::GetGSThreadUsage()), 20.0}) / 100.0;
+		if (f.rest == 0 && frames > 0.2 && PerformanceMetrics::GetSpeed() > 96.0 && frames / fullest >= FREE_FRAME_OBJECT_ROOM)
+		{
+			f.on = true;
+			f.held = f.slow = f.few = 0;
+			f.lag = 0.0;
+			f.tries++;
+		}
+		return;
+	}
+	f.held += 90;
+	f.slow = PerformanceMetrics::GetSpeed() < 95.0 ? f.slow + 1 : 0;
+	f.few = frames < FREE_FRAME_OBJECT_LEAST ? f.few + 1 : 0;
+	if (f.few >= 4) // the scene grew: not a failure, only no room now
+	{
+		f.on = false;
+		f.slow = f.few = 0;
+		f.rest = 300;
+	}
+	else if (f.slow >= 4)
+	{
+		f.on = false;
+		f.slow = 0;
+		f.failed++;
+		f.rest = f.next_rest;
+		f.next_rest = std::min(f.next_rest * 2, 7200u);
+	}
+	else if (f.held >= 1800)
+		f.next_rest = 600;
+}
+
 static void ForjaFreeFrameVsync(double use)
 {
 	ForjaFreeFrame& f = s_free_frame;
@@ -959,7 +1087,9 @@ static void ForjaFreeFrameVsync(double use)
 		// And turned on by hand too, as in ApplyGameProfile. The game's own rate, not the one a movie or the CPU automático has there now
 		// (UpdateEERate50 waits for them): the first looks fall on the logos.
 		const int own = s_cpu_auto_steps > 0 ? s_cpu_auto_base : s_video_active ? s_video_saved_rate : static_cast<int>(EmuConfig.Speedhacks.EECycleRate);
-		if (f.mode == 1 && EENeededMay() && s_ee_needed.top == 0 && s_ee_needed.phase == 0 && own == 0)
+		if (ForjaFreeFrameKnown(f.count_addr, f.code_addr) == 3) // 578 in the app
+			;
+		else if (f.mode == 1 && EENeededMay() && s_ee_needed.top == 0 && s_ee_needed.phase == 0 && own == 0)
 		{
 			s_ee_needed.top = s_profile.ee_percent_can = ForjaFreeFrameTop(f.count_addr, f.code_addr);
 			s_ee_needed.by_frames = true;
@@ -983,6 +1113,12 @@ static void ForjaFreeFrameVsync(double use)
 		return;
 	}
 	const u32 code = memRead32(f.code_addr);
+	f.object = (code >> 16) == 0x8e03u && ForjaFreeFrameObjectWait(reinterpret_cast<const u32*>(eeMem->Main), f.code_addr); // 578 in the app
+	if (f.object)
+	{
+		ForjaFreeFrameObjectVsync(f, code, use);
+		return;
+	}
 	const bool flips = ForjaFunciones::Huella(&code, 1) == FREE_FRAME_FLIP_TEST; // 435 in the app: where RenderWare's vsync interrupt compares the two
 	if (!flips && (code & 0xfc00ffffu) != 0x28000002u) // a comparison with 2: this game's wait and no other
 	{
@@ -5465,7 +5601,7 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		// 512: and turned on by hand in a game without a profile too: with the PS2's own CPU it found no room, and went by the older rule.
 		const u32 at_count = found ? s_free_frame_found[1] : static_cast<u32>(s_profile.free_frame_count);
 		const u32 at_code = found ? s_free_frame_found[2] : static_cast<u32>(s_profile.free_frame_code);
-		if (offered && s_free_frame.mode == 1 && EENeededMay() &&
+		if (offered && s_free_frame.mode == 1 && EENeededMay() && ForjaFreeFrameKnown(at_count, at_code) != 3 && // 578: Battlefield 2 doesn't need it
 			(s_ee_needed.top == 0 || (!s_ee_needed.whole && ForjaFreeFrameKnown(at_count, at_code) != 0))) // 522: its own over the general one
 		{
 			s_ee_needed.by_frames = s_ee_needed.by_frames || s_ee_needed.top == 0;
@@ -12147,11 +12283,11 @@ void VMHostPoll()
 					(memRead32(s_scripts.heap + 68) - memRead32(s_scripts.heap + 64)) >> 10);
 			if (s_free_frame.mode != 0 && s_free_frame.count_addr != 0 && vm_state == VMState::Running)
 				ProbeLog("60 FPS where they fit (404): %s now; use=%.2f of a vsync, %.1f frames/s begun; limit=%.2f rest=%u; tries=%llu failed=%llu "
-						 "shortened=%llu on=%llu of %llu vsyncs foreign=%llu\n", s_free_frame.on ? "on" : "off", s_free_frame.last_use,
+						 "shortened=%llu on=%llu of %llu vsyncs foreign=%llu kept=%llu\n", s_free_frame.on ? "on" : "off", s_free_frame.last_use,
 					s_free_frame.last_fps, s_free_frame.limit, s_free_frame.rest, static_cast<unsigned long long>(s_free_frame.tries),
 					static_cast<unsigned long long>(s_free_frame.failed), static_cast<unsigned long long>(s_free_frame.shortened),
 					static_cast<unsigned long long>(s_free_frame.vsyncs_on), static_cast<unsigned long long>(s_free_frame.vsyncs),
-					static_cast<unsigned long long>(s_free_frame.foreign));
+					static_cast<unsigned long long>(s_free_frame.foreign), static_cast<unsigned long long>(s_free_frame.kept));
 			if (const u32 hand = g_forja_hand_calls.load(std::memory_order_relaxed); hand && vm_state == VMState::Running) // 437 in the app
 			{
 				static u32 hand_before = 0;

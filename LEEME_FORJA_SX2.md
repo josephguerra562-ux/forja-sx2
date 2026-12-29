@@ -3,7 +3,7 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
-**Lo nuevo de la 1.13:** [CAMBIOS_1.13.md](CAMBIOS_1.13.md). Lo de las anteriores: [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+**Lo nuevo de la 1.14:** [CAMBIOS_1.14.md](CAMBIOS_1.14.md). Lo de las anteriores: [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
@@ -57,7 +57,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
   usuario o **Usuario nuevo > Jugar**, que es el usuario temporal de la PS4 y no queda guardado. En un segundo Forja lo
   conecta al puerto 2 de la PS2, sin tocar nada más. Si ese usuario cierra sesión, el puerto 2 queda libre para el siguiente.
   El menú L3+R3 lo maneja solo el jugador 1.
-- **Tres o cuatro jugadores en la misma PS4 (en prueba, desde la 168):** en los juegos que lo permiten, prende todos los controles
+- **Tres o cuatro jugadores en la misma PS4 (en prueba, desde la 1.14):** en los juegos que lo permiten, prende todos los controles
   **antes** de abrir el juego, cada uno con su usuario; Forja conecta el multitap sola. Si los prendes después, usa L3+R3 > Partida >
   Reiniciar juego. Ahí mismo, **Jugadores en esta PS4** lo fija a mano.
 - **El menú L3+R3 va por secciones** (como el menú rápido de Dolphin): Partida, Imagen, Rendimiento, Extras, En línea, Reportes y Sistema. **L1 y R1** cambian de sección,
@@ -73,7 +73,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     ranura.
   - **Rendimiento:** velocidad del CPU de la PS2, **CPU automático**, modo video, núcleos, **Saltar cuadros** (de vuelta
     aquí desde la 75), **Límite de velocidad** y **Modo seguro** (si un juego falla, prueba Parcial y después Total).
-    - **60 FPS donde quepa** (desde la 1.10): en los juegos que se limitan solos a 30 cuadros (Bully y GTA San Andreas), los deja pasar de 30 cuando
+    - **60 FPS donde quepa** (desde la 1.10): en los juegos que se limitan solos a 30 cuadros (Bully, GTA San Andreas y, desde la 1.14, Battlefield 2), los deja pasar de 30 cuando
       la consola tiene margen, sin cambiar la velocidad del juego. Viene en Sí; la fila solo sale en esos juegos.
       Desde la 1.11 se prende sola en cualquier edición de esos dos, tenga perfil o no.
     - **FPU exacto:** solo sale en los juegos cuya ficha de PCSX2 lo pide. Cuesta velocidad. En Bully viene en No: si una misión no se deja completar,
@@ -343,7 +343,7 @@ Lo que se guarde para un juego en L3+R3 manda sobre esto.
   CRC-32 de la copia (`Disc copy: done`), para compararlo con redump.org.
 - Basado en la copia de discos de PS5SX2 (swordpdf, GPL-3.0).
 
-## 3d. Importar una partida (en prueba, desde la 168)
+## 3d. Importar una partida (en prueba, desde la 1.14)
 Pestaña **Memoria o USB** > **Importar una partida**. Sirven `.max`, `.psu`, `.cbs`, `.sps`, `.xps`, `.psv` y memory cards enteras
 (`.ps2`, `.mc2`, `.vmc`). Ponlas en una memoria USB o, por FTP, en `/data/ForjaSX2/partidas`. Si están en un `.zip` o `.rar`, ábrelo antes en la PC.
 - **La partida tiene que ser de la misma región que tu juego** (el código, como SLUS-21678): la pantalla te dice de cuál es.
@@ -543,7 +543,7 @@ En el juego: configuración de red con **IP automática**. Cada jugador recibe s
 PS4 avisa. En la misma casa (dos PS4 en el mismo router) se usa la IP local del anfitrión y no hace falta abrir
 nada.
 
-## 5d. En línea: jugar con amigos cualquier juego de dos o más (en prueba, desde la 168)
+## 5d. En línea: jugar con amigos cualquier juego de dos o más (en prueba, desde la 1.14)
 
 Sirve para los juegos en que dos personas juegan en la misma consola (pelea, carreras, cooperativo), aunque nunca hayan tenido
 modo en línea. Cada consola corre el juego entero y por internet solo viajan los mandos, así que todos ven la misma pantalla: si
@@ -561,7 +561,7 @@ Todo se hace **en la biblioteca, antes de abrir el juego** (L1 y R1 cambian de s
 3. Cuando todos dicen **Listo**, quien creó la sala elige **Empezar** y el juego se abre en todas las consolas.
 
 Todos necesitan **la misma versión de Forja, la misma BIOS y la misma copia del juego**. De la versión cuenta el número entre paréntesis que sale
-en la biblioteca: una 1.13 (168) y una 1.13 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
+en la biblioteca: una 1.14 (169) y una 1.14 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
 
 - **Cuántos entran:** dos, o hasta cuatro en los juegos que admiten más (Crash Nitro Kart, Downhill Domination). Los de tres o
   más salen de una lista y de lo que el juego pide. **Los demás aparecen como de dos, aunque sean de uno solo:** antes de invitar, mira que tu
@@ -583,7 +583,7 @@ en la biblioteca: una 1.13 (168) y una 1.13 con otro número no entran juntas. S
   crear una sala y al entrar a una. Solo ven tu dirección de internet: no se les manda tu nombre ni tu juego. Los mandos van de consola a consola,
   sin pasar por ningún servidor.
 
-## 5e. Logros (RetroAchievements) (en prueba, desde la 168)
+## 5e. Logros (RetroAchievements) (en prueba, desde la 1.14)
 
 Gana logros en los juegos de PS2, como los trofeos, con la comunidad de [RetroAchievements](https://retroachievements.org).
 **Está en prueba:** se comprobó en una PS4 Pro con un servidor de prueba. Falta probarlo con una cuenta de verdad.
