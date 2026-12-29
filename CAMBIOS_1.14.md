@@ -11,11 +11,11 @@ menos es cámara lenta.
 | Juego y lugar | 1.13 | 1.14 |
 |---|---|---|
 | Battlefield 2: Modern Combat (americano), combate pesado | 9,5 FPS al 99 % | **30 FPS al 100 %** |
+| El mismo Battlefield, mirando al cielo | no medido | **60 FPS al 100 %** |
 | Shadow of the Colossus a 60 Hz, agarrado de un coloso, a 2x | 30 FPS al 100 % | **55 FPS al 97 %** |
 | Bully, zona pesada | 47,7 FPS | **50,5 FPS** |
-| Need for Speed Most Wanted, carrera | 47,6 FPS | **48,3 FPS** |
 
-- **Battlefield 2: Modern Combat** ya va a su velocidad en el combate pesado. El propio juego espera para no pasar de 30, y Forja acorta esa espera donde la consola tiene margen para 40 o
+- **Battlefield 2: Modern Combat** ya va a su velocidad en el combate pesado. Ahí el propio juego espera para no pasar de 30, y Forja acorta esa espera donde la consola tiene margen para 40 o
   más, sin cambiar la velocidad: los relojes del juego van por tiempo, no por cuadros. En lo pesado se queda en 30 parejos: sin el tope daba 33 a tirones. Se apaga en
   L3+R3 > Rendimiento > «60 FPS donde quepa» (`ps4/vm/main.cpp`).
 - **Los juegos que dibujan cada pieza dos veces**, el material y su luz, reciben solos la misma mejora del dibujo.
@@ -55,13 +55,13 @@ Pestaña **En línea** > **Logros**: entras con tu cuenta gratis de [RetroAchiev
 
 ## 5. Los demás juegos
 
-Vueltos a medir en los mismos puntos contra la 1.13: Resident Evil 4 a 60, GTA San Andreas a 56, God of War II y Guitar Hero III a 50, Tales of the Abyss a 60, Dragon Ball a 30 y Black a 25, todos
+Vueltos a medir en los mismos puntos contra la 1.13: Need for Speed Most Wanted a 48 en carrera, Resident Evil 4 a 60, GTA San Andreas a 59, God of War II y Guitar Hero III a 50, Tales of the Abyss a 60, Dragon Ball a 30 y Black a 25, todos
 cerca del 100 % de velocidad y sin cortes en el sonido. Ninguno bajó respecto a la 1.13.
 
 ## 6. Lo que falta
 
 - **No la hemos probado en una PS4 normal, en una Slim ni en una Pro sin el Modo Boost.**
 - El juego en línea entre dos PS4, y los logros con una cuenta de verdad.
-- Las otras ediciones de Battlefield 2 (la europea y la japonesa): Forja busca la misma espera en su código, pero no las tenemos.
+- Las otras ediciones de Battlefield 2: Forja busca la misma espera en su código, pero no las tenemos.
 - Siguen pendientes, de los reportes: Call of Duty 3, Driv3r y Vecinos invasores lentos en la Slim, y Rise to Honour, que a veces no termina una carga.
 - Si un juego se te traba, manda el reporte desde **Reportes** justo después de que pase, antes de abrir otro juego: así el registro trae la falla.

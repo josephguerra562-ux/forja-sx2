@@ -30,7 +30,7 @@ in each game's factory profile (`resources/perfiles/`); whatever you change in t
 | Status | Game | Region | How it runs (1.14) |
 |---|---|---|---|
 | Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 60 FPS at 100 % in a 60 Hz game, 50 FPS at 100 % if you choose 50 Hz when the game starts. Set to 3x, it lowers itself to 2x. Short stretches at 30 FPS while moving, and it takes a while to settle after each start. |
-| Playable | Battlefield 2: Modern Combat | USA (SLUS-21026) | 30 FPS at 100 % in the heavy fight measured: the game waits for 30 there. Where the console has room for 40 or more, Forja lets it go past 30. |
+| Playable | Battlefield 2: Modern Combat | USA (SLUS-21026) | 30 FPS at 100 % in the heavy fight measured: the game holds itself at 30. Where the console has room for 40 or more, Forja lets it go past that: 60 FPS at 100 % looking at the sky. |
 | Playable | Bully | USA (SLUS-21269) | 60 FPS at 100 % at the school's gate, 46-55 FPS at 100 % in the heavy places, with a few short dips. |
 | Playable | GTA San Andreas | USA (SLUS-20946) | 59-60 FPS at 100 % at night, in the car, at 1x. |
 | Playable | Dragon Ball Z Budokai Tenkaichi 4 (fan mod) | NTSC-U (SLUS-21978) | 30 FPS at 100 % in fights. |

@@ -165,7 +165,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     antes de apagarse: así no se prende y se apaga a cada rato, que era un tirón cada vez.
     **Auto** busca solo el punto justo de cada video: desde la 51 mide cuántos cuadros salen, prueba un paso más arriba
     (y si no mejora, uno más abajo) y se queda con el que da más cuadros, entre 31 y 100 %. Vuelve a medir cada 40 s y
-    recuerda dónde quedó para el siguiente video del juego. **Desde la 168** arranca con la CPU casi entera (60 % en una PS4 normal
+    recuerda dónde quedó para el siguiente video del juego. **Desde la 1.14** arranca con la CPU casi entera (60 % en una PS4 normal
     o Slim), sin tirones, baja solo si el video va lento y se la devuelve al juego un segundo después de la última imagen. Si sabes que
     tu juego va mejor con un valor, déjalo fijo. Con 100 % o 75 % fijos todo el video puede ir más lento si la PS4 no da
     abasto: en Tales of the Abyss, al 100 % salían 14 cuadros por segundo y al 60 %, 23. God of War II lo trae de fábrica. Desde la 48 también lo **sube**: con el
