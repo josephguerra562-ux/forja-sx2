@@ -54,7 +54,8 @@ class ringbuffer_base
     static const int padding_size = __cachelinesize - sizeof(size_t);
 
     std::atomic<size_t> write_index_;
-    char padding1[padding_size]; /* force read_index and write_index to different cache lines */
+    size_t read_seen_; /* 582 in the app: the push thread's: read_index_ as it last saw it (push_seen) */
+    char padding1[padding_size - sizeof(size_t)]; /* force read_index and write_index to different cache lines */
     std::atomic<size_t> read_index_;
     char padding2[padding_size]; /* force read_index and pending_pop_read_index to different cache lines */
 
@@ -68,7 +69,7 @@ class ringbuffer_base
 
 public:
     ringbuffer_base(void):
-        write_index_(0), read_index_(0), pending_pop_read_index(0)
+        write_index_(0), read_seen_(0), read_index_(0), pending_pop_read_index(0)
     {
         // Use dynamically allocation here with no T object dependency
         // Otherwise the ringbuffer_base destructor will call the destructor
@@ -105,8 +106,30 @@ public:
         const size_t write_index = write_index_.load(std::memory_order_relaxed);  // only written from push thread
         const size_t next = next_index(write_index);
 
-        if (next == read_index_.load(std::memory_order_acquire))
+        read_seen_ = read_index_.load(std::memory_order_acquire);
+        if (next == read_seen_)
             return false; /* ringbuffer is full */
+
+        new (buffer + write_index) T(t); // copy-construct
+
+        write_index_.store(next, std::memory_order_release);
+
+        return true;
+    }
+
+    // 582 in the app: push() without reading the other thread's index each time (its line is the pop thread's: a read of it comes from the
+    // other core). The index only goes forward, so while the next place isn't the last index seen it can't be the one it has now.
+    bool push_seen(T const & t)
+    {
+        const size_t write_index = write_index_.load(std::memory_order_relaxed);  // only written from push thread
+        const size_t next = next_index(write_index);
+
+        if (next == read_seen_)
+        {
+            read_seen_ = read_index_.load(std::memory_order_acquire);
+            if (next == read_seen_)
+                return false; /* ringbuffer is full */
+        }
 
         new (buffer + write_index) T(t); // copy-construct
 
@@ -179,6 +202,7 @@ public:
     void reset(void)
     {
         write_index_.store(0, std::memory_order_relaxed);
+        read_seen_ = 0;
         read_index_.store(0, std::memory_order_release);
     }
 

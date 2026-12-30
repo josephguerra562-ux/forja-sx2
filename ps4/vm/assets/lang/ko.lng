@@ -2256,3 +2256,237 @@ tr: 효과 줄이기: 화면 패스 (실험)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: 게임이 따로 그리는 효과 (빛, 흐림, 반사)를 없앱니다. 중요한 것이 사라지면 끄세요
+
+es: Círculo
+tr: 동그라미
+
+es: Cuadrado
+tr: 네모
+
+es: Triángulo
+tr: 세모
+
+es: Panel táctil
+tr: 터치패드
+
+es: Cruceta arriba
+tr: 방향키 위
+
+es: Cruceta abajo
+tr: 방향키 아래
+
+es: Cruceta izquierda
+tr: 방향키 왼쪽
+
+es: Cruceta derecha
+tr: 방향키 오른쪽
+
+es: Botones del mando
+tr: 컨트롤러 버튼
+
+es: En tu mando
+tr: 내 컨트롤러
+
+es: En el juego
+tr: 게임에서
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: 버튼을 바꾸면 원래 그 기능의 버튼과 자리가 바뀝니다. 이 게임에 저장됩니다
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: 왼쪽/오른쪽: 변경     네모: 모두 원래대로     동그라미: 뒤로
+
+es: %u cambiados
+tr: %u개 변경됨
+
+es: los de siempre
+tr: 기본
+
+es: Botones del mando:  %s
+tr: 컨트롤러 버튼:  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X: 이 게임에서 각 버튼의 기능을 고릅니다. 예: X를 동그라미로
+
+es: Brillo:  < %d %% >
+tr: 밝기:  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: 이 게임의 화면을 밝게 또는 어둡게 합니다. 100 %는 게임 원래 밝기입니다. 이 게임에 저장됩니다
+
+es: Salas abiertas
+tr: 공개 방
+
+es: Tu nombre en línea
+tr: 온라인 이름
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: 다른 사람이 모두에게 연 방: 필요한 게임, 남은 인원, 들어갈 수 있는지 보여 줍니다. X로 코드 없이 들어갑니다
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: 모르는 사람에게 보이는 이름입니다. 공개 방에서는 PS4 사용자 이름이 보이지 않습니다. X로 변경
+
+es: Ver la lista
+tr: 목록 보기
+
+es: Listo: en línea sales como %s
+tr: 완료: 온라인에서 %s(으)로 표시됩니다
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: 코드가 있는 사람만 들어옵니다. X로 모두에게 공개
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: 목록에 있습니다: 누구나 코드 없이 들어올 수 있습니다. X로 코드 전용으로 변경
+
+es: Poniéndola en la lista...
+tr: 목록에 올리는 중...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: 인터넷 주소가 여러 개라서 이 방은 코드로만 들어올 수 있습니다
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: 집에서 연 공개 방이 이미 두 개입니다: 이 방은 코드로만 들어올 수 있습니다
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: 지금은 공개 방이 너무 많습니다: 잠시 후 다시 시도하세요
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: 공개 방은 아직 사용할 수 없습니다. 코드로는 플레이할 수 있습니다
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: 방 목록이 응답하지 않습니다. 코드로는 플레이할 수 있습니다
+
+es: Pidiendo entrar...
+tr: 입장 요청 중...
+
+es: Buscando salas...
+tr: 방을 찾는 중...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: 지금은 방이 없습니다. 방을 만들고 누군가 들어오길 기다리세요
+
+es: Elige una y entra con X
+tr: 하나를 골라 X로 들어가세요
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: 지금 들어갈 수 있는 방이 없습니다: 무엇이 필요한지 보거나 방을 만드세요
+
+es: %d de %d
+tr: %d / %d
+
+es: De %s
+tr: %s의 방
+
+es: con tu otra BIOS, la %s
+tr: 내 다른 BIOS(%s) 사용
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: 게임을 고르고, 누구나 들어올지 코드가 있는 사람만 들어올지 정합니다
+
+es: ¿Quién puede entrar?
+tr: 누가 들어올 수 있나요?
+
+es: Solo con código
+tr: 코드로만
+
+es: Tus amigos: les pasas el código de la sala
+tr: 친구: 방 코드를 알려 줍니다
+
+es: Abierta para todos
+tr: 모두에게 공개
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: 공개 방 목록에 표시되며 게임이 있으면 누구나 들어올 수 있습니다. 코드도 사용할 수 있습니다
+
+es: Antes de jugar con gente que no conoces
+tr: 모르는 사람과 플레이하기 전에
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: PS4끼리 직접 연결됩니다: 방에 있는 사람은 우리 집의 인터넷 주소를 볼 수 있습니다
+
+es: Entendido, seguir
+tr: 알겠습니다, 계속
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: PS4 사용자 이름은 보이지 않습니다: %s(으)로 표시됩니다
+
+es: Mejor no
+tr: 안 할래요
+
+es: Con un código solo entran tus amigos
+tr: 코드를 쓰면 친구만 들어옵니다
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: 그 방에 연결할 수 없습니다: 다른 방을 시도하세요
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: 연결이 어렵습니다: 상대 PS4가 내 PS4를 호출합니다. 30초 정도 걸릴 수 있습니다
+
+es: Conectando las dos PS4...
+tr: 두 PS4를 연결하는 중...
+
+es: En la lista de salas abiertas
+tr: 공개 방 목록에 있음
+
+es: Quién puede entrar
+tr: 들어올 수 있는 사람
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: 연속 시도가 너무 많습니다: 몇 분 기다리세요
+
+es: Esa sala ya se cerró
+tr: 그 방은 이미 닫혔습니다
+
+es: Puedes entrar
+tr: 들어갈 수 있습니다
+
+es: Ya empezó
+tr: 이미 시작됨
+
+es: Llena
+tr: 가득 참
+
+es: No tienes ese juego (%s)
+tr: 이 게임이 없습니다 (%s)
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: 내 게임은 지역이나 버전이 다릅니다: %s 필요
+
+es: Usa otra versión de Forja
+tr: 다른 버전의 Forja를 사용합니다
+
+es: Usa la BIOS %s y tú tienes otra
+tr: BIOS는 %s인데 내 것은 다릅니다
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: 방이 공개되어 있는 동안에는 누구나 우리 집의 인터넷 주소를 알아낼 수 있습니다
+
+es: Juego desconocido (%s)
+tr: 알 수 없는 게임 (%s)
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: 이미 들어왔거나 요청한 사람은 코드로 다시 들어올 수 있습니다. X로 모두에게 공개
+
+es: El código cambió: el de antes ya no sirve
+tr: 코드가 바뀌었습니다: 이전 코드는 더 이상 쓸 수 없습니다
+
+es: ¿Sacar a %s?
+tr: %s 님을 내보낼까요?
+
+es: No podrá volver a entrar en esta sala
+tr: 이 방에 다시 들어올 수 없게 됩니다
+
+es: Sacar de la sala
+tr: 방에서 내보내기
+
+es: X para sacar a esta persona
+tr: X로 이 사람 내보내기
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: 이 게임은 목록에 나올 수 없습니다: 디스크에 어떤 게임인지 적혀 있지 않습니다
+
+es: Quien creó la sala te sacó.
+tr: 방을 만든 사람이 내보냈습니다.
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: 방에서 나왔습니다: 게임이 있어야 합니다.

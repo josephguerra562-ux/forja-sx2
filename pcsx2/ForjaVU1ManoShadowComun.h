@@ -13,8 +13,10 @@
 #include "Common.h"
 #include "VU.h"
 #include "VUmicro.h"
+#include "ForjaVerticesHechos.h"
 
 #include <immintrin.h>
+#include <atomic>
 #include <cstring>
 
 #pragma clang fp contract(off)
@@ -62,6 +64,7 @@ namespace ForjaShadow
 		}
 	};
 	void NoteKick(KickLog& log, const u8* mem, u32 addr);
+	void NoteDirect(KickLog& log, const u8* packet, u32 addr); // 580 in the app: the same of a packet that isn't in the VU1's memory
 
 	// What the program calls where it has an XGKICK, once everything it wrote before is in memory. addr: the VI, in qwords.
 	struct Kicker
@@ -76,7 +79,26 @@ namespace ForjaShadow
 			if (live)
 				mVU_XGKICK_(addr);
 		}
+
+		// 580 in the app, "VU1 directo": a program that knows its packets' sizes before it draws writes them, besides in the VU1's memory, where
+		// they go to the GS from (PATH1's buffer): without the walk of the tags and without the copy, whose lines are always out of the caches.
+		// Reserve: a place for bytes of packets, all of them up to an EOP, one after another; null: as always, with an XGKICK for each one. Up to
+		// kSpare more may be written after them (the last vertices, done by fours). Then Sent for each packet, with its XGKICK's VI, and Commit.
+		// Only for packets without registers that Gif_HandlerAD_MTVU looks at. Nothing else may be sent in between.
+		static constexpr u32 kSpare = 192;
+		u8* Reserve(u32 bytes) const;
+		FORJA_HOT void Sent(const u8* packet, u32 addr) const
+		{
+			if (log) [[unlikely]]
+				NoteDirect(*log, packet, addr);
+		}
+		void Commit(u32 bytes, u32 packets) const;
+		// 585 in the app: with a place, whether that many strips go in it with their vertices made for the GS (ForjaVerticesHechos.h).
+		bool Made(u32 pieces) const;
 	};
+	extern std::atomic<int> g_directo; // 0: no; 1: yes; 2: yes, and the lines asked from memory kAhead before they're written
+	extern std::atomic<int> g_columnas; // 583 in the app: the screen's columns by hand (ForjaVU1ManoBf.cpp); 0, microVU's
+	constexpr u32 kAhead = 512;
 
 	constexpr u32 kNotes = 8;
 	struct Run

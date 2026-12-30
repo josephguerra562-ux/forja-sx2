@@ -511,6 +511,11 @@ namespace ForjaGameProfile
 		// 563 in the app. [Forja] Multitap, up to four players in this console: 0 when three controllers are on as the game starts, 1 never, 2
 		// always. [Forja] MultitapPuerto: in the PS2's port 1 or 2 only, for a game that can't have one in both (0). MandosSimulados: the lab's.
 		int multitap = 0, multitap_port = 0, fake_pads = 0;
+		// 579 in the app. [Forja] Botones: what each button of the controller does in the game (ps4/vm/ForjaBotones.h; empty, the normal). [Forja]
+		// Brillo: the picture's, in % (100 the game's own).
+		std::string buttons;
+		int brightness = 100;
+		Origin buttons_origin = Origin::Global, brightness_origin = Origin::Global;
 		Origin multitap_origin = Origin::Global, multitap_port_origin = Origin::Global, fake_pads_origin = Origin::Global;
 		Origin video_gentle_origin = Origin::Global, video_smooth_origin = Origin::Global;
 		// [Forja] DiscoSinEsperas (compilation 130): no standing still for the console's disc: 0 off, 1 on, -1 not set (off).
@@ -728,6 +733,9 @@ namespace ForjaGameProfile
 		v.parejo = v.parejo_origin == Origin::Lab ? std::clamp(v.parejo, 0, 1) : 0;
 		if (ForjaParejo::g_pedido == ForjaParejo::kEnLinea) // 569 in the app: a match with other consoles
 			v.parejo = ForjaParejo::kEnLinea;
+		// 589 in the app: but the player's buttons and brightness are read in a match too: each console sends its controller already changed, and
+		// the brightness is only of its own picture. Without them the menu saved over what the file had.
+		const bool own_there = v.has_player && v.parejo == ForjaParejo::kEnLinea;
 		if (v.parejo > 0) // the same on every console: without the player's file, nor what the guardian turned off in this one
 			v.has_player = false;
 		read_int("VideoMode", &v.video_mode, &v.video_mode_origin);
@@ -864,6 +872,9 @@ namespace ForjaGameProfile
 		read_int("VideoNitido", &v.video_smooth, &v.video_smooth_origin); // 560 in the app
 		read_int("Multitap", &v.multitap, &v.multitap_origin); // 563 in the app
 		read_int("MultitapPuerto", &v.multitap_port, &v.multitap_port_origin);
+		read_int("Brillo", &v.brightness, &v.brightness_origin); // 579 in the app
+		if (own_there && v.brightness_origin != Origin::Lab && player.GetIntValue("Forja", "Brillo", &v.brightness)) // 589
+			v.brightness_origin = Origin::Player;
 		read_int("MandosSimulados", &v.fake_pads, &v.fake_pads_origin);
 		if (v.fake_pads_origin != Origin::Lab)
 			v.fake_pads = 0;
@@ -1108,6 +1119,10 @@ namespace ForjaGameProfile
 			v.cores_origin = Origin::Player;
 		else if (v.has_factory && factory.GetStringValue("Forja", "Nucleos", &v.cores))
 			v.cores_origin = Origin::Factory;
+		if (v.has_lab && lab.GetStringValue("Forja", "Botones", &v.buttons)) // 579 in the app
+			v.buttons_origin = Origin::Lab;
+		else if ((v.has_player || own_there) && player.GetStringValue("Forja", "Botones", &v.buttons)) // 589: in a match too
+			v.buttons_origin = Origin::Player;
 		if (v.has_lab && lab.GetStringValue("Forja", "Huellas", &v.rules_on)) // 512 in the app
 			v.rules_on_origin = Origin::Lab;
 		else if (v.has_player && player.GetStringValue("Forja", "Huellas", &v.rules_on))

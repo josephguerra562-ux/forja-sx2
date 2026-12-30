@@ -6,6 +6,7 @@
 #include "GSTextureCache.h"
 #include "GS/Renderers/Common/GSFunctionMap.h"
 #include "GS/Renderers/Common/GSRenderer.h"
+#include "GS/Renderers/Common/ForjaKeptDraw.h" // 579 in the app
 #include "GS/Renderers/SW/GSTextureCacheSW.h"
 #include "GS/GSState.h"
 #include "GS/MultiISA.h"
@@ -407,6 +408,25 @@ public:
 	bool ForjaAbCaptureEnd(u32 pass) override;
 	bool ForjaAbSubmit(const ForjaAbSeg* segs, u32 nsegs, u32 total) override;
 
+	// 579 in the app, "Material y luz en un dibujo" ([Forja] GSFunde; GSState::ForjaAbFlush, ForjaGsFunde.h): the same preparations, but only for
+	// what each pass takes from its texture; its blend and its test come from the registers.
+	bool m_forja_funde_on = false; // preparing one
+	bool m_forja_funde_light = false; // ... with the kept draw or not at all: the vertices are still the whole run's, as the packet has them
+	GSVertexTrace::VertexAlpha m_forja_funde_alpha[2] = {}; // each pass's source alpha
+	GSVector2 m_forja_funde_lod[2] = {}; // ... and the least and the most of its LOD
+	std::vector<ForjaFunde::Levels> m_forja_funde_level;
+	const ForjaFunde::Levels* ForjaFundeLevels(const GSVertex* verts, const u16* indices, const ForjaFunde::Piece* pieces, u32 npieces);
+	GSHWDrawConfig::Funde m_forja_funde;
+	void ForjaFundeCapture();
+	bool ForjaFundeCan() override;
+	void ForjaFundeBegin(u32 pass, bool light) override;
+	int ForjaFundeEnd(u32 pass) override;
+	bool ForjaFundeLook() override;
+	bool ForjaDrawAgain() override;
+	int ForjaFundeMake(u32 first, u32& kind, bool& alone, bool lone) override;
+	void ForjaFundeDraw(const GSVertex* verts, const u16* indices, const ForjaFunde::Piece* pieces, u32 npieces, const ForjaFunde::Part* parts,
+		u32 nparts, u32 nverts, u32 nindices) override;
+
 	// 322 in the app (test version), "Dibujo repetido" (pcsx2/ForjaGsRepeat.h): draws that went the whole way, kept so the next draw with
 	// the same state can skip the lookups and the configuration (modes 2/3), or only be compared with it (mode 1).
 	// 340: a table of 1,024 (it was 8 per context), found by a hash of the key; nothing in it points into the texture cache. 571: 4,096:
@@ -435,7 +455,7 @@ public:
 		bool no_rt, no_ds, rt_no, can_expand, depth_always, rt_scaled_pre;
 		u64 not_kept; // 334 in the app: which conditions keep it from being kept (ForjaGsRepeat::kNotKept)
 	};
-	struct ForjaRepSlot // a kept draw
+	struct alignas(64) ForjaRepSlot // a kept draw
 	{
 		u64 key[kForjaRepKeys];
 		HWCachedCtx ctx_pre, ctx_post; // TEX0's addresses and palette load are the live ones (kForjaRepTex0Live)
@@ -444,7 +464,52 @@ public:
 		int decal_fix;
 		bool no_rt, no_ds, rt_no, can_expand;
 		bool checked; // some hit of it was already compared: the first one always is, whenever it comes
-		GSHWDrawConfig conf; // from the topology on
+		bool own_level; // 579 in the app: ps.manual_lod: LODParams.w is the draw's
+		u16 conf, vs, ps; // 579: its configuration, from the topology on (ForjaRepTable's pools)
+		u16 ps2; // ... and the constants its second alpha pass goes with (ps without one)
+		u32 made[3]; // conf's, vs's and ps's own numbers (ForjaKeptPool::Made)
+		// 579, "El que viene": its registers' place in regs, where it was in order the last time, and the texture it was drawn with then (only
+		// to bring it to the cache: it may be gone).
+		u16 reg;
+		u32 order_at;
+		const GSTextureCache::Source* seen_src;
+		const GSTexture* seen_tex;
+	};
+	// 592 in the app, "Mirada corta" (ForjaRepBrief.inl): a repeated draw as the look found it the last time, by what it looked at. Three cache lines.
+	struct alignas(64) ForjaRepBrief
+	{
+		u64 regs[kForjaRepRegKeys]; // the key's
+		u64 vtx; // ForjaRepBriefVtx
+		u64 tex; // GSTextureCache::ForjaTagKey; 0: free
+		u64 rt_tex0, ds_tex0, rt_sizes, scales, src_size; // the key's: ForjaRepObjects
+		// The second line's end.
+		u32 src_alpha; // the texture's alpha range
+		u32 rt_alpha; // the target's, when the configuration depends on it
+		s16 alpha[4]; // what comes of it: the draw's alpha range, its colours' included
+		u32 flags; // ForjaRepBriefFlag
+		u32 fbmsk; // the mask it is drawn with
+		u16 slot, pad;
+		union
+		{
+			struct { u16 conf, vs, ps, ps2; }; // a draw of its own: ForjaRepSlot's
+			u32 made[3]; // a pass of "Material y luz en un dibujo"
+		};
+		u32 order_at; // where it was in order the last time
+		const GSTextureCache::Source* seen_src; // only to bring them to the cache: they may be gone
+		const GSTexture* seen_tex;
+	};
+	static_assert(sizeof(ForjaRepBrief) == 192);
+	static constexpr u32 kForjaBriefWays = 4;
+	struct ForjaRepPlace // the targets of the last ones, with nothing else to do under them
+	{
+		u64 regs = 0;
+		u64 epoch = ~0ull;
+		u32 gen = 0;
+		GSTextureCache::Target *rt = nullptr, *ds = nullptr;
+		GSTextureCache::ForjaRepTarget *rt_seen = nullptr, *ds_seen = nullptr;
+		GSVector4i scissor = {};
+		u64 failed = ~0ull; // 1.15: the last ones that had something else to do...
+		u32 failures = 0; // ... and how many times in a row
 	};
 	struct ForjaRepTable
 	{
@@ -460,9 +525,67 @@ public:
 		// time it had to be made (then it is Draw who makes it).
 		struct { u32 tag, slot, cold, from_target; } regs[4096] = {};
 		u32 kept = 0; // slots in use
+		// 579 in the app, "El que viene": the kept draws in the order they came. A game draws nearly the same things in the same order every
+		// frame, so where the last draw was the time before says which one comes now (9 in 10 in Battlefield 2: Modern Combat), and what it
+		// reads can be on its way to the cache while this one is drawn.
+		static constexpr u32 kOrder = 8192;
+		u16 order[kOrder] = {}; // slots
+		u32 order_n = 1; // how many came (the place 0 is for the ones that never did)
+		u32 order_now = 0; // where the last one is in the time before
+		int ahead = -1; // the one that should come next
 		ForjaRepSlot slots[kForjaRepSets * kForjaRepWays];
+		// 579 in the app, "Camino recto" (ForjaKeptDraw.h): the kept draws' configurations in three parts, the equal ones stored once.
+		ForjaKeptPool<ForjaKeptConf, 2048> confs;
+		ForjaKeptPool<ForjaKeptVS, 1024> vs;
+		ForjaKeptPool<ForjaKeptPS, 4096> ps;
+		// 579 in the app, "Material y luz en un dibujo": the runs of two of them, by both's parts and what of the registers isn't in those.
+		static constexpr u32 kFundeSets = 256;
+		ForjaFundeKept funde[kFundeSets][2] = {};
+		u8 funde_last[kFundeSets] = {}; // the way used last
+		// 592 in the app, "Mirada corta": the briefs, whose kept draw each one tells (its slot + 1), and the order they came in, as order.
+		static constexpr u32 kBriefs = 4096;
+		ForjaRepBrief briefs[kBriefs] = {};
+		u32 brief_tag[kBriefs] = {}; // 0: free
+		u16 brief_slot[kBriefs] = {};
+		bool has_brief[kForjaRepSets * kForjaRepWays] = {};
+		s16 border[kOrder] = {}; // -1: a draw without one
+		u32 border_n = 1, border_now = 0;
+		int brief_ahead = -1; // the one that should come next
+		u32 brief_cold = 0; // looks without finding one
+		void Drop(int c, int v, int p, int p2) { confs.Drop(c); vs.Drop(v); ps.Drop(p); ps.Drop(p2); }
+		void Drop(const ForjaRepSlot& s) { Drop(s.conf, s.vs, s.ps, s.ps2); }
+		static void* operator new(size_t size, const std::nothrow_t&) noexcept { return _aligned_malloc(size, 64); }
+		static void operator delete(void* p, const std::nothrow_t&) noexcept { _aligned_free(p); }
+		static void operator delete(void* p) noexcept { _aligned_free(p); }
 	};
-	std::unique_ptr<ForjaRepTable> m_forja_rep_table; // made the first time it is used (about 4 MB)
+	std::unique_ptr<ForjaRepTable> m_forja_rep_table; // made the first time it is used (about 5 MB)
+	struct ForjaFundeSide // "Material y luz en un dibujo": a pass prepared the short way: its kept draw and its objects
+	{
+		const ForjaRepSlot* slot; // nullptr: all of it is in m_forja_ab_conf
+		u32 level; // LODParams.w, when it's the draw's
+		bool own_level;
+		u32 made[3]; // the slot's
+		GSTexture *rt, *ds, *tex, *pal;
+		GSVector4i scissor, area;
+	};
+	ForjaFundeSide m_forja_funde_side[2] = {};
+	ForjaFundeKept* m_forja_funde_kept = nullptr; // the run's, or nullptr
+	bool m_forja_funde_made = false; // m_forja_ab_conf and m_forja_funde have it whole
+	bool m_forja_funde_covers = false, m_forja_funde_lone = false; // ForjaFundeMake's
+	void ForjaFundeWhole(u32 pass);
+	int ForjaFundeMakeWhole(u32 first, bool covers, bool lone);
+	// 579: the last draw's constants, when it went the straight way and they are not in m_conf: the whole way finds there what a draw doesn't
+	// write (it keeps the last one's), so it asks for them (ForjaRepPay) as Draw begins.
+	const ForjaRepSlot* m_forja_rep_owed = nullptr;
+	u32 m_forja_rep_owed_level = 0;
+	void ForjaRepConstants(const ForjaRepSlot& s, u32 last_level, u32 ps);
+	void ForjaRepNext(u32 slot, const ForjaRepNow& n);
+	void ForjaRepAhead();
+	__fi void ForjaRepPay()
+	{
+		if (m_forja_rep_owed)
+			ForjaRepConstants(*m_forja_rep_owed, m_forja_rep_owed_level, m_forja_rep_owed->ps2);
+	}
 	u32 m_forja_rep_clock = 0;
 	u64 m_forja_rep_t0 = 0; // a timed draw going the whole way: the clock at its start
 	int m_forja_rep_t_at = 2; // ... and where in g_forja_rep_ticks it counts
@@ -487,6 +610,30 @@ public:
 	GSVector4i m_forja_rep_chk_scissor, m_forja_rep_chk_area;
 	u64 m_forja_rep_chk_xyz = 0;
 	u32 m_forja_rep_chk_next = 0, m_forja_rep_chk_tail = 0;
+	// 592 in the app, "Mirada corta" (ForjaRepBrief.inl).
+	bool m_forja_rep_tried = false; // ForjaDrawAgain already looked at this draw
+	bool m_forja_rep_clean = false; // no draw went the whole way since the last short one: Draw's marks are as that one left them
+	ForjaRepPlace m_forja_rep_place;
+	void ForjaRepRegs(u64* k, bool mip_draw) const;
+	void ForjaRepLevels(GSVector2i& lod, GSVector2i& find, GIFRegTEX0& TEX0);
+	bool ForjaRepValiditySame(const GSTextureCache::Target* t, const GSTextureCache::ForjaRepTarget& a, bool update) const;
+	void ForjaRepValidity(GSTextureCache::Target* t, GSTextureCache::ForjaRepTarget& a, bool rt_way, bool update);
+	u64 ForjaRepBriefVtx(bool mip_draw, int lod) const;
+	static u64 ForjaRepBriefHash(const u64* k);
+	static u32 ForjaRepBriefSrcAlpha(const GSTextureCache::Source* src);
+	bool ForjaRepPlaceFind(u64 regs, bool ds);
+	int ForjaRepBriefFind(const u64* k, int way) const;
+	bool ForjaRepBriefTry();
+	bool ForjaRepWholeLeft() const;
+	void ForjaRepMarks();
+	void ForjaRepBriefMarks();
+	void ForjaRepBriefDraw(const ForjaRepBrief& b, u32 level, GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* src,
+		const GSVector4i& scissor, const GSVector4i& area);
+	int ForjaRepBriefMake(int slot, const ForjaRepNow& n, u64 tex);
+	void ForjaRepBriefNext(int brief);
+	void ForjaRepBriefAhead();
+	void ForjaRepBriefClear();
+	void ForjaRepBriefDrop(u32 slot);
 	bool ForjaRepBegin();
 	bool ForjaRepTry(int mode);
 	int ForjaRepSpecial();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "GSLocalMemory.h"
+#include "ForjaSubidas.h"
 #include "GS.h"
 #include "GSBlock.h"
 #include "GSExtra.h"
@@ -1348,3 +1349,20 @@ void GSLocalMemoryFunctions::ReadTextureBlock4HHP(const GSLocalMemory& mem, u32 
 
 	GSBlock::ReadBlock4HHP(mem.BlockPtr(bp), dst, dstpitch);
 }
+
+#if MULTI_ISA_COMPILE_ONCE
+// 590 in the app: WriteImageBlock's, one block of an upload that was left for later.
+void ForjaSubidas::PutBlock(u8* dst, const u8* src, int pitch, u32 psm)
+{
+	ALIGN_STACK(32);
+	switch (psm)
+	{
+		case PSMCT32: CURRENT_ISA::GSBlock::WriteBlock32<0, 0xffffffff>(dst, src, pitch); break;
+		case PSMCT16:
+		case PSMCT16S: CURRENT_ISA::GSBlock::WriteBlock16<0>(dst, src, pitch); break;
+		case PSMT8: CURRENT_ISA::GSBlock::WriteBlock8<0>(dst, src, pitch); break;
+		case PSMT4: CURRENT_ISA::GSBlock::WriteBlock4<0>(dst, src, pitch); break;
+		default: ASSUME(0); // Knows
+	}
+}
+#endif

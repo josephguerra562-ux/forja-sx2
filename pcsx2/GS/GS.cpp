@@ -516,7 +516,19 @@ void GSgifTransfer3(u8* mem, u32 size)
 	g_gs_renderer->Transfer<2>(const_cast<u8*>(mem), size);
 }
 
-void GSvsync(u32 field, bool registers_written)
+// What the TV is being sent, from the registers of the state.
+void GSForjaDisplays(GSState& state)
+{
+	state.PCRTCDisplays.SetVideoMode(state.GetVideoMode());
+	state.PCRTCDisplays.EnableDisplays(state.m_regs->PMODE, state.m_regs->SMODE2, state.isReallyInterlaced());
+	state.PCRTCDisplays.SetRects(0, state.m_regs->DISP[0].DISPLAY, state.m_regs->DISP[0].DISPFB);
+	state.PCRTCDisplays.SetRects(1, state.m_regs->DISP[1].DISPLAY, state.m_regs->DISP[1].DISPFB);
+	state.PCRTCDisplays.CheckSameSource();
+	state.PCRTCDisplays.CalculateDisplayOffset(state.m_scanmask_used);
+	state.PCRTCDisplays.CalculateFramebufferOffset(state.m_scanmask_used, state.m_regs->DISP[0].DISPFB, state.m_regs->DISP[1].DISPFB);
+}
+
+void GSvsync(u32 field, bool registers_written, bool forja_flushed)
 {
 	{
 		static bool logged = false;
@@ -525,17 +537,12 @@ void GSvsync(u32 field, bool registers_written)
 	// Update this here because we need to check if the pending draw affects the current frame, so our regs need to be updated.
 	if (0) Console.WriteLn("[dbg] gsvsync: field=%u renderer=%p vtbl=%p", field, (void*)g_gs_renderer.get(),
 		g_gs_renderer ? (void*)*(void**)g_gs_renderer.get() : nullptr);
-	g_gs_renderer->PCRTCDisplays.SetVideoMode(g_gs_renderer->GetVideoMode());
-	g_gs_renderer->PCRTCDisplays.EnableDisplays(g_gs_renderer->m_regs->PMODE, g_gs_renderer->m_regs->SMODE2, g_gs_renderer->isReallyInterlaced());
-	g_gs_renderer->PCRTCDisplays.SetRects(0, g_gs_renderer->m_regs->DISP[0].DISPLAY, g_gs_renderer->m_regs->DISP[0].DISPFB);
-	g_gs_renderer->PCRTCDisplays.SetRects(1, g_gs_renderer->m_regs->DISP[1].DISPLAY, g_gs_renderer->m_regs->DISP[1].DISPFB);
-	g_gs_renderer->PCRTCDisplays.CheckSameSource();
-	g_gs_renderer->PCRTCDisplays.CalculateDisplayOffset(g_gs_renderer->m_scanmask_used);
-	g_gs_renderer->PCRTCDisplays.CalculateFramebufferOffset(g_gs_renderer->m_scanmask_used, g_gs_renderer->m_regs->DISP[0].DISPFB, g_gs_renderer->m_regs->DISP[1].DISPFB);
+	GSForjaDisplays(*g_gs_renderer);
 
 	// Do not move the flush into the VSync() method. It's here because EE transfers
 	// get cleared in HW VSync, and may be needed for a buffered draw (FFX FMVs).
-	g_gs_renderer->Flush(GSState::VSYNC);
+	if (!forja_flushed) // 580 in the app: the front already did, and what it kept waiting is still its own
+		g_gs_renderer->Flush(GSState::VSYNC);
 	g_gs_renderer->VSync(field, registers_written, g_gs_renderer->IsIdleFrame());
 }
 

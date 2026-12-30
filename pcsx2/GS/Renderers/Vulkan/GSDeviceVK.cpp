@@ -9,6 +9,7 @@
 #include "ForjaGsTime.h" // "GS en la grafica" meter
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
+#include "GS/Renderers/Vulkan/ForjaFundeGlsl.h" // 579 in the app
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
 #include "GS/Renderers/Vulkan/VKSwapChain.h"
@@ -39,7 +40,9 @@
 #include "OrbisExit.h" // vk-285-115: the app ends through the system (_exit() is a SIGSYS on the console)
 #endif
 #if defined(PCSX2_PS4_VM_BOOT)
+#include "GS/Renderers/Vulkan/ForjaVkCopias.h" // 588 in the app
 #include "GS/Renderers/Vulkan/ForjaVkRecorder.h" // Forja SX2 (compilation 116): the draws' commands on their own thread
+#include "GS/Renderers/Vulkan/ForjaVkSets.h" // 579 in the app
 #endif
 #if defined(PCSX2_PS4)
 #include <cstdio> // Forja SX2: the GPU-side flip's guard file
@@ -3743,6 +3746,8 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 
 		m_tfx_source = std::move(*shader);
 	}
+	// 579 in the app, "Material y luz en un dibujo": two outputs in the blend, the last vertex's flat colour, and tfx.glsl with its marks.
+	m_forja_can_funde = m_device_features.dualSrcBlend && m_features.provoking_vertex_last && !ForjaFundeGlsl::Fragment(m_tfx_source, {}, {}, {}).empty();
 
 	if (!CreatePipelineLayouts())
 	{
@@ -4879,6 +4884,9 @@ extern float g_orbis_present_param[4]; // GSRenderer.cpp (live.ini): x = FSR sha
 static VkPipeline s_orbis_present_blend = VK_NULL_HANDLE;
 #endif
 
+std::atomic<int> g_forja_brightness{100}; // 579 in the app: the game's, in % (main.cpp, [Forja] Brillo)
+static bool s_forja_brightness_done = false; // this picture has it already (a generated frame, made of two that do)
+
 void GSDeviceVK::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture* dTex, const GSVector4& dRect,
 	PresentShader shader, float shaderTime, Filter filter)
 {
@@ -4890,6 +4898,9 @@ void GSDeviceVK::PresentRect(GSTexture* sTex, const GSVector4& sRect, GSTexture*
 	// vk-285-12: u_orbis_sharp / u_orbis_split of the port's FSR present.glsl (cb10 after u_time).
 	cb.TimeAndPad = GSVector4(shaderTime, g_orbis_present_param[0], g_orbis_present_param[1], 0.0f);
 #endif
+	// 579 in the app: u_forja_light. SetTime leaves the time in the four, so it's always written.
+	const int brightness = s_forja_brightness_done ? 100 : std::clamp(g_forja_brightness.load(std::memory_order_relaxed), 50, 200);
+	cb.TimeAndPad.w = brightness == 100 ? 0.0f : 100.0f / static_cast<float>(brightness);
 	SetUtilityPushConstants(&cb, sizeof(cb));
 
 	DoStretchRect(static_cast<GSTextureVK*>(sTex), sRect, static_cast<GSTextureVK*>(dTex), dRect,
@@ -5830,7 +5841,9 @@ void GSDeviceVK::OrbisFrameGenDraw()
 
 	const float w = static_cast<float>(GetWindowWidth());
 	const float h = static_cast<float>(GetWindowHeight());
+	s_forja_brightness_done = true;
 	PresentRect(s.output.get(), GSVector4(0.0f, 0.0f, 1.0f, 1.0f), nullptr, GSVector4(0.0f, 0.0f, w, h), PresentShader::COPY, 0.0f, Nearest);
+	s_forja_brightness_done = false;
 }
 
 // For GSRenderer.cpp, which doesn't include this header.
@@ -6708,6 +6721,10 @@ VkSampler GSDeviceVK::GetSampler(GSHWDrawConfig::SamplerSelector ss)
 void GSDeviceVK::ClearSamplerCache()
 {
 	ExecuteCommandBuffer(true);
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaVkSets::Forget(); // 579 in the app
+	m_forja_kept_gen = ++s_forja_kept_gens;
+#endif
 	for (const auto& it : m_samplers)
 	{
 		if (it.second != VK_NULL_HANDLE)
@@ -7921,6 +7938,9 @@ bool GSDeviceVK::DoCAS(
 
 void GSDeviceVK::DestroyResources()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaVkSets::Destroy(m_device); // 579 in the app
+#endif
 	if (m_tfx_ubo_descriptor_set != VK_NULL_HANDLE)
 		FreePersistentDescriptorSet(m_tfx_ubo_descriptor_set);
 
@@ -7931,6 +7951,8 @@ void GSDeviceVK::DestroyResources()
 		slot.pipeline = VK_NULL_HANDLE;
 #endif
 	for (auto& it : m_tfx_fragment_shaders)
+		vkDestroyShaderModule(m_device, it.second, nullptr);
+	for (auto& it : m_forja_funde_shaders) // 579 in the app
 		vkDestroyShaderModule(m_device, it.second, nullptr);
 	for (auto& it : m_tfx_vertex_shaders)
 		vkDestroyShaderModule(m_device, it.second, nullptr);
@@ -8081,9 +8103,10 @@ void GSDeviceVK::DestroyResources()
 		vmaDestroyAllocator(m_allocator);
 }
 
-VkShaderModule GSDeviceVK::GetTFXVertexShader(GSHWDrawConfig::VSSelector sel)
+VkShaderModule GSDeviceVK::GetTFXVertexShader(GSHWDrawConfig::VSSelector sel, u32 funde)
 {
-	const auto it = m_tfx_vertex_shaders.find(sel.key);
+	const u32 key = sel.key | (funde << 8); // 579 in the app: 0, or 2 and whether the second pass's colour is smooth
+	const auto it = m_tfx_vertex_shaders.find(key);
 	if (it != m_tfx_vertex_shaders.end())
 		return it->second;
 
@@ -8097,14 +8120,89 @@ VkShaderModule GSDeviceVK::GetTFXVertexShader(GSHWDrawConfig::VSSelector sel)
 	AddMacro(ss, "VS_EXPAND", static_cast<int>(sel.expand));
 	AddMacro(ss, "VS_AB", sel.ab); // 183 in the app
 	AddMacro(ss, "VS_PROVOKING_VERTEX_LAST", static_cast<int>(m_features.provoking_vertex_last));
-	ss << m_tfx_source;
+	if (funde != 0)
+	{
+		AddMacro(ss, "VS2_IIP", static_cast<int>(funde & 1));
+		ss << ForjaFundeGlsl::kVertexHead << m_tfx_source << ForjaFundeGlsl::kVertexTail;
+	}
+	else
+		ss << m_tfx_source;
 
 	VkShaderModule mod = g_vulkan_shader_cache->GetVertexShader(ss.str());
 	if (mod)
 		Vulkan::SetObjectName(m_device, mod, "TFX Vertex %08X", sel.key);
 
-	m_tfx_vertex_shaders.emplace(sel.key, mod);
+	m_tfx_vertex_shaders.emplace(key, mod);
 	return mod;
+}
+
+// The pixel shader's macros of a selector, in the order they always had.
+template <typename F>
+static void ForjaPSMacros(const GSHWDrawConfig::PSSelector& sel, F&& add)
+{
+	add("PS_FST", sel.fst);
+	add("PS_WMS", sel.wms);
+	add("PS_WMT", sel.wmt);
+	add("PS_ADJS", sel.adjs);
+	add("PS_ADJT", sel.adjt);
+	add("PS_AEM_FMT", sel.aem_fmt);
+	add("PS_PAL_FMT", sel.pal_fmt);
+	add("PS_DST_FMT", sel.dst_fmt);
+	add("PS_DEPTH_FMT", sel.depth_fmt);
+	add("PS_CHANNEL_FETCH", sel.channel);
+	add("PS_URBAN_CHAOS_HLE", sel.urban_chaos_hle);
+	add("PS_TALES_OF_ABYSS_HLE", sel.tales_of_abyss_hle);
+	add("PS_AEM", sel.aem);
+	add("PS_TFX", sel.tfx);
+	add("PS_TCC", sel.tcc);
+	add("PS_ATST", static_cast<u32>(sel.atst));
+	add("PS_AFAIL", static_cast<u32>(sel.afail));
+	add("PS_FOG", sel.fog);
+	add("PS_BLEND_HW", sel.blend_hw);
+	add("PS_A_MASKED", sel.a_masked);
+	add("PS_FBA", sel.fba);
+	add("PS_LTF", sel.ltf);
+	add("PS_AUTOMATIC_LOD", sel.automatic_lod);
+	add("PS_MANUAL_LOD", sel.manual_lod);
+	add("PS_COLCLIP", sel.colclip);
+	add("PS_DATE", sel.date);
+	add("PS_TCOFFSETHACK", sel.tcoffsethack);
+	add("PS_REGION_RECT", sel.region_rect);
+	add("PS_BLEND_A", sel.blend_a);
+	add("PS_BLEND_B", sel.blend_b);
+	add("PS_BLEND_C", sel.blend_c);
+	add("PS_BLEND_D", sel.blend_d);
+	add("PS_BLEND_MIX", sel.blend_mix);
+	add("PS_ROUND_INV", sel.round_inv);
+	add("PS_FIXED_ONE_A", sel.fixed_one_a);
+	add("PS_IIP", sel.iip);
+	add("PS_SHUFFLE", sel.shuffle);
+	add("PS_SHUFFLE_SAME", sel.shuffle_same);
+	add("PS_PROCESS_BA", sel.process_ba);
+	add("PS_PROCESS_RG", sel.process_rg);
+	add("PS_SHUFFLE_ACROSS", sel.shuffle_across);
+	add("PS_READ16_SRC", sel.real16src);
+	add("PS_WRITE_RG", sel.write_rg);
+	add("PS_FBMASK", sel.fbmask);
+	add("PS_COLCLIP_HW", sel.colclip_hw);
+	add("PS_RTA_CORRECTION", sel.rta_correction);
+	add("PS_RTA_SRC_CORRECTION", sel.rta_source_correction);
+	add("PS_DITHER", sel.dither);
+	add("PS_DITHER_ADJUST", sel.dither_adjust);
+	add("PS_ZCLAMP", sel.zclamp);
+	add("PS_ZFLOOR", sel.zfloor);
+	add("PS_PABE", sel.pabe);
+	add("PS_SCANMSK", sel.scanmsk);
+	add("PS_TEX_IS_FB", sel.tex_is_fb);
+	add("PS_NO_COLOR", sel.no_color);
+	add("PS_NO_COLOR1", sel.no_color1);
+	add("PS_ZTST", sel.ztst);
+	add("PS_AA1", static_cast<u32>(sel.aa1));
+	add("PS_ABE", sel.abe);
+	add("PS_ANISOTROPIC_FILTERING", sel.sw_aniso);
+	add("PS_ROV_COLOR", sel.rov_color);
+	add("PS_ROV_DEPTH", static_cast<u32>(sel.rov_depth));
+	add("PS_AB", sel.ab); // 183 in the app
 }
 
 VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel)
@@ -8116,69 +8214,7 @@ VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector
 	std::stringstream ss;
 	AddShaderHeader(ss);
 	AddShaderStageMacro(ss, false, false, true);
-	AddMacro(ss, "PS_FST", sel.fst);
-	AddMacro(ss, "PS_WMS", sel.wms);
-	AddMacro(ss, "PS_WMT", sel.wmt);
-	AddMacro(ss, "PS_ADJS", sel.adjs);
-	AddMacro(ss, "PS_ADJT", sel.adjt);
-	AddMacro(ss, "PS_AEM_FMT", sel.aem_fmt);
-	AddMacro(ss, "PS_PAL_FMT", sel.pal_fmt);
-	AddMacro(ss, "PS_DST_FMT", sel.dst_fmt);
-	AddMacro(ss, "PS_DEPTH_FMT", sel.depth_fmt);
-	AddMacro(ss, "PS_CHANNEL_FETCH", sel.channel);
-	AddMacro(ss, "PS_URBAN_CHAOS_HLE", sel.urban_chaos_hle);
-	AddMacro(ss, "PS_TALES_OF_ABYSS_HLE", sel.tales_of_abyss_hle);
-	AddMacro(ss, "PS_AEM", sel.aem);
-	AddMacro(ss, "PS_TFX", sel.tfx);
-	AddMacro(ss, "PS_TCC", sel.tcc);
-	AddMacro(ss, "PS_ATST", static_cast<u32>(sel.atst));
-	AddMacro(ss, "PS_AFAIL", static_cast<u32>(sel.afail));
-	AddMacro(ss, "PS_FOG", sel.fog);
-	AddMacro(ss, "PS_BLEND_HW", sel.blend_hw);
-	AddMacro(ss, "PS_A_MASKED", sel.a_masked);
-	AddMacro(ss, "PS_FBA", sel.fba);
-	AddMacro(ss, "PS_LTF", sel.ltf);
-	AddMacro(ss, "PS_AUTOMATIC_LOD", sel.automatic_lod);
-	AddMacro(ss, "PS_MANUAL_LOD", sel.manual_lod);
-	AddMacro(ss, "PS_COLCLIP", sel.colclip);
-	AddMacro(ss, "PS_DATE", sel.date);
-	AddMacro(ss, "PS_TCOFFSETHACK", sel.tcoffsethack);
-	AddMacro(ss, "PS_REGION_RECT", sel.region_rect);
-	AddMacro(ss, "PS_BLEND_A", sel.blend_a);
-	AddMacro(ss, "PS_BLEND_B", sel.blend_b);
-	AddMacro(ss, "PS_BLEND_C", sel.blend_c);
-	AddMacro(ss, "PS_BLEND_D", sel.blend_d);
-	AddMacro(ss, "PS_BLEND_MIX", sel.blend_mix);
-	AddMacro(ss, "PS_ROUND_INV", sel.round_inv);
-	AddMacro(ss, "PS_FIXED_ONE_A", sel.fixed_one_a);
-	AddMacro(ss, "PS_IIP", sel.iip);
-	AddMacro(ss, "PS_SHUFFLE", sel.shuffle);
-	AddMacro(ss, "PS_SHUFFLE_SAME", sel.shuffle_same);
-	AddMacro(ss, "PS_PROCESS_BA", sel.process_ba);
-	AddMacro(ss, "PS_PROCESS_RG", sel.process_rg);
-	AddMacro(ss, "PS_SHUFFLE_ACROSS", sel.shuffle_across);
-	AddMacro(ss, "PS_READ16_SRC", sel.real16src);
-	AddMacro(ss, "PS_WRITE_RG", sel.write_rg);
-	AddMacro(ss, "PS_FBMASK", sel.fbmask);
-	AddMacro(ss, "PS_COLCLIP_HW", sel.colclip_hw);
-	AddMacro(ss, "PS_RTA_CORRECTION", sel.rta_correction);
-	AddMacro(ss, "PS_RTA_SRC_CORRECTION", sel.rta_source_correction);
-	AddMacro(ss, "PS_DITHER", sel.dither);
-	AddMacro(ss, "PS_DITHER_ADJUST", sel.dither_adjust);
-	AddMacro(ss, "PS_ZCLAMP", sel.zclamp);
-	AddMacro(ss, "PS_ZFLOOR", sel.zfloor);
-	AddMacro(ss, "PS_PABE", sel.pabe);
-	AddMacro(ss, "PS_SCANMSK", sel.scanmsk);
-	AddMacro(ss, "PS_TEX_IS_FB", sel.tex_is_fb);
-	AddMacro(ss, "PS_NO_COLOR", sel.no_color);
-	AddMacro(ss, "PS_NO_COLOR1", sel.no_color1);
-	AddMacro(ss, "PS_ZTST", sel.ztst);
-	AddMacro(ss, "PS_AA1", static_cast<u32>(sel.aa1));
-	AddMacro(ss, "PS_ABE", sel.abe);
-	AddMacro(ss, "PS_ANISOTROPIC_FILTERING", sel.sw_aniso);
-	AddMacro(ss, "PS_ROV_COLOR", sel.rov_color);
-	AddMacro(ss, "PS_ROV_DEPTH", static_cast<u32>(sel.rov_depth));
-	AddMacro(ss, "PS_AB", sel.ab); // 183 in the app
+	ForjaPSMacros(sel, [&ss](const char* name, int value) { AddMacro(ss, name, value); });
 	ss << m_tfx_source;
 
 	VkShaderModule mod = g_vulkan_shader_cache->GetFragmentShader(ss.str());
@@ -8186,6 +8222,49 @@ VkShaderModule GSDeviceVK::GetTFXFragmentShader(const GSHWDrawConfig::PSSelector
 		Vulkan::SetObjectName(m_device, mod, "TFX Fragment %016" PRIX64 "_%016" PRIX64, sel.key_hi, sel.key_lo);
 
 	m_tfx_fragment_shaders.emplace(sel, mod);
+	return mod;
+}
+
+// 579 in the app, "Material y luz en un dibujo": the shader of the two passes (ForjaFundeGlsl.h).
+VkShaderModule GSDeviceVK::ForjaFundeFragmentShader(const GSHWDrawConfig::PSSelector& sel, const GSHWDrawConfig::PSSelector& sel2)
+{
+	const std::array<u64, 4> key = {sel.key_lo, sel.key_hi, sel2.key_lo, sel2.key_hi};
+	if (const auto it = m_forja_funde_shaders.find(key); it != m_forja_funde_shaders.end())
+		return it->second;
+
+	// Each pass's macros without its blend or its alpha test's outcome: tfx.glsl would read the target for them. Those go by names of their own.
+	const auto plain = [](GSHWDrawConfig::PSSelector ps) {
+		ps.blend_a = ps.blend_b = ps.blend_c = ps.blend_d = 0;
+		ps.afail = GSHWDrawConfig::PS_AFAIL::KEEP;
+		return ps;
+	};
+	std::stringstream first, second, first_again;
+	AddShaderHeader(first);
+	AddShaderStageMacro(first, false, false, true);
+	const auto again = [](std::stringstream& ss) {
+		return [&ss](const char* name, int value) {
+			ss << "#undef " << name << "\n";
+			AddMacro(ss, name, value);
+		};
+	};
+	ForjaPSMacros(plain(sel), [&first](const char* name, int value) { AddMacro(first, name, value); });
+	AddMacro(first, "PS_FUNDE", static_cast<int>(sel.funde));
+	AddMacro(first, "PS1_BLEND_A", static_cast<int>(sel.blend_a));
+	AddMacro(first, "PS1_BLEND_B", static_cast<int>(sel.blend_b));
+	AddMacro(first, "PS1_BLEND_C", static_cast<int>(sel.blend_c));
+	AddMacro(first, "PS1_BLEND_D", static_cast<int>(sel.blend_d));
+	AddMacro(first, "PS2_BLEND_A", static_cast<int>(sel2.blend_a));
+	AddMacro(first, "PS2_BLEND_B", static_cast<int>(sel2.blend_b));
+	AddMacro(first, "PS2_BLEND_C", static_cast<int>(sel2.blend_c));
+	AddMacro(first, "PS2_BLEND_D", static_cast<int>(sel2.blend_d));
+	AddMacro(first, "PS2_AFAIL", static_cast<int>(sel2.afail));
+	ForjaPSMacros(plain(sel2), again(second));
+	ForjaPSMacros(plain(sel), again(first_again));
+	const std::string source = ForjaFundeGlsl::Fragment(m_tfx_source, first.str(), second.str(), first_again.str());
+	VkShaderModule mod = source.empty() ? VK_NULL_HANDLE : g_vulkan_shader_cache->GetFragmentShader(source);
+	if (mod)
+		Vulkan::SetObjectName(m_device, mod, "TFX Fragment (two passes) %016" PRIX64 "_%016" PRIX64, sel.key_hi, sel.key_lo);
+	m_forja_funde_shaders.emplace(key, mod);
 	return mod;
 }
 
@@ -8223,8 +8302,9 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 		pps.no_color1 = true;
 	}
 
-	VkShaderModule vs = GetTFXVertexShader(p.vs);
-	VkShaderModule fs = GetTFXFragmentShader(pps);
+	const bool funde = p.ps.funde != 0; // 579 in the app
+	VkShaderModule vs = GetTFXVertexShader(p.vs, funde ? 2u + p.ps2.iip : 0u);
+	VkShaderModule fs = funde ? ForjaFundeFragmentShader(pps, p.ps2) : GetTFXFragmentShader(pps);
 	if (vs == VK_NULL_HANDLE || fs == VK_NULL_HANDLE)
 		return VK_NULL_HANDLE;
 
@@ -8265,7 +8345,7 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 	// IA
 	if (p.vs.expand == GSHWDrawConfig::VSExpand::None)
 	{
-		gpb.AddVertexBuffer(0, sizeof(GSVertex));
+		gpb.AddVertexBuffer(0, funde ? GSHWDrawConfig::Funde::VertexSize : sizeof(GSVertex));
 		gpb.AddVertexAttribute(0, 0, VK_FORMAT_R32G32_SFLOAT, 0); // ST
 		gpb.AddVertexAttribute(1, 0, VK_FORMAT_R8G8B8A8_UINT, 8); // RGBA
 		gpb.AddVertexAttribute(2, 0, VK_FORMAT_R32_SFLOAT, 12); // Q
@@ -8273,6 +8353,12 @@ VkPipeline GSDeviceVK::CreateTFXPipeline(const PipelineSelector& p)
 		gpb.AddVertexAttribute(4, 0, VK_FORMAT_R32_UINT, 20); // Z
 		gpb.AddVertexAttribute(5, 0, VK_FORMAT_R16G16_UINT, 24); // UV
 		gpb.AddVertexAttribute(6, 0, VK_FORMAT_R8G8B8A8_UNORM, 28); // FOG
+		if (funde)
+		{
+			gpb.AddVertexAttribute(7, 0, VK_FORMAT_R32G32_SFLOAT, 32); // the second pass's ST
+			gpb.AddVertexAttribute(8, 0, VK_FORMAT_R8G8B8A8_UINT, 40); // RGBA
+			gpb.AddVertexAttribute(9, 0, VK_FORMAT_R32_SFLOAT, 44); // Q
+		}
 	}
 
 	// DepthStencil
@@ -8342,10 +8428,10 @@ VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p)
 	// the game alternates between a few pipelines). Needs proper testing.
 	// Forja SX2 (compilation 138): on the PS4 as well (it was written for the PS5 port and only built there). Pure CPU work, nothing
 	// of the driver: a slot holds a pipeline of m_tfx_pipelines, emptied with them (DestroyResources) and when the game changes.
-	u64 w[4];
+	u64 w[6];
 	std::memcpy(w, &p, sizeof(w));
 	static_assert(sizeof(PipelineSelector) == sizeof(w));
-	OrbisPipeSlot& slot = m_orbis_pipe_cache[((w[0] ^ w[1] ^ w[2] ^ w[3]) * 0x9E3779B97F4A7C15ull) >> 58];
+	OrbisPipeSlot& slot = m_orbis_pipe_cache[((w[0] ^ w[1] ^ w[2] ^ w[3] ^ (w[4] * 3) ^ (w[5] * 5)) * 0x9E3779B97F4A7C15ull) >> 58];
 	if (slot.pipeline != VK_NULL_HANDLE && slot.sel == p)
 		return slot.pipeline;
 #endif
@@ -8410,6 +8496,23 @@ namespace
 	};
 	static ForjaEffectsState s_fx;
 
+	// 579 in the app: the lists keep each effect in the 32 bytes it always had, and one of two passes takes two places: the second one has nothing but
+	// the other pass's selector (funde says so). So every list made before is still good, and a list with these ones is too for an app without them
+	// (it makes one effect it won't use).
+	static constexpr size_t FORJA_EFFECT_SIZE = 32;
+	static constexpr u32 FORJA_EFFECT_SECOND = 7; // PSSelector::funde
+	static bool ForjaEffectWrite(const GSDeviceVK::PipelineSelector& p, FILE* f)
+	{
+		if (std::fwrite(&p, FORJA_EFFECT_SIZE, 1, f) != 1)
+			return false;
+		if (p.ps.funde == 0)
+			return true;
+		GSDeviceVK::PipelineSelector second;
+		second.ps = p.ps2;
+		second.ps.funde = FORJA_EFFECT_SECOND;
+		return std::fwrite(&second, FORJA_EFFECT_SIZE, 1, f) == 1;
+	}
+
 	static std::string ForjaEffectsPath(const std::string& serial)
 	{
 		std::string name;
@@ -8446,12 +8549,32 @@ namespace
 			what = "from other effects' code";
 		else
 		{
-			out.resize(header.count);
-			if (std::fread(out.data(), sizeof(GSDeviceVK::PipelineSelector), header.count, f) != header.count)
+			out.reserve(header.count);
+			bool half = false; // the last one waits for its second pass
+			for (u32 i = 0; i < header.count; i++)
 			{
-				out.clear();
-				what = "cut short";
+				GSDeviceVK::PipelineSelector p;
+				if (std::fread(&p, FORJA_EFFECT_SIZE, 1, f) != 1)
+				{
+					out.clear();
+					half = false;
+					what = "cut short";
+					break;
+				}
+				const bool second = p.ps.funde == FORJA_EFFECT_SECOND;
+				if (half && second)
+				{
+					out.back().ps2 = p.ps;
+					out.back().ps2.funde = 0;
+				}
+				else if (half)
+					out.pop_back();
+				half = !second && p.ps.funde != 0;
+				if (!second)
+					out.push_back(p);
 			}
+			if (half)
+				out.pop_back();
 		}
 		std::fclose(f);
 		return what;
@@ -8462,7 +8585,7 @@ namespace
 		u64 h = 1469598103934665603ull;
 		for (const char c : source)
 			h = (h ^ static_cast<u8>(c)) * 1099511628211ull;
-		h = (h ^ sizeof(GSDeviceVK::PipelineSelector)) * 1099511628211ull;
+		h = (h ^ FORJA_EFFECT_SIZE) * 1099511628211ull; // the size on disk (579 in the app)
 		return h;
 	}
 
@@ -8511,9 +8634,21 @@ void GSDeviceVK::ForjaEffectsSave()
 	FILE* f = std::fopen(tmp.c_str(), "wb");
 	if (!f)
 		return;
-	const ForjaEffectsHeader header = {FORJA_EFFECTS_MAGIC, 1u, ForjaEffectsCode(m_tfx_source), static_cast<u32>(out.size()), 0u};
-	const bool ok = std::fwrite(&header, sizeof(header), 1, f) == 1 &&
-	                std::fwrite(out.data(), sizeof(PipelineSelector), out.size(), f) == out.size();
+	u32 places = 0; // 579 in the app: an effect of two passes takes two
+	for (size_t i = 0; i < out.size(); i++)
+	{
+		const u32 with = places + (out[i].ps.funde != 0 ? 2 : 1);
+		if (with > FORJA_EFFECTS_MAX)
+		{
+			out.resize(i);
+			break;
+		}
+		places = with;
+	}
+	const ForjaEffectsHeader header = {FORJA_EFFECTS_MAGIC, 1u, ForjaEffectsCode(m_tfx_source), places, 0u};
+	bool ok = std::fwrite(&header, sizeof(header), 1, f) == 1;
+	for (const PipelineSelector& p : out)
+		ok = ok && ForjaEffectWrite(p, f);
 	std::fclose(f);
 	if (ok && std::rename(tmp.c_str(), path.c_str()) == 0)
 		ProbeLog("Effects list saved: %s, %zu effects (%zu made in this session)\n", s_fx.serial.c_str(), out.size(), m_tfx_pipelines.size());
@@ -8558,6 +8693,9 @@ void GSDeviceVK::ForjaEffectsTick()
 #if defined(ORBIS_VULKAN) || defined(PCSX2_PS4)
 			for (OrbisPipeSlot& slot : m_orbis_pipe_cache)
 				slot.pipeline = VK_NULL_HANDLE;
+#endif
+#if defined(PCSX2_PS4_VM_BOOT)
+			m_forja_kept_gen = ++s_forja_kept_gens; // 579 in the app: the kept draws ask for theirs again too
 #endif
 			s_fx.list.clear();
 			s_fx.next = 0;
@@ -8697,8 +8835,101 @@ bool GSDeviceVK::CreatePersistentDescriptorSets()
 	}
 	dsub.Update(dev);
 	Vulkan::SetObjectName(dev, m_tfx_ubo_descriptor_set, "Persistent TFX UBO set");
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaVkRec::HwLayout(m_tfx_pipeline_layout, m_tfx_ubo_descriptor_set); // 579 in the app
+	ForjaCreateTextureSets();
+#endif
 	return true;
 }
+
+#if defined(PCSX2_PS4_VM_BOOT)
+// 579 in the app, "Juegos de texturas" (ForjaVkSets.h): CreatePipelineLayouts' texture set, without the push flag.
+void GSDeviceVK::ForjaCreateTextureSets()
+{
+	if (m_device_driver_properties.driverID != VK_DRIVER_ID_MESA_RADV && m_device_driver_properties.driverID != VK_DRIVER_ID_MESA_LLVMPIPE)
+		return;
+	const bool input = m_features.texture_barrier && !UseFeedbackLoopLayout();
+	const VkDescriptorType feedback = input ? VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+	Vulkan::DescriptorSetLayoutBuilder dslb;
+	dslb.AddBinding(TFX_TEXTURE_TEXTURE, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_PALETTE, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_RT, feedback, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_PRIMID, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_DEPTH, feedback, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_RT_ROV, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_DEPTH_ROV, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_TEXTURE2, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	dslb.AddBinding(TFX_TEXTURE_PALETTE2, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT);
+	const VkDescriptorSetLayout layout = dslb.Create(m_device);
+	if (layout != VK_NULL_HANDLE)
+		ForjaVkSets::Create(m_device, layout, input);
+}
+
+// The set with these textures (the null one where there is none: all of them ready to be read), made if need be. VK_NULL_HANDLE: push them.
+__fi VkDescriptorSet GSDeviceVK::ForjaTextureSet(GSTextureVK* tex, VkSampler sampler, GSTextureVK* pal, GSTextureVK* tex2, VkSampler sampler2,
+	GSTextureVK* pal2)
+{
+	const ForjaVkSets::Key key = {tex->ForjaId(), pal->ForjaId(), tex2->ForjaId(), pal2->ForjaId(), sampler, sampler2};
+	if (const ForjaVkSets::Entry& e = ForjaVkSets::Find(key); e.key.tex != 0) [[likely]]
+	{
+		ForjaVkSets::Used(GetCurrentFenceCounter());
+		return e.set;
+	}
+	const VkDescriptorSet set = ForjaVkSets::Give(key, GetCompletedFenceCounter());
+	if (set == VK_NULL_HANDLE)
+		return VK_NULL_HANDLE;
+	ForjaVkSets::Used(GetCurrentFenceCounter());
+	const GSTextureVK* const none = m_null_texture.get();
+	const bool input = m_features.texture_barrier && !UseFeedbackLoopLayout();
+	Vulkan::DescriptorSetUpdateBuilder dsub;
+	dsub.AddCombinedImageSamplerDescriptorWrite(set, TFX_TEXTURE_TEXTURE, tex->GetView(), sampler, tex->GetVkLayout());
+	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_PALETTE, pal->GetView(), pal->GetVkLayout());
+	for (const u32 i : {TFX_TEXTURE_RT, TFX_TEXTURE_DEPTH})
+	{
+		if (input)
+			dsub.AddInputAttachmentDescriptorWrite(set, i, none->GetView(), VK_IMAGE_LAYOUT_GENERAL);
+		else
+			dsub.AddImageDescriptorWrite(set, i, none->GetView(), none->GetVkLayout());
+	}
+	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_PRIMID, none->GetView(), none->GetVkLayout());
+	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_RT_ROV, none->GetView(), none->GetVkLayout(), true);
+	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_DEPTH_ROV, none->GetView(), none->GetVkLayout(), true);
+	dsub.AddCombinedImageSamplerDescriptorWrite(set, TFX_TEXTURE_TEXTURE2, tex2->GetView(), sampler2, tex2->GetVkLayout());
+	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_PALETTE2, pal2->GetView(), pal2->GetVkLayout());
+	dsub.Update(m_device);
+	return set;
+}
+
+// ApplyTFXState, with some texture of the draw's changed: bind them all as a set. False: they have to be pushed.
+bool GSDeviceVK::ForjaBindTextureSet(VkCommandBuffer cmdbuf)
+{
+	if (g_forja_vk_sets.load(std::memory_order_relaxed) == 0 || !ForjaVkSets::Ready())
+		return false;
+	GSTextureVK* const none = m_null_texture.get();
+	for (const u32 i : {TFX_TEXTURE_RT, TFX_TEXTURE_PRIMID, TFX_TEXTURE_DEPTH, TFX_TEXTURE_RT_ROV, TFX_TEXTURE_DEPTH_ROV})
+	{
+		if (m_tfx_textures[i] != none)
+			return false;
+	}
+	for (const u32 i : {TFX_TEXTURE_TEXTURE, TFX_TEXTURE_PALETTE, TFX_TEXTURE_TEXTURE2, TFX_TEXTURE_PALETTE2})
+	{
+		if (m_tfx_textures[i] != none && m_tfx_textures[i]->GetLayout() != GSTextureVK::Layout::ShaderReadOnly)
+			return false;
+	}
+	const VkDescriptorSet set = ForjaTextureSet(m_tfx_textures[TFX_TEXTURE_TEXTURE], m_tfx_sampler, m_tfx_textures[TFX_TEXTURE_PALETTE],
+		m_tfx_textures[TFX_TEXTURE_TEXTURE2], m_tfx_sampler2, m_tfx_textures[TFX_TEXTURE_PALETTE2]);
+	if (set == VK_NULL_HANDLE)
+		return false;
+	if (set == m_forja_tex_set)
+		return true;
+	m_forja_tex_set = set;
+	if (ForjaVkRec::HwOne())
+		ForjaVkRec::HwTextures(cmdbuf, set);
+	else
+		ForjaVkRec::CmdBindDescriptorSet(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tfx_pipeline_layout, TFX_DESCRIPTOR_SET_TEXTURES, set, 0, nullptr, true);
+	return true;
+}
+#endif
 
 GSDeviceVK::WaitType GSDeviceVK::GetWaitType(bool wait, bool spin)
 {
@@ -8737,9 +8968,24 @@ void GSDeviceVK::ExecuteCommandBufferAndRestartRenderPass(bool wait_for_completi
 	GSTexture* const current_rt = m_current_render_target;
 	GSTexture* const current_ds = m_current_depth_target;
 	const FeedbackLoopFlag current_feedback_loop = m_current_framebuffer_feedback_loop;
+	const std::array<GSTextureVK*, NUM_TFX_TEXTURES> textures = m_tfx_textures;
+	const GSTextureVK* const utility = m_utility_texture;
 
 	EndRenderPass();
 	ExecuteCommandBuffer(GetWaitType(wait_for_completion, GSConfig.HWSpinCPUForReadbacks));
+
+	// 589 in the app: InvalidateCachedState() puts the null texture in every place, and a draw sets its own before it asks for room for its vertices,
+	// indices and constants: the one that found a buffer full went out without texture. Back in place, as SubmitBetweenGroups does.
+	m_tfx_textures = textures;
+	for (GSTextureVK* tex : m_tfx_textures)
+	{
+		if (tex)
+			tex->SetUseFenceCounter(GetCurrentFenceCounter());
+	}
+	m_utility_texture = utility;
+	if (utility)
+		const_cast<GSTextureVK*>(utility)->SetUseFenceCounter(GetCurrentFenceCounter());
+	m_dirty_flags |= DIRTY_FLAG_TFX_TEXTURES | DIRTY_FLAG_UTILITY_TEXTURE;
 
 	if (render_pass != VK_NULL_HANDLE)
 	{
@@ -8810,6 +9056,9 @@ void GSDeviceVK::InvalidateCachedState()
 
 	m_current_pipeline_layout = PipelineLayout::Undefined;
 	m_tfx_texture_descriptor_set = VK_NULL_HANDLE;
+#if defined(PCSX2_PS4_VM_BOOT)
+	m_forja_tex_set = VK_NULL_HANDLE; // 579 in the app
+#endif
 	m_tfx_rt_descriptor_set = VK_NULL_HANDLE;
 	m_utility_descriptor_set = VK_NULL_HANDLE;
 }
@@ -9182,6 +9431,24 @@ __ri void GSDeviceVK::ApplyBaseState(u32 flags, VkCommandBuffer cmdbuf, bool que
 	if (flags & DIRTY_FLAG_INDEX_BUFFER)
 		ForjaVkRec::CmdBindIndexBuffer(cmdbuf, m_index_buffer, 0, VK_INDEX_TYPE_UINT16, queue);
 
+	if (queue && m_current_pipeline_layout == PipelineLayout::TFX && ForjaVkRec::HwOne()) // 579 in the app: with the draw, in its record
+	{
+		if (flags & DIRTY_FLAG_VIEWPORT)
+			ForjaVkRec::CmdSetViewport(cmdbuf, m_viewport, queue);
+		if (flags & DIRTY_FLAG_LINE_WIDTH)
+			ForjaVkRec::CmdSetLineWidth(cmdbuf, m_current_line_width, queue);
+		if (flags & DIRTY_FLAG_PIPELINE)
+			ForjaVkRec::HwPipeline(cmdbuf, m_current_pipeline);
+		if (flags & DIRTY_FLAG_SCISSOR)
+		{
+			ForjaVkRec::HwScissor(cmdbuf,
+				{{m_scissor.x, m_scissor.y}, {static_cast<u32>(m_scissor.width()), static_cast<u32>(m_scissor.height())}});
+		}
+		if (flags & DIRTY_FLAG_BLEND_CONSTANTS)
+			ForjaVkRec::HwBlend(cmdbuf, static_cast<float>(m_blend_constant_color) / 128.0f);
+		return;
+	}
+
 	if (flags & DIRTY_FLAG_PIPELINE)
 		ForjaVkRec::CmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_current_pipeline, queue);
 
@@ -9302,6 +9569,9 @@ bool GSDeviceVK::ApplyTFXState(bool already_execed)
 	if (m_current_pipeline_layout != PipelineLayout::TFX)
 	{
 		m_current_pipeline_layout = PipelineLayout::TFX;
+#if defined(PCSX2_PS4_VM_BOOT)
+		m_forja_tex_set = VK_NULL_HANDLE; // 579 in the app: the utility draws' set took its place
+#endif
 		flags |= DIRTY_FLAG_TFX_UBO | DIRTY_FLAG_TFX_TEXTURES | DIRTY_FLAG_VS_PUSH_CONSTANTS;
 
 		// Clear out the RT/DS binding if feedback loop isn't on, because it'll be in the wrong state and make
@@ -9319,6 +9589,10 @@ bool GSDeviceVK::ApplyTFXState(bool already_execed)
 	{
 		// Still need to bind the UBO descriptor set.
 #if defined(PCSX2_PS4_VM_BOOT)
+		m_forja_bound_uniforms = m_tfx_dynamic_offsets; // 579 in the app, "Camino recto"
+		if (ForjaVkRec::HwOne()) // 579 in the app: these and what ApplyBaseState binds wait for the draw
+			ForjaVkRec::HwUniforms(cmdbuf, m_tfx_dynamic_offsets.data());
+		else
 		ForjaVkRec::CmdBindDescriptorSet(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, m_tfx_pipeline_layout, 0,
 			m_tfx_ubo_descriptor_set, NUM_TFX_DYNAMIC_OFFSETS, m_tfx_dynamic_offsets.data(), true);
 #else
@@ -9330,6 +9604,15 @@ bool GSDeviceVK::ApplyTFXState(bool already_execed)
 	if (m_features.vs_expand && (flags & DIRTY_FLAG_VS_PUSH_CONSTANTS))
 		SetVSPushConstants(m_vs_pc_cache.base_vertex, m_vs_pc_cache.base_index, true);
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if ((flags & DIRTY_FLAG_TFX_TEXTURES) && ForjaBindTextureSet(cmdbuf)) // 579 in the app
+		flags &= ~static_cast<u32>(DIRTY_FLAG_TFX_TEXTURES);
+	else if ((flags & DIRTY_FLAG_TFX_TEXTURES) && m_forja_tex_set != VK_NULL_HANDLE)
+	{
+		flags |= DIRTY_FLAG_TFX_TEXTURES; // a set was bound: what was pushed before it is gone
+		m_forja_tex_set = VK_NULL_HANDLE;
+	}
+#endif
 	if (flags & DIRTY_FLAG_TFX_TEXTURES)
 	{
 		if (flags & DIRTY_FLAG_TFX_TEXTURE_TEX)
@@ -10110,11 +10393,144 @@ void GSDeviceVK::RenderHW(GSHWDrawConfig& config)
 #endif
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+#include "GS/Renderers/Vulkan/ForjaVkDirecto.inl" // 579 in the app: ForjaDrawKept
+#include "GS/Renderers/Vulkan/ForjaVkFunde.inl" // ... and ForjaRenderFundeKept
+#endif
+// 579 in the app, "Material y luz en un dibujo".
+bool GSDeviceVK::ForjaCanFunde()
+{
+	return m_forja_can_funde;
+}
+
+// The pieces' vertices and indices, once and straight from where the GS thread's packet has them.
+void GSDeviceVK::ForjaUploadFunde(const GSHWDrawConfig::Funde& funde)
+{
+	PS4_GS_SCOPE(VKUpload);
+	constexpr u32 stride = GSHWDrawConfig::Funde::VertexSize;
+	const u32 vsize = stride * funde.nverts;
+	// (Every upload to this buffer is a multiple of 16 bytes and begins at one of its own stride: the copies below are aligned.)
+	if (!m_vertex_stream_buffer.ReserveMemory(vsize, stride))
+	{
+		ExecuteCommandBufferAndRestartRenderPass(false, "Uploading bytes to vertex buffer");
+		if (!m_vertex_stream_buffer.ReserveMemory(vsize, stride))
+			pxFailRel("Failed to reserve space for vertices");
+	}
+	const u32 isize = sizeof(u16) * funde.nindices;
+	constexpr u32 ialign = 16;
+	if (!m_index_stream_buffer.ReserveMemory(isize, ialign))
+	{
+		ExecuteCommandBufferAndRestartRenderPass(false, "Uploading bytes to index buffer");
+		if (!m_index_stream_buffer.ReserveMemory(isize, ialign) || !m_vertex_stream_buffer.ReserveMemory(vsize, stride))
+			pxFailRel("Failed to reserve space for vertices");
+	}
+
+	m_vertex.start = m_vertex_stream_buffer.GetCurrentOffset() / stride;
+	m_vertex.count = funde.nverts;
+	m_index.start = m_index_stream_buffer.GetCurrentOffset() / sizeof(u16);
+	m_index.count = funde.nindices;
+
+	u8* const vout = m_vertex_stream_buffer.GetCurrentHostPointer();
+	u8* const iout = m_index_stream_buffer.GetCurrentHostPointer();
+	const auto piece = [&](u32 k) __attribute__((always_inline)) { return ForjaVkCopias::Pack(funde, k); };
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (!ForjaCopias::Lent(funde.verts, funde.indices) || !ForjaVkRec::CopyPieces(vout, iout, funde.verts, funde.indices, funde.npieces, piece)) // 588
+#endif
+		ForjaVkCopias::Copy<false>(vout, iout, funde.verts, funde.indices, funde.npieces, piece);
+
+	m_vertex_stream_buffer.CommitMemory(vsize);
+	m_index_stream_buffer.CommitMemory(isize);
+	SetIndexBuffer(m_index_stream_buffer.GetBuffer());
+}
+
+// RenderHW for a run of two passes in one: one set of constants, textures and vertices, and as many draws as parts (one, nearly always). What
+// RenderHW does for the target's alpha test, its colour in 16 bits, the barriers and the copies never gets here (GSRendererHW::ForjaFundeBuild).
+void GSDeviceVK::ForjaRenderFunde(GSHWDrawConfig& config, const GSHWDrawConfig::Funde& funde)
+{
+	PS4_GS_SCOPE(VKRender);
+	ForjaGsTime::Scope forja_vk(ForjaGsTime::Vulkan);
+	ForjaGsTime::NoteGpuDraw(true, funde.parts[0].kind != GSHWDrawConfig::Funde::Opaque, config.depth.ztst >= 2, false, false, false,
+		config.drawarea.width(), config.drawarea.height());
+#if defined(PCSX2_PS4)
+	if (m_ps4_flip_deferred && (++m_ps4_flip_polls & 7) == 0) // as in RenderHW
+		PS4CompleteDeferredFlip(0);
+#endif
+	const GSVector2i rtsize(config.rt->GetSize());
+	GSTextureVK* const draw_rt = static_cast<GSTextureVK*>(config.rt);
+	GSTextureVK* draw_ds = static_cast<GSTextureVK*>(config.ds);
+
+	// (In RenderHW's order, for the same reasons.)
+	SetVSConstantBuffer(config.cb_vs);
+	SetPSConstantBuffer(config.cb_ps);
+	PSSetShaderResource(TFX_TEXTURE_TEXTURE, config.tex, true);
+	PSSetSampler(config.sampler);
+	if (config.pal)
+		PSSetShaderResource(TFX_TEXTURE_PALETTE, config.pal, true);
+	PSSetShaderResource(TFX_TEXTURE_TEXTURE2, config.tex2, true);
+	PSSetSampler2(config.sampler2);
+	if (config.pal2)
+		PSSetShaderResource(TFX_TEXTURE_PALETTE2, config.pal2, true);
+
+	PipelineSelector& pipe = m_pipeline_selector;
+	UpdateHWPipelineSelector(config, pipe);
+	if (InRenderPass() && (m_current_render_target == draw_rt || (draw_ds && m_current_depth_target == draw_ds)))
+	{
+		if (!draw_ds && m_current_depth_target && config.tex != m_current_depth_target && config.tex2 != m_current_depth_target &&
+			m_current_depth_target->GetSize() == draw_rt->GetSize())
+		{
+			draw_ds = m_current_depth_target;
+			pipe.ds = true;
+		}
+		pipe.feedback_loop_flags |= m_current_framebuffer_feedback_loop & FeedbackLoopFlag_ReadAndWriteRT;
+		if (draw_ds)
+			pipe.feedback_loop_flags |= (m_current_framebuffer_feedback_loop & (FeedbackLoopFlag_ReadAndWriteDepth | FeedbackLoopFlag_ReadDepth));
+	}
+	PSSetShaderResource(TFX_TEXTURE_RT, pipe.IsRTFeedbackLoop() ? draw_rt : nullptr, false);
+	PSSetShaderResource(TFX_TEXTURE_DEPTH, pipe.IsDepthFeedbackLoop() && draw_ds ? draw_ds : nullptr, false);
+	PSSetROVs(nullptr, nullptr, true, false);
+
+	OMSetRenderTargets(draw_rt, draw_ds, config.scissor, static_cast<FeedbackLoopFlag>(pipe.feedback_loop_flags), rtsize);
+	if (!InRenderPass())
+	{
+		const VkAttachmentLoadOp rt_op = GetLoadOpForTexture(draw_rt);
+		const VkAttachmentLoadOp ds_op = GetLoadOpForTexture(draw_ds);
+		const VkRenderPass rp = GetTFXRenderPass(pipe.rt, pipe.ds, false, false, pipe.IsRTFeedbackLoop(), pipe.IsTestingAndSamplingDepth(), rt_op, ds_op);
+		if (rt_op == VK_ATTACHMENT_LOAD_OP_CLEAR || ds_op == VK_ATTACHMENT_LOAD_OP_CLEAR)
+		{
+			alignas(16) VkClearValue cvs[2];
+			u32 cv_count = 0;
+			GSVector4::store<true>(&cvs[cv_count++].color, draw_rt->GetClearForFormat());
+			if (draw_ds)
+				cvs[cv_count++].depthStencil = {draw_ds->GetClearDepth(), 0};
+			BeginClearRenderPass(rp, GSVector4i::loadh(rtsize), cvs, cv_count);
+		}
+		else
+			BeginRenderPass(rp, GSVector4i::loadh(rtsize));
+	}
+
+	ForjaUploadFunde(funde);
+	for (u32 k = 0; k < funde.nparts; k++)
+	{
+		const ForjaFunde::Part& part = funde.parts[k];
+		pipe.ps = funde.ps[part.kind];
+		pipe.ps2 = funde.ps2[part.kind];
+		pipe.bs = funde.blend[part.kind];
+		pipe.dss = funde.depth[part.kind];
+		if (BindDrawPipeline(pipe))
+			Draw(config, part.first, part.count);
+	}
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (funde.kept)
+		ForjaFundeKeep(config, funde, *funde.kept);
+#endif
+}
+
 void GSDeviceVK::UpdateHWPipelineSelector(GSHWDrawConfig& config, PipelineSelector& pipe)
 {
 	pipe.vs.key = config.vs.key;
 	pipe.ps.key_hi = config.ps.key_hi;
 	pipe.ps.key_lo = config.ps.key_lo;
+	pipe.ps2 = {}; // 579 in the app: ForjaRenderFunde's
 	pipe.dss.key = config.ps.HasDepthROV() ? GSHWDrawConfig::DepthStencilSelector::NoDepth().key : config.depth.key;
 	pipe.bs.key = config.ps.HasColorROV() ? GSHWDrawConfig::BlendState().key : config.blend.key;
 	pipe.bs.constant = 0; // don't dupe states with different alpha values

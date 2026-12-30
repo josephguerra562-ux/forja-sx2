@@ -21,6 +21,7 @@
 #include "ForjaParejo.h" // 541 in the app
 #include "ForjaGsRules.h"
 #include "GS/ForjaStripInOrder.h" // 574 in the app: g_forja_gs_lotes
+#include "ForjaVerticesHechos.h" // 585 in the app
 #include "GS/ForjaGsDosCuentas.h" // 573 in the app: what the back GS thread counts
 #include "ForjaGsPares.h" // 545 in the app: "A/B por pasadas"'s counters
 #include "Counters.h" // compilation 58: g_FrameCount, for the hang watch
@@ -477,6 +478,19 @@ static u32 s_techo_gone_crc = 0; // ... and this game was slower with it
 static unsigned long long s_techo_block_n = 0, s_techo_block_lost = 0;
 static unsigned s_techo_block_bad = 0;
 static int s_skip_probe_mode = 0; // 272 in the app: [Forja] SaltoBajaSolo, "Salto que baja solo" (1 on, 2 A/B; 0 off; 274: 3 A/B of its pace)
+// 579 in the app, "Salto con el tope suelto": with a game's own frame limit off (CuadroLibre) its frames are what the slowest thread can make, and
+// a skip the EE doesn't need only takes them away. Battlefield 2, the EE at 0.55 of a vsync: up to 16/16 after a hitch, 22 frames a second instead of
+// 30 for the 5 s it took to come down. So then, with the mean use under SI_LOOSE_FULL, one vsync lost alone doesn't send it up, and it comes down
+// after one second with one lost at most (3 s with none). Off (only with /data/ForjaSX2/vm-salto-suelto): not tried on the console. On its traces
+// of 11 other games it loses the same vsyncs in ten, 110 of 1000 instead of 97 in the other.
+static std::atomic<int> s_skip_loose{0};
+// 586 in the app, "Salto fino": in that same case (a game's own limit off) what loses the vsyncs is the GS thread, full with the frames the game makes, and
+// the EE's use, which counts its waits for that thread, sent the skip up 8 sixteenths or more at a time: Battlefield 2 went 1 -> 13 -> 1 every 5 s, at
+// 33.6 frames a second and the threads idle half of the time, when they can make over 40. So: up 2 at a time, and down 1 after 0.8 s with none lost.
+// Measured in its heavy view, playing as anyone would (2026-12-29): 29.4 frames a second without it, 42.2 and 43.7 with it, at 98-100 % of speed.
+// 589: only with its kind of limit (s_free_frame.object) until it's measured in others: in GTA San Andreas the thread that is full is the EE's.
+// /data/ForjaSX2/vm-salto-fino-no: as before.
+static std::atomic<int> s_skip_fine{1};
 static int s_skip_hitch_free = 0; // 277 in the app: [Forja] SaltoSinTirones, "Salto sin tirones"
 // Compilation 124: "Revisión rápida del código" for this game ([Forja] RevisionRapida), and the FTP marker vm-skip-smc (for every game).
 static bool s_fast_code_game = false, s_fast_code_marker = false;
@@ -604,11 +618,15 @@ extern std::atomic<int> g_forja_gs_franjas; // pcsx2/GS/GSState.cpp (349 in the 
 extern std::atomic<int> g_forja_gs_pares, g_forja_gs_pares_side; // pcsx2/GS/GSState.cpp (333 in the app, test version, "Pares juntos")
 namespace ForjaVkRec { extern std::atomic<bool> g_more; } // pcsx2/GS/Renderers/Vulkan/ForjaVkRecorder.h (383 in the app, "Grabador completo")
 namespace ForjaClearOnce { extern std::atomic<int> g_mode; } // pcsx2/GS/ForjaClearOnce.h (378 in the app, "Borrado una vez")
-namespace ForjaGsDos { extern std::atomic<int> g_key, g_want, g_core, g_trace; extern int g_mode; } // pcsx2/GS/ForjaGsDosHilos.h (335 in the app, "GS en dos hilos")
+namespace ForjaSubidas { extern std::atomic<int> g_on, g_lazy; } // pcsx2/GS/ForjaSubidas.h (579 in the app, "Subidas por contenido"; 590, "Subidas perezosas")
+namespace ForjaGsDos { extern std::atomic<int> g_key, g_want, g_core, g_trace, g_refresh_apart; extern int g_mode; } // pcsx2/GS/ForjaGsDosHilos.h (335 in the app, "GS en dos hilos")
 // 315 in the app, "Grabador despierto" (pcsx2/GS/Renderers/Vulkan/ForjaVkRecorder.h). 321: off (0) for everyone. The 318 A/B tied
 // (Shadow +0.06 FPS in 108 pairs, Bully +0.02 in 202, median ~0): no thread that limits the game waits for the recorder, and spinning
 // costs a core. vm-grabador-despierto-si keeps it on, mode 2 (the A/B) stays in the code to measure it again.
 extern std::atomic<int> g_forja_rec_awake_mode, g_forja_rec_awake_side;
+extern std::atomic<int> g_forja_vk_sets, g_forja_rec_one, g_forja_rep_direct, g_forja_rep_ahead; // 579 in the app: ForjaVkSets.h, ForjaVkRecorder.h, ForjaKeptDraw.h
+extern std::atomic<int> g_forja_rep_brief; // 592 in the app, "Mirada corta": ForjaRepBrief.inl
+extern std::atomic<int> g_forja_draw_again; // the same (592: a draw of its own without Draw's beginning)
 extern std::atomic<u64> g_forja_rec_naps, g_forja_rec_waits;
 static constexpr int kForjaRecAwakeDefault = 0;
 extern u64 g_forja_ab_switches, g_forja_ab_flushes, g_forja_ab_one_draws, g_forja_ab_one_segs, g_forja_ab_replays, g_forja_ab_replay_segs,
@@ -621,6 +639,20 @@ extern u64 g_forja_ab_capfail[16];
 extern u64 g_forja_ab_submit_why[8]; // GSRendererHW.cpp (188)
 extern u64 g_forja_ab_alpha_retries, g_forja_ab_alpha_retry_ok; // GSState.cpp (188)
 extern u64 g_forja_ab_skipped; // GSState.cpp (189)
+extern std::atomic<int> g_forja_gs_ab_always; // GSState.cpp (579 in the app, "Juntar siempre")
+extern u64 g_forja_ab_by_rule, g_forja_ab_same_ctx, g_forja_ab_no_mesh;
+extern std::atomic<int> g_forja_gs_strip8; // GSState.cpp (579 in the app, "Tiras de a ocho")
+extern std::atomic<int> g_forja_gs_in_place, g_forja_gs_hot; // the same ("Vertices en su sitio", "Anillo caliente")
+extern std::atomic<int> g_forja_gs_nap, g_forja_gs_lead; // the same (587: "Siesta sin llamada", "Ventaja corta")
+extern std::atomic<int> g_forja_gs_fetch; // the same (592: "Paquetes a tiempo")
+extern std::atomic<int> g_forja_gs_run_brief; // the same (592: "Corrida corta")
+extern std::atomic<int> g_forja_gs_tell, g_forja_gs_whole; // the same (593: "Avisos por tanda", "Subida entera")
+extern std::atomic<int> g_forja_gs_pal_once, g_forja_gs_cut_meter; // the same ("Paletas repetidas", and the meter of the cuts)
+extern std::atomic<int> g_forja_gs_again, g_forja_gs_run_trace; // the same ("Vuelta de pareja", "Traza en la tira")
+extern std::atomic<int> g_forja_gs_same_known; // the same (588: "Misma malla sabida")
+extern std::atomic<int> g_forja_gs_regs, g_forja_gs_copy_trace, g_forja_gs_sprites; // the same (585 in the app, "Registros de una vez", "Traza en la copia", "Sprites de una vez")
+extern std::atomic<int> g_forja_gs_far; // the same (594 in the app, "Subida lejos")
+namespace ForjaCopias { extern std::atomic<int> g_on; } // GS/ForjaGsDosHilos.cpp (588: "El grabador copia")
 extern u64 g_forja_vifm_pieces[2], g_forja_vifm_codes[2], g_forja_vifm_ticks[2], g_forja_vifm_hardcodes, g_forja_vifm_prefix,
 	g_forja_vifm_hard_by[8]; // pcsx2/Vif_Transfer.cpp (193, "VIF en su hilo" step 2)
 extern bool g_forja_vifm_on; // pcsx2/Vif_Transfer.cpp (202 in the app: the 193's meter only with vm-vif-medidor)
@@ -667,6 +699,15 @@ extern std::atomic<int> g_forja_vu1_mano_bully; // pcsx2/ForjaVU1Mano2120.cpp (3
 extern std::atomic<bool> g_forja_vu1_save_bad; // pcsx2/ForjaVU1ManoShadow.cpp (574 in the app, the lab's)
 extern std::atomic<int> g_forja_vu1_mano_shadow; // pcsx2/ForjaVU1ManoShadow.cpp (362 in the app, "VU1 a mano (Shadow)"): the same four
 extern std::atomic<u64> g_forja_xgk_packets, g_forja_xgk_ad, g_forja_xgk_handler; // ditto: packets, with A+D, through the handler
+extern std::atomic<u32> g_forja_vu1_hot; // pcsx2/Gif_Unit.cpp (581 in the app, "Anillo caliente")
+extern u32 g_forja_vu1_hot_turns;
+extern std::atomic<int> g_forja_vu1_pide; // 582 in the app, "Pasos del VU1 pedidos antes"
+namespace ForjaShadow // pcsx2/ForjaVU1ManoShadow.cpp (580 in the app, "VU1 directo")
+{
+	extern std::atomic<int> g_directo;
+	extern std::atomic<int> g_columnas;
+	extern std::atomic<u64> g_directo_bytes, g_directo_packets;
+} // namespace ForjaShadow
 extern u64 g_forja_vif_inner_codes;
 extern std::atomic<int> g_forja_vif_una_pasada; // pcsx2/Vif1_Dma.cpp (239 in the app, "VIF1 de una pasada"): 0 off, 1 checks, 2 checks then goes on
 #include "OrbisEESema.h" // 241 in the app, "Semáforos sin el núcleo" (pcsx2/R5900OpcodeImpl.cpp)
@@ -930,7 +971,7 @@ static bool ForjaFreeFrameOwn(u32 count, u32 code)
 static int ForjaFreeFrameTop(u32 count, u32 code)
 {
 	const int known = ForjaFreeFrameKnown(count, code);
-	return known == 2 ? 300 : known == 1 ? 140 : known == 3 ? 0 : 200; // 578: 3 doesn't need it, the PS2's own CPU has time for 60
+	return known == 2 ? 300 : known == 1 ? 140 : known == 3 ? 130 : 200; // 588: 3 fits by a hair (96 % of a refresh in its heavy places): 46.8 -> 47.3
 }
 
 // 527 in the app: [Forja] RecogerGuiones (pcsx2/ForjaGuiones.h). On the EE's thread, at each vsync.
@@ -1108,6 +1149,13 @@ static void ForjaFreeFrameVsync(double use)
 	{
 		f.n = f.began = 0;
 		f.work = 0.0;
+		// 1.15: under a second and a half it is a lone hitch, as an effect made for the first time (half a second on the console): it stays as it
+		// was. Before, each one left the game at its half for 5 s (Battlefield 2 looking at the sky, 2026-12-29).
+		if (f.on && use < 90.0)
+		{
+			f.lag = 0.0;
+			return;
+		}
 		f.warm = 180;
 		f.on = false;
 		return;
@@ -2035,9 +2083,38 @@ static std::pair<u8, u8> MapStick(u8 raw_x, u8 raw_y)
 	return {to_u8(dx), to_u8(dy)};
 }
 
-// (AI-assisted) Forward a PS4 controller to an emulated DualShock 2, by its place (Pad::GetPad's order).
-static void VMHostUpdateController(u32 port, const OrbisPadData& data, u32& previous_buttons)
+// 579 in the app: what each button does in this game (ForjaBotones.h), for every controller. CPU thread.
+static ForjaBotones::Mapa s_buttons = ForjaBotones::Normal();
+static OrbisPadData ForjaChangedButtons(const OrbisPadData& data)
 {
+	static constexpr u32 console[ForjaBotones::Cuantos] = {ORBIS_PAD_BUTTON_CROSS, ORBIS_PAD_BUTTON_CIRCLE, ORBIS_PAD_BUTTON_SQUARE,
+		ORBIS_PAD_BUTTON_TRIANGLE, ORBIS_PAD_BUTTON_L1, ORBIS_PAD_BUTTON_R1, ORBIS_PAD_BUTTON_L2, ORBIS_PAD_BUTTON_R2, ORBIS_PAD_BUTTON_L3,
+		ORBIS_PAD_BUTTON_R3, ORBIS_PAD_BUTTON_OPTIONS, ORBIS_PAD_BUTTON_TOUCH_PAD, ORBIS_PAD_BUTTON_UP, ORBIS_PAD_BUTTON_DOWN,
+		ORBIS_PAD_BUTTON_LEFT, ORBIS_PAD_BUTTON_RIGHT};
+	ForjaBotones::Pulsado in{0, data.analogButtons.l2, data.analogButtons.r2};
+	OrbisPadData out = data;
+	for (unsigned i = 0; i < ForjaBotones::Cuantos; i++)
+	{
+		if ((data.buttons & console[i]) != 0)
+			in.bits |= 1u << i;
+		out.buttons &= ~console[i];
+	}
+	const ForjaBotones::Pulsado now = ForjaBotones::Aplicar(s_buttons, in);
+	for (unsigned i = 0; i < ForjaBotones::Cuantos; i++)
+		if ((now.bits & (1u << i)) != 0)
+			out.buttons |= console[i];
+	out.analogButtons.l2 = now.l2;
+	out.analogButtons.r2 = now.r2;
+	return out;
+}
+
+// (AI-assisted) Forward a PS4 controller to an emulated DualShock 2, by its place (Pad::GetPad's order).
+// as_is (589 in the app): these are already the PS2's buttons (TypeCheat's), not what the player presses.
+static void VMHostUpdateController(u32 port, const OrbisPadData& data_read, u32& previous_buttons, bool as_is)
+{
+	const bool changed = !as_is && !ForjaBotones::EsNormal(s_buttons); // 579 in the app
+	const OrbisPadData data_changed = changed ? ForjaChangedButtons(data_read) : OrbisPadData{};
+	const OrbisPadData& data = changed ? data_changed : data_read;
 	struct ButtonMapping
 	{
 		u32 host_mask;
@@ -2272,9 +2349,9 @@ static void UpdateOtherPads(double elapsed)
 	}
 }
 
-// At each look at the controllers: every player's to its place in the PS2. simulated: the lab's step is pressing; playing: neither the menu nor
-// a pause has them.
-static void GiveControllers(double elapsed, const OrbisPadData& first, bool simulated, bool playing)
+// At each look at the controllers: every player's to its place in the PS2. simulated: the lab's step is pressing (it goes through the player's
+// buttons as a hand would); playing: neither the menu nor a pause has them; typed (589 in the app): the first's are a cheat's (TypeCheat).
+static void GiveControllers(double elapsed, const OrbisPadData& first, bool simulated, bool playing, bool typed)
 {
 	ReadOtherPads();
 	UpdateOtherPads(elapsed);
@@ -2294,7 +2371,7 @@ static void GiveControllers(double elapsed, const OrbisPadData& first, bool simu
 	}
 	for (u32 place = 0; place < Pad::NUM_CONTROLLER_PORTS; place++)
 		if (place < 2 || (s_multitap & (place <= 4 ? 1 : 2)))
-			VMHostUpdateController(place, *by_place[place], s_previous_pad_buttons[place]);
+			VMHostUpdateController(place, *by_place[place], s_previous_pad_buttons[place], typed && place == 0);
 }
 
 // Before the game starts, and at "Reiniciar juego": the multitap, for a game with three controllers on or whose row says so. Only then: in
@@ -2404,6 +2481,17 @@ static constexpr const char* CORE_PLANS[] = {"global", "EE=2 VU1=3 GS=4 AUDIO=5"
 // a frame in Shadow of the Colossus' heavy view, informes/PRUEBAS_223_224_225_2026-11-29.md and the 226's test). A player's profile
 // that saved it gets "Apoyo gráfico" when the game starts (ApplyCoresProfile); choosing in L3+R3 > Núcleos saves the new one.
 static constexpr const char* CORE_PLAN_GS_APART_226 = "EE=1 VU1=2 GS=4 GRABAR=5 AUDIO=3 AYUDANTES=3";
+// 1.15: Battlefield 2's plan (the 595) for any game that needs what it needs: one whose GS thread filled up and got its second one by itself
+// (GsDosHilos = 5). With "Apoyo gráfico" that second thread shares core 4 with the sound and the helpers. Only where nobody chose the cores;
+// /data/ForjaSX2/vm-nucleos-dos-hilos-no leaves the usual ones.
+static constexpr const char* CORE_PLAN_TWO_GS = "EE=1 VU1=2 GS=4 GSDELANTE=3 GRABAR=5 AUDIO=6 AYUDANTES=0 VIF=0 IOP=0";
+static std::atomic<bool> s_cores_by_itself{false};
+void ForjaCoresForTwoGs() // HostVM.cpp, when it gets it; and when the game starts, if it needed it the last time
+{
+	if (!s_cores_by_itself.load(std::memory_order_acquire) || access("/data/ForjaSX2/vm-nucleos-dos-hilos-no", F_OK) == 0)
+		return;
+	PS4ThreadAffinity::SetGamePlan(CORE_PLAN_TWO_GS);
+}
 
 static std::string SquashPlan(std::string_view plan)
 {
@@ -4319,6 +4407,42 @@ static void PublishPlayersText()
 		T("Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio"));
 }
 
+// 579 in the app: L3+R3 > Partida, the controller's buttons, and > Imagen, the brightness.
+static unsigned s_button_focus = 0;
+static bool s_button_list_open = false;
+static ForjaBotones::Mapa s_buttons_base = ForjaBotones::Normal(); // 589: what they did when the player came to the row (ForjaBotones::Cambiar)
+static std::string ForjaGameTitle();
+extern std::atomic<int> g_forja_brightness; // GSDeviceVK.cpp
+static void ShowButtonList(bool open)
+{
+	if (open && !s_button_list_open)
+		s_buttons_base = s_buttons;
+	s_button_list_open = open;
+	PS4GameMenu::SetButtonList(open, ForjaGameTitle(), s_buttons, s_button_focus);
+}
+static void PublishButtonsAndBrightnessText()
+{
+	using ForjaLang::T;
+	unsigned moved = 0;
+	for (unsigned i = 0; i < ForjaBotones::Cuantos; i++)
+		moved += s_buttons[i] != i ? 1 : 0;
+	const std::string how = moved ? ForjaLang::F(ForjaLang::TF("%u cambiados"), moved) : std::string(T("los de siempre"));
+	PS4GameMenu::SetRowText(PS4GameMenu::ROW_BUTTONS, ForjaLang::F(ForjaLang::TF("Botones del mando:  %s"), how.c_str()),
+		T("X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo"));
+	PS4GameMenu::SetRowText(PS4GameMenu::ROW_BRIGHTNESS,
+		ForjaLang::F(ForjaLang::TF("Brillo:  < %d %% >"), g_forja_brightness.load(std::memory_order_relaxed)),
+		T("Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego"));
+}
+static void SaveButtons()
+{
+	SavePlayerProfile("Buttons", [](INISettingsInterface& ini) {
+		if (ForjaBotones::EsNormal(s_buttons))
+			ini.DeleteValue("Forja", "Botones");
+		else
+			ini.SetStringValue("Forja", "Botones", ForjaBotones::Escribir(s_buttons).c_str());
+	}, false);
+}
+
 // 570 in the app: L3+R3 > Partida, the game's achievements (ForjaLogros.h).
 static std::vector<ForjaLogros::Logro> s_achievement_list;
 static size_t s_achievement_focus = 0;
@@ -5031,6 +5155,7 @@ static void PublishGameMenu()
 	PublishNetText(); // compilation 144
 	PublishPlayersText(); // 563 in the app
 	PublishAchievementsText(); // 570 in the app
+	PublishButtonsAndBrightnessText(); // 579 in the app
 	PublishDrawThreadText(); // compilation 116
 	PublishSwJitText(); // compilation 117
 	PublishFpuExactText(); // compilation 120
@@ -5211,6 +5336,8 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 	const bool new_game = profile.serial != s_profile.serial || profile.crc != s_profile.crc; // compilation 76
 	const int learnt_before = s_profile.learn_rates;
 	s_profile = std::move(profile);
+	s_buttons = s_profile.buttons.empty() ? ForjaBotones::Normal() : ForjaBotones::Leer(s_profile.buttons); // 579 in the app
+	g_forja_brightness.store(std::clamp(s_profile.brightness, 50, 200), std::memory_order_relaxed);
 	if (new_game || learnt_before != s_profile.learn_rates)
 		ReadLearnedRates(); // 512 in the app
 	// 512 in the app: EESiHaceFalta. What this session gave the game stays when a row of the menu is saved, unless the player now chose the
@@ -5255,8 +5382,10 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 	// core 4, the GS recorder alone on core 5, the group 0-3 only for the EE, the VU1 and the GS. Shadow of the Colossus (224, 226, 227):
 	// the EE -2.5 % a frame, 95 -> 98 % speed at CPU 60 %. L3+R3 > Núcleos takes another (Global: nucleos.txt); vm-nucleos-archivo
 	// keeps nucleos.txt for every game.
-	if (!s_ps1_game && s_profile.cores.empty() && s_profile.cores_origin == ForjaGameProfile::Origin::Global &&
-		access("/data/ForjaSX2/vm-nucleos-archivo", F_OK) != 0)
+	const bool cores_by_itself = !s_ps1_game && s_profile.cores.empty() && s_profile.cores_origin == ForjaGameProfile::Origin::Global &&
+		access("/data/ForjaSX2/vm-nucleos-archivo", F_OK) != 0;
+	s_cores_by_itself.store(cores_by_itself, std::memory_order_release);
+	if (cores_by_itself)
 	{
 		s_profile.cores = CORE_PLANS[3];
 		s_profile.cores_origin = ForjaGameProfile::Origin::Factory;
@@ -5412,6 +5541,8 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		// 277 in the app, "Salto sin tirones" ([Forja] SaltoSinTirones; /data/ForjaSX2/vm-salto-sin-tirones-no turns it off):
 		// ForjaSkipInstantVsync. Off unless the profile says.
 		const bool no = access("/data/ForjaSX2/vm-salto-sin-tirones-no", F_OK) == 0;
+		s_skip_loose.store(access("/data/ForjaSX2/vm-salto-suelto", F_OK) == 0, std::memory_order_relaxed); // 579 in the app
+		s_skip_fine.store(access("/data/ForjaSX2/vm-salto-fino-no", F_OK) != 0, std::memory_order_relaxed); // 586
 		s_skip_hitch_free = no ? 0 : std::clamp(s_profile.skip_hitch_free, 0, 1);
 		if (s_skip_hitch_free || no || s_profile.skip_hitch_free_origin != ForjaGameProfile::Origin::Global)
 			ProbeLog("Cycle skip without hitches (277 in the app, \"Salto sin tirones\"): %s (%s)%s\n",
@@ -5601,7 +5732,7 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		// 512: and turned on by hand in a game without a profile too: with the PS2's own CPU it found no room, and went by the older rule.
 		const u32 at_count = found ? s_free_frame_found[1] : static_cast<u32>(s_profile.free_frame_count);
 		const u32 at_code = found ? s_free_frame_found[2] : static_cast<u32>(s_profile.free_frame_code);
-		if (offered && s_free_frame.mode == 1 && EENeededMay() && ForjaFreeFrameKnown(at_count, at_code) != 3 && // 578: Battlefield 2 doesn't need it
+		if (offered && s_free_frame.mode == 1 && EENeededMay() &&
 			(s_ee_needed.top == 0 || (!s_ee_needed.whole && ForjaFreeFrameKnown(at_count, at_code) != 0))) // 522: its own over the general one
 		{
 			s_ee_needed.by_frames = s_ee_needed.by_frames || s_ee_needed.top == 0;
@@ -5774,6 +5905,60 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		g_forja_vu1_ligero.store(std::max(s_profile.vu1_ligero, 0) ? 1 : 0, std::memory_order_relaxed);
 		if (s_profile.vu1_ligero_origin != ForjaGameProfile::Origin::Global)
 			ProbeLog("VU1 light (379 in the app): %s (%s)\n", s_profile.vu1_ligero > 0 ? "on" : "off", ProfileOriginName(s_profile.vu1_ligero_origin));
+		// 580 in the app, "VU1 directo": the programs by hand write their packets where they go to the GS from, besides in the VU1's memory.
+		// vm-vu1-directo-no: as before. vm-vu1-directo-sin-pedir: without asking for the lines early.
+		{
+			const bool no = access("/data/ForjaSX2/vm-vu1-directo-no", F_OK) == 0, plain = access("/data/ForjaSX2/vm-vu1-directo-sin-pedir", F_OK) == 0;
+			ForjaShadow::g_directo.store(no ? 0 : plain ? 1 : 2, std::memory_order_relaxed);
+			if (no || plain)
+				ProbeLog("VU1 packets in place (580 in the app): %s\n", no ? "off, vm-vu1-directo-no" : "without prefetches, vm-vu1-directo-sin-pedir");
+		}
+		// 585 in the app, "Vertices ya hechos" (ForjaVerticesHechos.h): in those packets, the vertices as the GS's front wants them. vm-vu1-vertices-no:
+		// the usual packets.
+		{
+			const bool no = access("/data/ForjaSX2/vm-vu1-vertices-no", F_OK) == 0;
+			ForjaHechos::g_on.store(no ? 0 : 1, std::memory_order_relaxed);
+			// vm-vu1-parejas-no: the second strip of each pair whole.
+			const bool whole = access("/data/ForjaSX2/vm-vu1-parejas-no", F_OK) == 0;
+			ForjaHechos::g_pairs.store(whole ? 0 : 1, std::memory_order_relaxed);
+			// "Tiras sabidas": the GS's front looks at their triangles all at once, before it copies them. vm-vu1-sabidas-no: as it copies them, as
+			// before. vm-vu1-sabidas-vu1: the VU thread does it.
+			const bool unknown = access("/data/ForjaSX2/vm-vu1-sabidas-no", F_OK) == 0, by_vu = access("/data/ForjaSX2/vm-vu1-sabidas-vu1", F_OK) == 0;
+			ForjaHechos::g_known.store(unknown ? 0 : by_vu ? 2 : 1, std::memory_order_relaxed);
+			if (no || whole || unknown || by_vu)
+				ProbeLog("VU1 vertices made for the GS (585 in the app): %s\n",
+					no ? "off, vm-vu1-vertices-no" : whole ? "without pairs, vm-vu1-parejas-no" :
+					unknown ? "their triangles as before, vm-vu1-sabidas-no" : "their triangles by the VU thread, vm-vu1-sabidas-vu1");
+		}
+		// 581 in the app, "Anillo caliente" (Gif_Unit.h, ForjaBackMTVU): PATH1's packets in the first KB of its buffer while the GS thread keeps
+		// up. vm-vu1-anillo-no: all of it, as before. vm-vu1-anillo: with a number inside, its KB.
+		{
+			int kb = 512;
+			const bool no = access("/data/ForjaSX2/vm-vu1-anillo-no", F_OK) == 0;
+			if (FILE* const f = no ? nullptr : fopen("/data/ForjaSX2/vm-vu1-anillo", "r"))
+			{
+				if (fscanf(f, "%d", &kb) != 1 || kb < 64 || kb > 4096)
+					kb = 512;
+				fclose(f);
+			}
+			g_forja_vu1_hot.store(no ? 0 : static_cast<u32>(kb) * 1024, std::memory_order_relaxed);
+			if (no || kb != 512)
+				ProbeLog("VU1 hot packets (581 in the app): %d KB%s\n", no ? 0 : kb, no ? ", vm-vu1-anillo-no" : "");
+		}
+		// 582 in the app, "Pasos del VU1 pedidos antes" (Gif_Unit.h): a list's steps and all of their data asked for in time. Only with vm-vu1-pide: measured, it saves nothing.
+		{
+			const bool pide = access("/data/ForjaSX2/vm-vu1-pide", F_OK) == 0;
+			g_forja_vu1_pide.store(pide ? 1 : 0, std::memory_order_relaxed);
+			if (pide)
+				ProbeLog("VU1 steps asked for early (582 in the app): on, vm-vu1-pide\n");
+		}
+		// 583 in the app: Battlefield 2's three programs that draw the screen in columns, by hand too (ForjaVU1ManoBf.cpp). vm-vu1-columnas-no: microVU's.
+		{
+			const bool no = access("/data/ForjaSX2/vm-vu1-columnas-no", F_OK) == 0;
+			ForjaShadow::g_columnas.store(no ? 0 : 1, std::memory_order_relaxed);
+			if (no)
+				ProbeLog("VU1 screen columns by hand (583 in the app): off, vm-vu1-columnas-no\n");
+		}
 		// 216/217 in the app, "Bloques largos" ([Forja] EEBloquesLargos: 1 the 216's, 2 the 217's with more branches and the likely ones;
 		// iR5900.cpp, taken at its next reset). vm-ee-bloques-cortos: off; vm-ee-bloques-216: the 216's mode.
 		{
@@ -6210,6 +6395,8 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 			// 408 in the app (test version): [Forja] VifSinEEGif.
 			ForjaSinEE::g_gif.store(mode && s_profile.vif_sinee_gif > 0, std::memory_order_relaxed);
 			ForjaSinEE::g_bits_dt.store(mode && s_profile.vif_sinee_dt > 0, std::memory_order_relaxed); // 448 in the app
+			ForjaSinEE::g_seguidas.store(access("/data/ForjaSX2/vm-vif-seguidas-no", F_OK) != 0, std::memory_order_relaxed); // 579 in the app
+			ForjaSinEE::g_chicas.store(access("/data/ForjaSX2/vm-vif-chicas-no", F_OK) == 0 ? 0 : 16, std::memory_order_relaxed); // 579 in the app
 			if (mode && s_profile.vif_sinee_dt >= 0)
 				ProbeLog("VIF1 chain without the EE (344 in the app): with the VU1's D or T bit set too (448): %s (%s)\n", s_profile.vif_sinee_dt > 0 ? "yes" : "no",
 					ProfileOriginName(s_profile.vif_sinee_dt_origin));
@@ -6272,6 +6459,39 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		s_passes_crc = s_profile.crc;
 		g_forja_gs_ab_regs.store(access("/data/ForjaSX2/vm-gs-firma-no", F_OK) != 0, std::memory_order_relaxed); // 573
 		g_forja_gs_lotes.store(access("/data/ForjaSX2/vm-gs-lotes-no", F_OK) != 0, std::memory_order_relaxed); // 574
+		g_forja_gs_funde.store(access("/data/ForjaSX2/vm-gs-funde-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_ab_light.store(access("/data/ForjaSX2/vm-gs-ab-ligero-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_ab_always.store(access("/data/ForjaSX2/vm-gs-juntar-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_vk_sets.store(access("/data/ForjaSX2/vm-gs-juegos-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_rec_one.store(access("/data/ForjaSX2/vm-gs-registro-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_strip8.store(access("/data/ForjaSX2/vm-gs-tiras-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_rep_direct.store(access("/data/ForjaSX2/vm-gs-recto-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_in_place.store(access("/data/ForjaSX2/vm-gs-sitio-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		ForjaGsDos::g_refresh_apart.store(access("/data/ForjaSX2/vm-gs-refresco-no", F_OK) != 0, std::memory_order_relaxed); // 580
+		g_forja_gs_hot.store(access("/data/ForjaSX2/vm-gs-caliente-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_nap.store(access("/data/ForjaSX2/vm-gs-siesta-no", F_OK) != 0, std::memory_order_relaxed); // 587
+		g_forja_gs_lead.store(access("/data/ForjaSX2/vm-gs-ventaja-32", F_OK) == 0 ? 32 : access("/data/ForjaSX2/vm-gs-ventaja-128", F_OK) == 0 ? 128 : 0,
+			std::memory_order_relaxed); // 587
+		g_forja_rep_ahead.store(access("/data/ForjaSX2/vm-gs-adelanto-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_rep_brief.store(access("/data/ForjaSX2/vm-gs-mirada-no", F_OK) != 0, std::memory_order_relaxed); // 592
+		g_forja_draw_again.store(access("/data/ForjaSX2/vm-gs-suelto-no", F_OK) != 0, std::memory_order_relaxed); // 592
+		g_forja_gs_fetch.store(access("/data/ForjaSX2/vm-gs-pedido-no", F_OK) != 0, std::memory_order_relaxed); // 592
+		g_forja_gs_run_brief.store(access("/data/ForjaSX2/vm-gs-corrida-no", F_OK) != 0, std::memory_order_relaxed); // 592
+		g_forja_gs_tell.store(access("/data/ForjaSX2/vm-gs-avisos-no", F_OK) != 0, std::memory_order_relaxed); // 593
+		g_forja_gs_whole.store(access("/data/ForjaSX2/vm-gs-entera-no", F_OK) != 0, std::memory_order_relaxed); // 593
+		g_forja_gs_pal_once.store(access("/data/ForjaSX2/vm-gs-paletas-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_again.store(access("/data/ForjaSX2/vm-gs-pareja-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		g_forja_gs_run_trace.store(access("/data/ForjaSX2/vm-gs-traza-tira-no", F_OK) != 0, std::memory_order_relaxed); // 579
+		ForjaCopias::g_on.store(access("/data/ForjaSX2/vm-gs-grabador-copia-no", F_OK) != 0, std::memory_order_relaxed); // 588
+		g_forja_gs_same_known.store(access("/data/ForjaSX2/vm-gs-malla-no", F_OK) != 0, std::memory_order_relaxed); // 588
+		g_forja_gs_regs.store(access("/data/ForjaSX2/vm-gs-registros-no", F_OK) != 0, std::memory_order_relaxed); // 585
+		g_forja_gs_copy_trace.store(access("/data/ForjaSX2/vm-gs-traza-copia-no", F_OK) != 0, std::memory_order_relaxed); // 585
+		g_forja_gs_sprites.store(access("/data/ForjaSX2/vm-gs-sprites-no", F_OK) != 0, std::memory_order_relaxed); // 585
+		g_forja_gs_far.store(access("/data/ForjaSX2/vm-gs-lejos-no", F_OK) != 0, std::memory_order_relaxed); // 594
+		g_forja_gs_cut_meter.store(access("/data/ForjaSX2/vm-gs-cortes-medidor", F_OK) == 0, std::memory_order_relaxed); // 579
+		if (new_game || ForjaSubidas::g_on.load(std::memory_order_relaxed) != 2)
+			ForjaSubidas::g_on.store(access("/data/ForjaSX2/vm-gs-subidas-no", F_OK) != 0 ? 1 : 0, std::memory_order_relaxed); // 579
+		ForjaSubidas::g_lazy.store(access("/data/ForjaSX2/vm-gs-perezosa-no", F_OK) != 0 ? 1 : 0, std::memory_order_relaxed); // 590
 		// 575: a game where it gave up stays without it until the next start (a row of the menu saved comes through here too).
 		if (const bool full = s_profile.gs_full_textures == 1 && access("/data/ForjaSX2/vm-gs-texturas-no", F_OK) != 0;
 			new_game || !full || g_forja_gs_full.load(std::memory_order_relaxed) != 2)
@@ -6572,7 +6792,11 @@ static void ApplyGameProfile(ForjaGameProfile::Values profile)
 		}
 	}
 #endif
-	PS4ThreadAffinity::SetGamePlan(s_profile.cores.c_str());
+	if (s_cores_by_itself.load(std::memory_order_relaxed) && ForjaGsDos::g_key.load(std::memory_order_relaxed) == 5 &&
+		ForjaGsDos::g_want.load(std::memory_order_relaxed) == 2 && access("/data/ForjaSX2/vm-nucleos-dos-hilos-no", F_OK) != 0)
+		ForjaCoresForTwoGs(); // 1.15
+	else
+		PS4ThreadAffinity::SetGamePlan(s_profile.cores.c_str());
 	ApplyVu1SkipList(s_profile.vu1_skip); // compilation 44: the VU1 filter
 	ApplyGsFilterList(s_profile.gs_filter); // compilation 51: the GS filter
 	// 512 in the app: a factory profile's rule takes something from the picture for speed. Dragon Ball's (the shading of the clothes, since the
@@ -6672,7 +6896,8 @@ static void ResetGameProfile()
 	ReloadResetGameProfile(serial, crc, reset);
 }
 
-// Compilation 61: true when the player's file sets something besides the picture, the two keys Ajustes recomendados keeps.
+// Compilation 61: true when the player's file sets something besides the keys Ajustes recomendados keeps: the picture's two and, 589 in the
+// app, the buttons and the brightness.
 static bool PlayerFileHasOwnSettings(const std::string& path)
 {
 	std::FILE* file = path.empty() ? nullptr : std::fopen(path.c_str(), "r");
@@ -6686,14 +6911,15 @@ static bool PlayerFileHasOwnSettings(const std::string& path)
 		if (text.empty() || text.front() == ';' || text.front() == '#' || text.front() == '[')
 			continue;
 		const std::string_view key = ForjaGameProfile::Trim(text.substr(0, text.find('=')));
-		own = key != "upscale_multiplier" && key != "AspectRatio";
+		own = key != "upscale_multiplier" && key != "AspectRatio" && key != "Botones" && key != "Brillo";
 	}
 	std::fclose(file);
 	return own;
 }
 
 // Compilation 61: "Ajustes recomendados" used at once, with the VM paused (the L3+R3 menu). As Restablecer, but the picture
-// the player chose stays (resolution and aspect: the profiles leave them to the console, up to 4x).
+// the player chose stays (resolution and aspect: the profiles leave them to the console, up to 4x), and the buttons and the brightness (589 in
+// the app: the player's taste, and no profile has the buttons).
 // False when the game has no recommended settings: then the player's own stay as they are.
 static bool ApplyRecommendedProfile()
 {
@@ -6705,7 +6931,8 @@ static bool ApplyRecommendedProfile()
 		return false;
 	}
 	float upscale = 0.0f;
-	std::string aspect;
+	std::string aspect, buttons;
+	int brightness = 0;
 	const std::string path = ForjaGameProfile::PlayerPath(serial, crc);
 	{
 		INISettingsInterface player(path);
@@ -6713,22 +6940,28 @@ static bool ApplyRecommendedProfile()
 		{
 			player.GetFloatValue("EmuCore/GS", "upscale_multiplier", &upscale);
 			player.GetStringValue("EmuCore/GS", "AspectRatio", &aspect);
+			player.GetStringValue("Forja", "Botones", &buttons);
+			player.GetIntValue("Forja", "Brillo", &brightness);
 		}
 	}
-	// Pressed a second time the file holds only the kept picture: it does not go over the .bak with the player's own settings.
+	// Pressed a second time the file holds only what was kept: it does not go over the .bak with the player's own settings.
 	const bool reset = PlayerFileHasOwnSettings(path) && ForjaGameProfile::ResetPlayer(serial, crc);
-	if (upscale > 0.0f || !aspect.empty())
+	if (upscale > 0.0f || !aspect.empty() || !buttons.empty() || brightness > 0)
 	{
-		ForjaGameProfile::EditPlayer(serial, crc, [upscale, &aspect](INISettingsInterface& ini) {
+		ForjaGameProfile::EditPlayer(serial, crc, [upscale, &aspect, &buttons, brightness](INISettingsInterface& ini) {
 			if (upscale > 0.0f)
 				ini.SetFloatValue("EmuCore/GS", "upscale_multiplier", upscale);
 			if (!aspect.empty())
 				ini.SetStringValue("EmuCore/GS", "AspectRatio", aspect.c_str());
+			if (!buttons.empty())
+				ini.SetStringValue("Forja", "Botones", buttons.c_str());
+			if (brightness > 0)
+				ini.SetIntValue("Forja", "Brillo", brightness);
 		});
 	}
-	ProbeLog("Recommended settings: %s from %s; the player's file %s (kept: upscale %.0f, aspect '%s')\n", serial.c_str(),
+	ProbeLog("Recommended settings: %s from %s; the player's file %s (kept: upscale %.0f, aspect '%s', buttons '%s', brightness %d)\n", serial.c_str(),
 		ForjaGameProfile::FactoryPath(serial).c_str(), reset ? "is now its .bak" : "had nothing of the player's own", upscale,
-		aspect.c_str());
+		aspect.c_str(), buttons.c_str(), brightness);
 	ReloadResetGameProfile(serial, crc, reset);
 	return true;
 }
@@ -8226,7 +8459,7 @@ static int s_skip16_floor = 0;
 // minute, Need for Speed 44 -> 39, the same speed and fewer vsyncs lost, -0.1 to -0.3 % frames.
 // Compilation 141 (the 140's traces too, 8 in all): the 3 s are what calm it; the 0.82 only held the skip higher (God of War II -1.2 %
 // frames). Down under 0.85 again after the 3 s: the 139's frames with 7 % fewer changes.
-static constexpr double SI_UP_TARGET = 0.95, SI_DOWN_BELOW = 0.85, SI_DOWN_TARGET = 0.94, SI_DEBT_HIGH = 0.6, SI_E = 0.35;
+static constexpr double SI_UP_TARGET = 0.95, SI_DOWN_BELOW = 0.85, SI_DOWN_TARGET = 0.94, SI_DEBT_HIGH = 0.6, SI_E = 0.35, SI_LOOSE_FULL = 0.80;
 static constexpr int SI_MAX_UP = 8, SI_MAX_DOWN = 4;
 static struct
 {
@@ -8749,6 +8982,8 @@ void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 	for (unsigned i = 0; i < s_si.count; i++)
 		sum += s_si.us[i];
 	const double mean = sum / s_si.count;
+	const bool roomy = mean < SI_LOOSE_FULL && s_skip_loose.load(std::memory_order_relaxed) != 0 && s_free_frame.count_addr != 0 &&
+		(s_free_frame.mode == 2 || s_free_frame.on); // 579 in the app
 	const double q = s_si.value / 4.0;
 	const auto quarters_for = [&](double target) {
 		const double load = (1.0 + K * q) * std::pow(mean / target, 1.0 / SI_E);
@@ -8759,7 +8994,29 @@ void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 		s_si.wait--;
 		return;
 	}
-	const bool losing = ForjaSkipInstantLostWithin(25) > 0 || s_si.highs >= 6;
+	if (s_skip_fine.load(std::memory_order_relaxed) != 0 && s_free_frame.count_addr != 0 && s_free_frame.object && // 586; 589: .object
+		(s_free_frame.mode == 2 || s_free_frame.on))
+	{
+		s_si.down_from = s_si.probe_from = -1;
+		const int most = std::min(s_skip_keeps_frames ? s_si.ceiling : 48, ForjaSkipTecho());
+		if ((ForjaSkipInstantLostWithin(25) > 0 || s_si.highs >= 6) && s_si.value < most)
+		{
+			ForjaSkipInstantSet(std::min(most, s_si.value + 2));
+			std::fill(std::begin(s_si.lost_at), std::end(s_si.lost_at), 0);
+			s_si.wait = 10;
+			s_si.highs = 0;
+			s_si.ups++;
+			s_si.last_down = s_si.n;
+		}
+		else if (s_si.value > s_skip16_floor && s_si.debt < 0.5 && s_si.n - s_si.last_down >= 48 && ForjaSkipInstantLostWithin(48) == 0)
+		{
+			ForjaSkipInstantSet(s_si.value - 1);
+			s_si.last_down = s_si.n;
+			s_si.downs++;
+		}
+		return;
+	}
+	const bool losing = ForjaSkipInstantLostWithin(25) > (roomy ? 1u : 0u) || s_si.highs >= 6;
 	// A step down that lost vsyncs.
 	if (s_si.down_from >= 0 && losing)
 	{
@@ -8812,7 +9069,7 @@ void ForjaSkipInstantVsync(double work_ms, double budget_ms)
 		s_si.ups++;
 		return;
 	}
-	if (ForjaSkipInstantLostWithin(150) == 0 && s_si.debt < 0.3 && mean < SI_DOWN_BELOW && s_si.value > s_skip16_floor && // 140: 3 s
+	if ((roomy ? ForjaSkipInstantLostWithin(50) <= 1 : ForjaSkipInstantLostWithin(150) == 0) && s_si.debt < 0.3 && mean < SI_DOWN_BELOW && s_si.value > s_skip16_floor && // 140: 3 s
 		s_si.n >= s_si.no_down_until)
 	{
 		const int allowed = static_cast<int>(std::floor(quarters_for(SI_DOWN_TARGET) * 4.0));
@@ -9242,6 +9499,8 @@ static bool ParejoKeeps(unsigned row)
 		case PS4GameMenu::ROW_RESUME:
 		case PS4GameMenu::ROW_RESOLUTION:
 		case PS4GameMenu::ROW_ASPECT:
+		case PS4GameMenu::ROW_BUTTONS: // 579: each console sends what its controller does in the game, already changed
+		case PS4GameMenu::ROW_BRIGHTNESS:
 		case PS4GameMenu::ROW_SHARPNESS:
 		case PS4GameMenu::ROW_DEINTERLACE:
 		case PS4GameMenu::ROW_TEXTURE_FILTER:
@@ -9362,6 +9621,13 @@ static void ChangeGameMenuRow(unsigned row, int delta)
 				ini.SetStringValue("EmuCore/GS", "AspectRatio", Pcsx2Config::GSOptions::AspectRatioNames[std::min(s_game_aspect, 4u)]);
 			}, false);
 			break;
+		case PS4GameMenu::ROW_BRIGHTNESS: // 579 in the app
+		{
+			const int now = g_forja_brightness.load(std::memory_order_relaxed), next = std::clamp(now + delta * 10, 50, 200);
+			if (next != now)
+				SavePlayerProfile("Brightness", [next](INISettingsInterface& ini) { ini.SetIntValue("Forja", "Brillo", next); }, false);
+			break;
+		}
 		case PS4GameMenu::ROW_SHARPNESS:
 			s_game_sharpness = static_cast<unsigned>((static_cast<int>(s_game_sharpness) + delta + 5) % 5);
 			ApplyGameSharpness(s_game_sharpness, true);
@@ -10285,6 +10551,9 @@ static void OnlineLeave()
 	ProbeLog("En linea: the game ends: %d frames of delay, waited %u times (%u ms), held back %u ms, %s\n", v.retraso, v.esperas, v.esperado_ms,
 		v.frenado_ms, v.separadas ? "not the same any more" : "the same to the end");
 	ForjaEnLinea::Salir();
+	ForjaAbiertas::Retirar(); // out of the list, if there's time: the app opens again for the library. Otherwise it goes by itself
+	if (!ForjaAbiertas::Despedir(1500))
+		ProbeLog("Salas abiertas: the server didn't answer in time; the room leaves the list by itself\n");
 	ForjaParejo::g_red = nullptr;
 	ForjaParejo::g_red_huella = nullptr;
 }
@@ -11996,6 +12265,23 @@ void VMHostPoll()
 					ProbeLog("VU1 XGKICK one pass (218): per_second=%.0f with_ad=%.1f%% handler=%.1f%%\n",
 						static_cast<double>(xp - s_xp) / interval, 100.0 * static_cast<double>(xa - s_xa) / static_cast<double>(xp - s_xp),
 						100.0 * static_cast<double>(xh - s_xh) / static_cast<double>(xp - s_xp));
+				static u64 s_dp = 0, s_db = 0; // 580 in the app
+				static u32 s_turns = 0; // 581
+				const u64 dp = ForjaShadow::g_directo_packets.load(std::memory_order_relaxed), db = ForjaShadow::g_directo_bytes.load(std::memory_order_relaxed);
+				if (dp != s_dp && xp != s_xp && interval > 0.0 && vm_state == VMState::Running)
+					ProbeLog("VU1 packets in place (580): per_second=%.0f of_all=%.1f%% mb_s=%.1f; back to the start (581) per_second=%.1f\n",
+						static_cast<double>(dp - s_dp) / interval, 100.0 * static_cast<double>(dp - s_dp) / static_cast<double>(xp - s_xp),
+						static_cast<double>(db - s_db) / 1048576.0 / interval, static_cast<double>(g_forja_vu1_hot_turns - s_turns) / interval);
+				static u64 s_made = 0, s_unmade = 0; // 585
+				const u64 made = ForjaHechos::g_pieces.load(std::memory_order_relaxed), unmade = ForjaHechos::g_unmade.load(std::memory_order_relaxed);
+				if (made != s_made && interval > 0.0 && vm_state == VMState::Running)
+					ProbeLog("VU1 vertices made for the GS (585): strips per_second=%.0f put_back=%.1f%%\n", static_cast<double>(made - s_made) / interval,
+						100.0 * static_cast<double>(unmade - s_unmade) / static_cast<double>(made - s_made));
+				s_made = made;
+				s_unmade = unmade;
+				s_turns = g_forja_vu1_hot_turns;
+				s_dp = dp;
+				s_db = db;
 				s_xp = xp;
 				s_xa = xa;
 				s_xh = xh;
@@ -12393,6 +12679,9 @@ void VMHostPoll()
 							static_cast<unsigned long long>(g_forja_ab_submit_why[4]), static_cast<unsigned long long>(g_forja_ab_submit_why[5]),
 							static_cast<unsigned long long>(g_forja_ab_submit_why[6]), static_cast<unsigned long long>(g_forja_ab_alpha_retries),
 							static_cast<unsigned long long>(g_forja_ab_alpha_retry_ok), static_cast<unsigned long long>(g_forja_ab_skipped));
+						ProbeLog("GS A/B always (579): on=%d resting=%llu same_context=%llu other_mesh=%llu\n",
+							g_forja_gs_ab_always.load(std::memory_order_relaxed), static_cast<unsigned long long>(g_forja_ab_by_rule),
+							static_cast<unsigned long long>(g_forja_ab_same_ctx), static_cast<unsigned long long>(g_forja_ab_no_mesh));
 					}
 				}
 				for (int k = 0; k < 8; k++)
@@ -12706,12 +12995,11 @@ void VMHostPoll()
 		s_game_menu_direction = 0;
 		s_game_menu_next_repeat = elapsed;
 	}
+	bool typed = false;
 	if (autotest_pad && !s_game_menu_open && vm_state != VMState::Paused)
 		buttons = s_autotest_pads[0];
 	else if (!s_game_menu_open && vm_state == VMState::Running && TypeCheat(buttons, pad_read))
-	{
-		// 556 in the app: buttons are the cheat's
-	}
+		typed = true; // 556 in the app: buttons are the cheat's; 589: and the PS2's, not to be changed as the player's
 	else if (!pad_read || s_game_menu_open || vm_state == VMState::Paused)
 	{
 		buttons = {};
@@ -12720,7 +13008,7 @@ void VMHostPoll()
 	}
 	else
 		buttons.buttons &= ~(s_blocked_pad_buttons | (s_menu_touch_held ? static_cast<u32>(ORBIS_PAD_BUTTON_TOUCH_PAD) : 0u));
-	GiveControllers(elapsed, buttons, autotest_pad, !s_game_menu_open && vm_state != VMState::Paused);
+	GiveControllers(elapsed, buttons, autotest_pad, !s_game_menu_open && vm_state != VMState::Paused, typed);
 	if (!menu_was_open && s_game_menu_open)
 	{
 		// (AI-assisted) Verbose bracket to isolate which pause step hangs. Needs proper testing.
@@ -12902,6 +13190,39 @@ void VMHostPoll()
 		return;
 	}
 
+	if (s_button_list_open) // 579 in the app
+	{
+		if ((pressed & (ORBIS_PAD_BUTTON_CIRCLE | ORBIS_PAD_BUTTON_CROSS)) != 0 || chord_edge)
+		{
+			ShowButtonList(false);
+			PublishGameMenu();
+			return;
+		}
+		const u32 way = (raw & ORBIS_PAD_BUTTON_UP) || analog_up ? ORBIS_PAD_BUTTON_UP : (raw & ORBIS_PAD_BUTTON_DOWN) || analog_down ? ORBIS_PAD_BUTTON_DOWN :
+						(raw & ORBIS_PAD_BUTTON_LEFT) || analog_left ? ORBIS_PAD_BUTTON_LEFT : (raw & ORBIS_PAD_BUTTON_RIGHT) || analog_right ? ORBIS_PAD_BUTTON_RIGHT : 0;
+		const bool all_back = (pressed & ORBIS_PAD_BUTTON_SQUARE) != 0 && !ForjaBotones::EsNormal(s_buttons);
+		if (all_back || (way && (way != s_game_menu_direction || elapsed >= s_game_menu_next_repeat)))
+		{
+			s_game_menu_next_repeat = elapsed + (way == s_game_menu_direction ? 0.12 : 0.35);
+			constexpr unsigned count = ForjaBotones::Cuantos;
+			if (all_back)
+				s_buttons_base = s_buttons = ForjaBotones::Normal();
+			else if (way == ORBIS_PAD_BUTTON_UP || way == ORBIS_PAD_BUTTON_DOWN)
+			{
+				s_button_focus = (s_button_focus + (way == ORBIS_PAD_BUTTON_UP ? count - 1 : 1)) % count;
+				s_buttons_base = s_buttons; // 589: another row, one swap from here
+			}
+			else
+				ForjaBotones::Cambiar(s_buttons, s_buttons_base, s_button_focus, way == ORBIS_PAD_BUTTON_LEFT ? -1 : 1);
+			if (all_back || way == ORBIS_PAD_BUTTON_LEFT || way == ORBIS_PAD_BUTTON_RIGHT)
+				SaveButtons();
+			ShowButtonList(true);
+			PublishGameMenu();
+		}
+		s_game_menu_direction = way;
+		return;
+	}
+
 	const bool cancel = (pressed & ORBIS_PAD_BUTTON_CIRCLE) != 0 || chord_edge;
 	const bool confirm = (pressed & ORBIS_PAD_BUTTON_CROSS) != 0;
 	const unsigned row = s_game_menu_selection;
@@ -12950,7 +13271,7 @@ void VMHostPoll()
 						   row == PS4GameMenu::ROW_CPU_AUTO_UP || row == PS4GameMenu::ROW_FAST_CODE_CHECK || row == PS4GameMenu::ROW_VU1_FAST || row == PS4GameMenu::ROW_EFFECTS_AHEAD || row == PS4GameMenu::ROW_SKIP_REPEATS || row == PS4GameMenu::ROW_CPU_SEAMLESS || row == PS4GameMenu::ROW_DISC_NO_WAIT ||
 						   row == PS4GameMenu::ROW_CODE_AHEAD || row == PS4GameMenu::ROW_VU_JUMPS || row == PS4GameMenu::ROW_FRAME_PUSH ||
 						   row == PS4GameMenu::ROW_FG_MARGIN || row == PS4GameMenu::ROW_LIGHT_GFX || row == PS4GameMenu::ROW_GS_REPEAT ||
-						   row == PS4GameMenu::ROW_FREE_FRAME || row == PS4GameMenu::ROW_PLAYERS || row == PS4GameMenu::ROW_ACHIEVEMENTS ||
+						   row == PS4GameMenu::ROW_FREE_FRAME || row == PS4GameMenu::ROW_PLAYERS || row == PS4GameMenu::ROW_ACHIEVEMENTS || row == PS4GameMenu::ROW_BUTTONS ||
 						   row == PS4GameMenu::ROW_RECOMMENDED || row == PS4GameMenu::ROW_CHANGE_DISC || row == PS4GameMenu::ROW_REPORT ||
 						   row == PS4GameMenu::ROW_REPORT_ISSUE || row == PS4GameMenu::ROW_REPORT_COMMENT || row == PS4GameMenu::ROW_REPORT_WHERE ||
 						   row == PS4GameMenu::ROW_NET_DNS || row == PS4GameMenu::ROW_NET_HOST || row == PS4GameMenu::ROW_NET_KEY))
@@ -12973,6 +13294,8 @@ void VMHostPoll()
 					ShowAchievementList(!s_achievement_list.empty());
 				}
 			}
+			else if (row == PS4GameMenu::ROW_BUTTONS) // 579 in the app
+				ShowButtonList(true);
 			else if (row == PS4GameMenu::ROW_SAVE_STATE)
 				SaveGameState();
 			else if (row == PS4GameMenu::ROW_NET_DNS || row == PS4GameMenu::ROW_NET_HOST || row == PS4GameMenu::ROW_NET_KEY) // compilation 144
@@ -14178,6 +14501,8 @@ static void StartForjaWatchdog()
 	ProbeLog("Watchdog: %s\n", result == 0 ? "started" : "could not start");
 }
 
+extern const char* g_forja_lab_shaders; // GSDevice.cpp (579 in the app)
+
 int main()
 {
 	ForjaGameProfile::this_build = FORJA_BUILD_NUMBER; // 445 in the app
@@ -14188,6 +14513,7 @@ int main()
 	if (FORJA_BUILD_CASA != 0 && ForjaLab::FolderExists())
 	{
 		s_lab_channel = true;
+		g_forja_lab_shaders = "/data/ForjaSX2/laboratorio/recursos/sombreadores";
 		const std::string program = ForjaLab::ProgramToStart(FORJA_BUILD_NUMBER);
 		if (!program.empty())
 		{

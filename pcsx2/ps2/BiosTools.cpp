@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2002-2026 PCSX2 Dev Team
 // SPDX-License-Identifier: GPL-3.0+
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 
@@ -12,6 +13,7 @@
 #include "Common.h"
 #include "BiosTools.h"
 #include "Config.h"
+#include "ForjaBiosRegion.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 #include "ForjaParejo.h" // 568 in the app
 
@@ -51,6 +53,8 @@ std::string BiosSerial;
 std::string BiosPath;
 BiosDebugInformation CurrentBiosInformation;
 std::vector<u8> BiosRom;
+std::string g_forja_bios_room;
+bool g_forja_bios_sister = false;
 
 void ReadOSDConfigParames()
 {
@@ -463,11 +467,8 @@ bool IsBIOS(const char* filename, u32& version, std::string& description, u32& r
 	return LoadBiosVersion(fp.get(), version, description, region, zone, serial);
 }
 
-bool ForjaBiosLook(u32& sum, std::string& name)
+static bool ForjaBiosRead(const std::string& path, ForjaBios& bios, std::vector<u8>& rom)
 {
-	std::string path = EmuConfig.FullpathToBios();
-	if (path.empty() || !FileSystem::FileExists(path.c_str()))
-		path = FindBiosImage();
 	u32 version = 0, region = 0;
 	std::string description, zone;
 	if (path.empty() || !IsBIOS(path.c_str(), version, description, region, zone))
@@ -475,12 +476,57 @@ bool ForjaBiosLook(u32& sum, std::string& name)
 	const auto fp = FileSystem::OpenManagedCFile(path.c_str(), "rb");
 	if (!fp)
 		return false;
-	std::vector<u8> rom(Ps2MemSize::Rom);
+	rom.assign(Ps2MemSize::Rom, 0);
 	if (std::fread(rom.data(), 1, rom.size(), fp.get()) == 0)
 		return false;
-	sum = ForjaParejo::Suma(rom.data(), rom.size());
-	name = StringUtil::StdStringFromFormat("%s v%u.%02u", zone.c_str(), version >> 8, version & 0xff);
+	if (g_forja_bios_sister)
+		ForjaBiosRegion::SinRegion(rom);
+	bios.sum = ForjaParejo::Suma(rom.data(), rom.size());
+	bios.name = StringUtil::StdStringFromFormat("%s v%u.%02u", zone.c_str(), version >> 8, version & 0xff);
+	bios.path = path;
 	return true;
+}
+
+static std::string ForjaBiosUsual()
+{
+	std::string path = EmuConfig.FullpathToBios();
+	return path.empty() || !FileSystem::FileExists(path.c_str()) ? FindBiosImage() : path;
+}
+
+bool ForjaBiosLook(u32& sum, std::string& name)
+{
+	ForjaBios bios;
+	std::vector<u8> rom;
+	if (!ForjaBiosRead(ForjaBiosUsual(), bios, rom))
+		return false;
+	sum = bios.sum;
+	name = std::move(bios.name);
+	return true;
+}
+
+std::vector<ForjaBios> ForjaBiosAll()
+{
+	std::vector<ForjaBios> all;
+	std::vector<u8> usual, rom;
+	ForjaBios bios;
+	if (ForjaBiosRead(ForjaBiosUsual(), bios, usual))
+		all.push_back(std::move(bios));
+	FileSystem::FindResultsArray results;
+	FileSystem::FindFiles(EmuFolders::Bios.c_str(), "*", FILESYSTEM_FIND_FILES, &results);
+	for (const FILESYSTEM_FIND_DATA& fd : results)
+	{
+		if (all.size() >= 16)
+			break;
+		if (fd.Size < MIN_BIOS_SIZE || fd.Size > MAX_BIOS_SIZE || (!all.empty() && fd.FileName == all[0].path) || !ForjaBiosRead(fd.FileName, bios, rom))
+			continue;
+		if (std::any_of(all.begin(), all.end(), [&](const ForjaBios& other) { return other.sum == bios.sum; }))
+			continue;
+		// The same version of another region: in which parts they differ is what tells whether they could ever play together.
+		if (!all.empty() && bios.name.substr(bios.name.rfind(' ') + 1) == all[0].name.substr(all[0].name.rfind(' ') + 1))
+			Console.WriteLn("BIOS: %s and %s differ in: %s", all[0].name.c_str(), bios.name.c_str(), ForjaBiosRegion::Distintos(usual, rom).c_str());
+		all.push_back(std::move(bios));
+	}
+	return all;
 }
 
 bool IsBIOSAvailable(const std::string& full_path)
@@ -513,6 +559,9 @@ bool LoadBIOS()
 	std::string path;
 #else
 	std::string path = EmuConfig.FullpathToBios();
+	const bool forja_room = ForjaParejo::g_modo == ForjaParejo::kEnLinea;
+	if (forja_room && !g_forja_bios_room.empty())
+		path = g_forja_bios_room;
 #endif
 	if (path.empty() || !FileSystem::FileExists(path.c_str()))
 	{
@@ -551,6 +600,14 @@ bool LoadBIOS()
 		NoOSD = true;
 	else
 		NoOSD = false;
+
+#if !defined(PCSX2_GS_DEVICE_ONLY)
+	if (forja_room && g_forja_bios_sister && ForjaBiosRegion::SinRegion(BiosRom))
+	{
+		BiosRegion = 1; // the factory settings that the CDVD makes for it too
+		BiosZone = "USA";
+	}
+#endif
 
 	BiosChecksum = 0;
 	ChecksumIt(BiosChecksum, 0, Ps2MemSize::Rom);

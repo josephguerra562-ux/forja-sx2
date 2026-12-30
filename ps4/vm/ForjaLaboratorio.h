@@ -11,6 +11,7 @@
 //   intentos.txt    "331 2": how many times that build was started without living a minute; at MaxTries the order moves aside
 //   paso.ini        the running step's keys (ForjaAutoprueba.h), over the player's profile and pruebas.ini (ForjaGameProfile.h)
 //   recursos/perfiles, recursos/parches    copies that win over the package's (ForjaGameProfile.h, Patch.cpp)
+//   recursos/sombreadores                  the shaders of the program under test: the package has the installed one's (GSDevice.cpp)
 //   registro.txt    what the channel did, one line each
 // While an order has not expired the console does not go to rest (sceSystemServicePowerTick), and a crash or a frozen game starts
 // the app again by itself (ps4_crashlog.cpp's g_forja_crash_relaunch, main.cpp's AutotestHung).

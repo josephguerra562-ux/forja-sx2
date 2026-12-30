@@ -4,6 +4,7 @@
 #include "GS/GSClut.h"
 #include "GS/GSExtra.h"
 #include "GS/GSLocalMemory.h"
+#include "GS/ForjaSubidas.h"
 #include "GS/GSGL.h"
 #include "GS/GSUtil.h"
 #include "GS/Renderers/Common/GSDevice.h"
@@ -131,6 +132,9 @@ void GSClut::SetNextCLUTTEX0(u64 TEX0)
 void GSClut::Reset()
 {
 	std::memset(m_CBP, 0, sizeof(m_CBP));
+#if defined(PCSX2_PS4)
+	m_clut = ForjaOwn(); // 579 in the app: never another one's when it gets here
+#endif
 	std::memset(m_clut, 0, CLUT_ALLOC_SIZE);
 	m_write = {};
 	m_write.dirty = 1;
@@ -225,6 +229,24 @@ void GSClut::Write(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 	m_write.TEXCLUT = TEXCLUT;
 	m_read.dirty = true;
 	m_write.dirty = 0;
+
+	if (ForjaSubidas::AnyLate()) // 590
+	{
+		const int colours = GSLocalMemory::m_psm[TEX0.PSM].pal;
+		if (TEX0.CSM == 0) // one block after another
+		{
+			const u32 blocks = colours <= 16 ? 1 : (TEX0.CPSM & 2) ? 2 : 4;
+			for (u32 i = 0; i < blocks; i++)
+				ForjaSubidas::NeedBlock(TEX0.CBP + i);
+		}
+		else if (TEX0.CPSM == PSMCT32 || TEX0.CPSM == PSMCT24 || TEX0.CPSM == PSMCT16 || TEX0.CPSM == PSMCT16S)
+		{
+			ForjaSubidas::Need(m_mem->GetOffset(TEX0.CBP, TEXCLUT.CBW, TEX0.CPSM == PSMCT24 ? static_cast<u32>(PSMCT32) : TEX0.CPSM),
+				GSVector4i(TEXCLUT.COU << 4, TEXCLUT.COV, (TEXCLUT.COU << 4) + colours, TEXCLUT.COV + 1));
+		}
+		else
+			ForjaSubidas::NeedAll();
+	}
 
 	(this->*m_wc[TEX0.CSM][TEX0.CPSM][TEX0.PSM])(TEX0, TEXCLUT);
 }
@@ -374,6 +396,7 @@ void GSClut::Read32(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA)
 		m_read.TEXA = TEXA;
 		m_read.dirty = false;
 		m_read.adirty = true;
+		m_forja_hashed = 0; // 579
 
 		u16* clut = m_clut;
 

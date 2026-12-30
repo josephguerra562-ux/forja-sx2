@@ -229,8 +229,8 @@ bool PS4CoverHttp::Post(const std::string& url, const char* user_agent, const st
 	return http >= 200 && http < 300;
 }
 
-PS4CoverHttp::Session::Session(const char* user_agent)
-	: m_agent(user_agent)
+PS4CoverHttp::Session::Session(const char* user_agent, unsigned wait_s)
+	: m_agent(user_agent), m_wait_s(wait_s)
 {
 }
 
@@ -262,9 +262,10 @@ bool PS4CoverHttp::Session::Ask(const std::string& url, const std::string* post,
 		m_template = sceHttpCreateTemplate(context, m_agent.c_str(), ORBIS_HTTP_VERSION_1_1, 0);
 		if (m_template < 0)
 			return false;
-		for (const int rc : {sceHttpsEnableOption(m_template, 0xbd), sceHttpSetResolveTimeOut(m_template, 6000000),
-				 sceHttpSetConnectTimeOut(m_template, 6000000), sceHttpSetSendTimeOut(m_template, 10000000),
-				 CoverHttpRecvTimeout(m_template, 15000000), CoverHttpAutoRedirect(m_template, 0)})
+		const auto wait = [this](unsigned usual_s) { return (m_wait_s ? m_wait_s : usual_s) * 1000000; };
+		for (const int rc : {sceHttpsEnableOption(m_template, 0xbd), sceHttpSetResolveTimeOut(m_template, wait(6)),
+				 sceHttpSetConnectTimeOut(m_template, wait(6)), sceHttpSetSendTimeOut(m_template, wait(10)),
+				 CoverHttpRecvTimeout(m_template, wait(15)), CoverHttpAutoRedirect(m_template, 0)})
 		{
 			if (rc < 0)
 			{
@@ -308,7 +309,7 @@ bool PS4CoverHttp::Session::Ask(const std::string& url, const std::string* post,
 			return false;
 		}
 		std::array<unsigned char, 16384> buffer{};
-		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(40);
+		const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(m_wait_s ? m_wait_s * 2 : 40);
 		int count = 0;
 		while ((count = sceHttpReadData(request, buffer.data(), buffer.size())) > 0)
 		{

@@ -367,6 +367,12 @@ public:
 	u32 Tramos() const { return m_t; }
 	u32 Pasos() const { return m_c.np; }
 	bool Lleno() const { return m_lleno; }
+	// 579 in the app: how much of each list this chain took (the next one's begins after it, in the same buffer).
+	struct Uso
+	{
+		u32 pasos, guion, tramos, aparte, avisos, trx;
+	};
+	Uso Usado() const { return {m_c.np, m_c.ng, m_t, m_c.npa, m_c.nav, m_ntrx}; }
 
 	// A piece the DMA sends: its n words (d, still in the game's memory) and where they went in the copy (off, words). tte: a tag's two
 	// words. despues: the word after it.
@@ -1027,5 +1033,149 @@ struct Vida
 			return false;
 		return soltado = true;
 	}
+};
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// 579 in the app, "Listas seguidas": a buffer holds many chains, one after another, and is free again when all of them are through. Battlefield 2
+// sends 36 small chains a frame, 1/25 of a buffer each: with one in each buffer, the four were taken in the frame's first moments (the VU1's
+// thread and the GS's are behind the EE) and 40 to 65 % of its chains were walked by the EE after all.
+// ---------------------------------------------------------------------------------------------------------------------------------
+struct Lista // one chain's lists: the copy thread gives them their places in its buffer (read by the others only once a tramo is published)
+{
+	Vida vida;
+	Listas l;
+	Encargo e;
+	const u32* copia = nullptr;
+};
+
+class Reparto
+{
+public:
+	static constexpr u32 kBufs = 4, kPorBufer = 32, kListas = kBufs * kPorBufer; // a list's number: its buffer * kPorBufer + its place
+	static constexpr u32 kLleno = 65536; // a whole buffer
+
+	struct alignas(64) Bufer
+	{
+		Listas l; // whole
+		u32* copia = nullptr;
+		u32 max_copia = 0; // words
+		u32 dadas = 0; // EE: the lists given since it was empty
+		// The copy thread's: how much of it the chains before took.
+		Armador::Uso uso = {};
+		u32 uso_copia = 0;
+		// The copy thread to the EE: the chains copied since it was empty, and how full it is.
+		alignas(64) std::atomic<u32> hechas{0};
+		std::atomic<u32> lleno{0};
+	};
+	Lista lista[kListas];
+	Bufer bufer[kBufs];
+	// The copy thread's, for the EE: the part of a buffer the biggest of the last chains took (1/64 less each chain), and an average one.
+	std::atomic<u32> mayor{0}, media{0};
+	u64 empezados = 0; // EE: buffers begun
+
+	// EE: nobody reads that buffer's lists or copies any more. The last one first: they end in order, and while that one isn't through the others
+	// say nothing.
+	bool Libre(u32 buf) const
+	{
+		for (u32 i = bufer[buf].dadas; i-- > 0;)
+			if (!lista[buf * kPorBufer + i].vida.Libre())
+				return false;
+		return true;
+	}
+
+	// EE: the list for the chain about to start, or -1: no room. otros: a bit for each buffer somebody else has. seguidas: false, one a buffer.
+	int Elige(u32 otros, bool seguidas)
+	{
+		const u32 desde = seguidas ? m_ya : 0;
+		for (u32 i = 0; i < kBufs; i++)
+		{
+			const u32 n = (desde + i) % kBufs;
+			if ((otros >> n) & 1)
+				continue;
+			Bufer& g = bufer[n];
+			if (Libre(n))
+			{
+				g.dadas = 0;
+				g.hechas.store(0, std::memory_order_relaxed);
+				g.lleno.store(0, std::memory_order_relaxed);
+				empezados++;
+			}
+			else if (!seguidas || i != 0 || g.dadas >= kPorBufer)
+				continue;
+			else
+			{
+				// After the ones in it, if one as big as the biggest of late still fits (of the ones not copied yet, one as big and the others as
+				// most). One that doesn't after all is only part of a list: the EE walks its rest.
+				const u32 faltan = g.dadas - g.hechas.load(std::memory_order_acquire), m = mayor.load(std::memory_order_relaxed);
+				const u64 pend = faltan ? m + static_cast<u64>(faltan - 1) * media.load(std::memory_order_relaxed) : 0;
+				if (g.lleno.load(std::memory_order_relaxed) + pend + m + m / 4 > kLleno)
+					continue;
+			}
+			m_ya = n;
+			return static_cast<int>(n * kPorBufer + g.dadas++);
+		}
+		return -1;
+	}
+
+	// The copy thread: list k's places, after the ones before it (each on lines of its own); the first one starts its buffer from empty.
+	Lista& Abre(u32 k, u32*& copia, u32& max_words)
+	{
+		Lista& b = lista[k];
+		Bufer& g = bufer[k / kPorBufer];
+		Armador::Uso& uso = g.uso;
+		if (k % kPorBufer == 0)
+		{
+			uso = {};
+			g.uso_copia = 0;
+		}
+		b.l.pasos = g.l.pasos + uso.pasos;
+		b.l.guion = g.l.guion + uso.guion;
+		b.l.tramos = g.l.tramos + uso.tramos;
+		b.l.aparte = g.l.aparte + uso.aparte;
+		b.l.avisos = g.l.avisos + uso.avisos;
+		b.l.trx = g.l.trx + uso.trx;
+		b.l.max_pasos = g.l.max_pasos - uso.pasos;
+		b.l.max_guion = g.l.max_guion - uso.guion;
+		b.l.max_tramos = g.l.max_tramos - uso.tramos;
+		b.l.max_aparte = g.l.max_aparte - uso.aparte;
+		b.l.max_avisos = g.l.max_avisos - uso.avisos;
+		b.l.max_trx = g.l.max_trx - uso.trx;
+		b.copia = copia = g.copia + g.uso_copia;
+		max_words = g.max_copia - g.uso_copia;
+		return b;
+	}
+
+	// The copy thread, with list k written: how much it took. cabe: false, it didn't fit. Before vida.hecho: with all of them through, the EE
+	// starts the buffer again.
+	void Acaba(u32 k, const Armador::Uso& u, u32 words, bool cabe)
+	{
+		Bufer& g = bufer[k / kPorBufer];
+		u32 parte = 0, lleno = 0;
+		const auto suma = [&](u32& van, u32 mas, u32 max, u32 linea) {
+			const u32 p = static_cast<u32>(static_cast<u64>(mas) * kLleno / max);
+			parte = p > parte ? p : parte;
+			van = (van + mas + linea - 1) / linea * linea;
+			van = van < max ? van : max;
+			const u32 q = static_cast<u32>(static_cast<u64>(van) * kLleno / max);
+			lleno = q > lleno ? q : lleno;
+		};
+		suma(g.uso.pasos, u.pasos, g.l.max_pasos, 4);
+		suma(g.uso.guion, u.guion, g.l.max_guion, 8);
+		suma(g.uso.tramos, u.tramos, g.l.max_tramos, 1);
+		suma(g.uso.aparte, u.aparte, g.l.max_aparte, 16);
+		suma(g.uso.avisos, u.avisos, g.l.max_avisos, 16);
+		suma(g.uso.trx, u.trx, g.l.max_trx, 2);
+		suma(g.uso_copia, words + 16, g.max_copia, 16); // and a line in between: an UNPACK may read a little past its data
+		if (!cabe) // the next one begins a buffer
+			lleno = kLleno;
+		const u32 m = mayor.load(std::memory_order_relaxed), n = media.load(std::memory_order_relaxed);
+		mayor.store(parte > m - m / 64 ? parte : m - m / 64, std::memory_order_relaxed);
+		media.store(n + static_cast<s32>(parte - n) / 16, std::memory_order_relaxed);
+		g.lleno.store(lleno, std::memory_order_relaxed);
+		g.hechas.store(k % kPorBufer + 1, std::memory_order_release);
+	}
+
+private:
+	u32 m_ya = 0; // EE: the buffer being filled
 };
 } // namespace ForjaTramos

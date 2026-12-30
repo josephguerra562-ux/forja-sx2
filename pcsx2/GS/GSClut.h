@@ -7,6 +7,7 @@
 #include "GSVector.h"
 #include "GSTables.h"
 #include "GSAlignedClass.h"
+#include "GSXXH.h"
 
 class GSLocalMemory;
 class GSTexture;
@@ -24,6 +25,8 @@ class alignas(32) GSClut final : public GSAlignedClass<32>
 	u32 m_CBP[2] = {};
 	u16* m_clut = nullptr;
 	u32* m_buff32 = nullptr;
+	u64 m_forja_hash = 0; // 579
+	u32 m_forja_hashed = 0; // of how many colours; 0: the table changed
 	u64* m_buff64 = nullptr;
 
 	struct alignas(32) WriteState
@@ -154,6 +157,36 @@ public:
 		m_CBP[1] = s.cbp[1];
 		m_read.dirty = true;
 	}
+	// 579 in the app, "A/B ligero": a joined draw's slots looked at where they are kept, and the loaded table left where it is meanwhile: four
+	// copies of 2 KB less a run. Nothing loads a palette between ForjaHold and ForjaBack (a slot's table is only read).
+	struct ForjaHeld
+	{
+		WriteState write;
+		u32 cbp[2];
+	};
+	void ForjaHold(ForjaHeld& h) const
+	{
+		h.write = m_write;
+		h.cbp[0] = m_CBP[0];
+		h.cbp[1] = m_CBP[1];
+	}
+	void ForjaLook(ForjaSaved& s)
+	{
+		m_clut = s.clut;
+		m_write = s.write;
+		m_CBP[0] = s.cbp[0];
+		m_CBP[1] = s.cbp[1];
+		m_read.dirty = true;
+	}
+	void ForjaBack(const ForjaHeld& h)
+	{
+		m_clut = ForjaOwn();
+		m_write = h.write;
+		m_CBP[0] = h.cbp[0];
+		m_CBP[1] = h.cbp[1];
+		m_read.dirty = true;
+	}
+	u16* ForjaOwn() const { return reinterpret_cast<u16*>(reinterpret_cast<u8*>(m_buff32) - 2048); } // as the constructor lays them
 	// 335 in the app, "GS en dos hilos" (pcsx2/GS/ForjaGsDosHilos.h): what decides whether a palette loads, without its colours.
 	struct ForjaMeta
 	{
@@ -180,6 +213,17 @@ public:
 		m_CBP[1] = m.cbp[1];
 		m_write.dirty = static_cast<u8>(m.dirty);
 	}
+	// 579 in the app: the last load and what came with it are those of m.
+	bool ForjaIsMeta(const ForjaMeta& m) const
+	{
+		return ((m_write.TEX0.U64 ^ m.tex0) | (m_write.TEXCLUT.U64 ^ m.texclut) | (m_CBP[0] ^ m.cbp[0]) | (m_CBP[1] ^ m.cbp[1]) | (m_write.dirty ^ m.dirty)) == 0;
+	}
+	// 594 in the app: InvalidateRange with these would leave everything as it is (false: ask it).
+	bool ForjaRangeFar(u32 start_block, u32 end_block) const
+	{
+		const u32 cbp = static_cast<u32>(m_write.next_tex0 >> 37) & 0x3fff;
+		return end_block >= start_block && (cbp + 3 < start_block || end_block < cbp);
+	}
 	// Write in the front, which has no GS memory to load the colours from.
 	void ForjaWriteMeta(const GIFRegTEX0& TEX0, const GIFRegTEXCLUT& TEXCLUT)
 	{
@@ -192,5 +236,15 @@ public:
 	u32 operator[](size_t i) const { return m_buff32[i]; }
 
 	operator const u32*() const { return m_buff32; }
+	// 579 in the app: the hash of the palette Read32 left (GSTextureCache::PaletteKeyHash's), taken once for all who look for a texture with it.
+	u64 ForjaHash(u32 pal)
+	{
+		if (m_forja_hashed != pal)
+		{
+			m_forja_hash = GSXXH3_64bits(m_buff32, pal * sizeof(u32));
+			m_forja_hashed = pal;
+		}
+		return m_forja_hash;
+	}
 	operator const u64*() const { return m_buff64; }
 };

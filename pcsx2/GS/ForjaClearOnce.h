@@ -9,10 +9,12 @@
 
 #include "common/Pcsx2Defs.h"
 #include "GS/GSLocalMemory.h"
+#include "GS/ForjaSubidas.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <utility>
 
 namespace ForjaClearOnce
 {
@@ -24,15 +26,23 @@ namespace ForjaClearOnce
 	{
 		std::memset(s_tag, 0, sizeof(s_tag));
 		s_resets++;
+		ForjaSubidas::ForgetAll(); // 579: the same calls tell both
 	}
 
 	// Something else is about to write these pixels.
 	inline void Forget(const GSOffset& off, const GSVector4i& r)
 	{
+		const bool own = std::exchange(ForjaSubidas::s_own, false); // 579: this one's an upload that says itself what its blocks hold now
 		if (r.x < 0 || r.y < 0 || r.z > 2048 || r.w > 2048)
 			Reset();
 		else if (!r.rempty())
-			off.loopPages(r, [](u32 page) { s_tag[page & (GS_MAX_PAGES - 1)] = 0; });
+		{
+			off.loopPages(r, [own](u32 page) {
+				s_tag[page & (GS_MAX_PAGES - 1)] = 0;
+				if (!own)
+					ForjaSubidas::ForgetPage(page);
+			});
+		}
 	}
 
 	inline u64 Key(u32 format, u32 mask, u32 color)
@@ -91,6 +101,7 @@ namespace ForjaClearOnce
 		{
 			if (Done((page + i) & (GS_MAX_PAGES - 1), 1, key, mem, keep, value))
 				continue;
+			ForjaSubidas::ForgetPage(page + i); // 579
 			if (whole)
 			{
 				const __m128i v = value.m;

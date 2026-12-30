@@ -57,11 +57,19 @@ namespace ForjaGsDos
 
 	// GIF packets, with g_mode != 0, from the thread reading the MTGS ring (path 0 to 3, as GSState::Transfer).
 	void Transfer(int path, const u8* mem, u32 qwc);
+	void TellAll(); // 593: the front, before it waits for anything outside or leaves the ring: what the back hasn't been told of yet
 
 	// Any other command: fn(arg) with the renderer's state whole, in the GS thread. The mode only changes here.
 	void RunCommand(void (*fn)(void*), void* arg, bool vsync);
 	// Mode 0's part of a refresh: whether to start.
 	void AfterVSync();
+	// 580 in the app, "Refresco aparte" (/data/ForjaSX2/vm-gs-refresco-no): a refresh used to be one of those commands. The front stood there
+	// until the back had run all that was left in the queue (up to 4 MB, a third of a frame of Battlefield 2) and had shown the picture: 100 to
+	// 160 ms of every second. Here the front closes the frame by itself, as the refresh would, leaves it in the queue with the registers it
+	// needs, and goes on with the next one. fn (GS thread) gets those: the first 15 quadwords of the privileged registers, then CSR, IMR,
+	// SIGLBLID and whether they were written. False: it has to be a command (the mode changes, or the renderer has something to say).
+	extern std::atomic<int> g_refresh_apart;
+	bool RefreshApart(const void* regs, void (*fn)(const u8* regs));
 
 	template <typename F>
 	__fi void Command(F&& f, bool vsync = false)

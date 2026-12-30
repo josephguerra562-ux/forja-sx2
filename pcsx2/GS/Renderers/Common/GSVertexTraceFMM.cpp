@@ -246,6 +246,8 @@ void GSVertexTraceFMM::FindMinMax(GSVertexTrace& vt, const void* vertex, const u
 
 		if (!fst)
 			vt.nan.value = tnan.mask() & ~4; // Remove pad bit.
+		else
+			vt.nan.value = 0; // 579 in the app: a UV has none (the last draw's stayed here, and each GS thread has its own last draw)
 	}
 	else
 	{

@@ -103,6 +103,10 @@ namespace ForjaGsRepeat
 		Cold, // registers whose draws never repeat: only looked at 1 in 8
 		AbRemembered, // joined draws prepared at once with the alpha range remembered from the last time (two preparations less)
 		AbForgotten, // ... and ones that had to be prepared as before after trying it
+		Straight, // 579 in the app, "Camino recto": the short way's draws that skipped RenderHW too
+		StraightBack, // ... and the ones that didn't fit there and went through it
+		Brief, // 592 in the app, "Mirada corta": of the short way's, the ones that were the draw expected
+		BriefMade, // ... and what was noted to tell one the next time
 		Count
 	};
 
@@ -152,8 +156,12 @@ namespace ForjaGsRepeat
 extern u64 g_forja_rep_not_kept[ForjaGsRepeat::kNotKeptCount]; // every condition that failed
 extern u64 g_forja_rep_not_kept_only[ForjaGsRepeat::kNotKeptCount]; // ... when it was the only one
 extern std::atomic<int> g_forja_gs_rep_mode; // 0-3 (main.cpp, ApplyGameProfile)
+extern std::atomic<int> g_forja_rep_ahead; // 579 in the app, "El que viene" (GSRendererHW::ForjaRepNext). 0: nothing is brought ahead
+extern std::atomic<int> g_forja_rep_direct; // 579 in the app, "Camino recto" (GSDeviceVK's ForjaDrawKept). 0: RenderHW, as before
+extern std::atomic<int> g_forja_rep_brief; // 592 in the app, "Mirada corta" (GSRendererHW::ForjaRepBriefTry). 0: every draw is looked up
 extern std::atomic<int> g_forja_gs_rep_side; // mode 3: 0 side A (measures), 1 side B (the short way); HostVM.cpp changes it
 extern u64 g_forja_rep_n[ForjaGsRepeat::Count];
+extern u64 g_forja_rep_brief_miss[8]; // 592: why a draw went to the long look (ForjaRepBriefTry's order)
 extern u64 g_forja_rep_epoch_by[ForjaGsRepeat::BumpCount]; // epoch misses by who changed the cache (one miss can count in several)
 // 330: rdtsc ticks and draws of the timed ones (1 in 17): [0] [1] the short way, [2] [3] the whole way (mode 1: hits;
 // mode 3: every draw of side A), [4] [5] the draws it follows that are not a hit (modes 1, 2 and side B: the whole way plus the failed

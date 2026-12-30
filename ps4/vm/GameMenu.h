@@ -3,6 +3,7 @@
 #pragma once
 #include "GamePlatform.h"
 #include "InGameMenuState.h"
+#include "ForjaBotones.h"
 #include "ForjaLogros.h"
 #include <string>
 #include <vector>
@@ -26,6 +27,8 @@ namespace PS4GameMenu
 	void DrawNotices();
 	// CPU thread: the list of the game's achievements over the pause panel; focus is the row under the cursor.
 	void SetAchievementList(bool visible, const std::string& game, const std::string& summary, const std::vector<ForjaLogros::Logro>& all, size_t focus);
+	// 579 in the app, CPU thread: the list of the controller's buttons over the pause panel; focus is the row under the cursor.
+	void SetButtonList(bool visible, const std::string& game, const ForjaBotones::Mapa& map, unsigned focus);
 	// CPU thread: publish the pause panel and request a presentation while paused (a state with visible = false hides it).
 	void SetInGameMenu(const InGameMenuState& state);
 	// CPU thread (compilation 42): the Parches tab's row, which the u64 state can't carry: "Parche 1 de 3:  < name >  Sí" and its

@@ -241,6 +241,8 @@ namespace PS4GameMenu
 			SET_ONLINE_CREATE, // 569 in the app
 			SET_ONLINE_JOIN,
 			SET_ACHIEVEMENTS, // 570 in the app
+			SET_ONLINE_OPEN, // 2026-12-29
+			SET_ONLINE_NAME,
 			SettingsRows
 		};
 
@@ -253,7 +255,7 @@ namespace PS4GameMenu
 		constexpr SettingRow GameSettingsRows[] = {SET_EE_RATE, SET_CPU_AUTO, SET_UPSCALE, SET_ASPECT, SET_GAME_LANGUAGE};
 		constexpr SettingRow EmulatorSettingsRows[] = {SET_LANGUAGE, SET_ASK_LANGUAGE, SET_FAST_BOOT, SET_MENU_BUTTON, SET_OVERLAY, SET_STICK};
 		constexpr SettingRow StylesRows[] = {SET_STYLE, SET_COLOR}; // compilation 143
-		constexpr SettingRow OnlineRows[] = {SET_ONLINE_CREATE, SET_ONLINE_JOIN, SET_ACHIEVEMENTS}; // 569 in the app; 570
+		constexpr SettingRow OnlineRows[] = {SET_ONLINE_OPEN, SET_ONLINE_CREATE, SET_ONLINE_JOIN, SET_ONLINE_NAME, SET_ACHIEVEMENTS}; // 569 in the app; 570
 
 		unsigned PageRowCount(LibraryView view)
 		{
@@ -272,6 +274,7 @@ namespace PS4GameMenu
 		}
 
 		std::string s_account_gs; // 570 in the app: the RetroAchievements user, for its row (GS thread's copy)
+		std::string s_online_name_gs; // the same, of the name in the open rooms
 
 		// What the Storage page shows (GS thread's copy).
 		unsigned s_storage_internal_gs = 0, s_storage_folder_gs = 0, s_storage_usb_gs = 0;
@@ -284,7 +287,8 @@ namespace PS4GameMenu
 				N_("Saltar el logo de la PS2"), N_("Lecturas de la gráfica (readbacks)"), N_("Modo video automático"),
 				N_("Generación de cuadros (30 a 60 FPS)"), N_("Botón del menú del emulador"), N_("Qué juegos mostrar"), N_("Juegos en la memoria interna"), N_("Juegos en la carpeta elegida"),
 				N_("Memorias USB conectadas"), N_("Diseño de la biblioteca"), N_("Color de la biblioteca"), N_("Idioma de los juegos"),
-				N_("Importar una partida"), N_("Crear una sala"), N_("Entrar con un código"), N_("Logros (RetroAchievements)")};
+				N_("Importar una partida"), N_("Crear una sala"), N_("Entrar con un código"), N_("Logros (RetroAchievements)"),
+				N_("Salas abiertas"), N_("Tu nombre en línea")};
 			return T(labels[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -316,7 +320,9 @@ namespace PS4GameMenu
 				N_("Pasa a la memory card una partida bajada o de otra consola, desde una memoria USB. X para elegirla"),
 				N_("Juega con amigos, cada uno en su casa, los juegos de dos o más en una misma consola: pelea, carreras, cooperativo. Tú eliges el juego"),
 				N_("Escribe el código que te pasó tu amigo. Todos necesitan esta versión de Forja, la misma BIOS y la misma copia del juego"),
-				N_("Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar")};
+				N_("Gana logros en los juegos de PS2 con tu cuenta gratis de retroachievements.org. X para entrar"),
+				N_("Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código"),
+				N_("Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo")};
 			return T(help[std::min(row, SettingsRows - 1)]);
 		}
 
@@ -381,6 +387,8 @@ namespace PS4GameMenu
 				case SET_ONLINE_CREATE: std::snprintf(out, size, "%s", T("Elegir el juego")); break; // 569 in the app
 				case SET_ONLINE_JOIN: std::snprintf(out, size, "%s", T("Escribirlo")); break;
 				case SET_ACHIEVEMENTS: std::snprintf(out, size, "%s", s_account_gs.empty() ? T("Entrar") : s_account_gs.c_str()); break; // 570
+				case SET_ONLINE_OPEN: std::snprintf(out, size, "%s", T("Ver la lista")); break;
+				case SET_ONLINE_NAME: std::snprintf(out, size, "%s", s_online_name_gs.c_str()); break;
 				case SET_GAME_LANGUAGE: std::snprintf(out, size, "%s", GameLanguageName(v.game_language).c_str()); break;
 				case SET_STYLE: // compilation 143
 				{
@@ -424,7 +432,9 @@ namespace PS4GameMenu
 				case SET_IMPORT_SAVE:
 				case SET_ONLINE_CREATE:
 				case SET_ONLINE_JOIN:
-				case SET_ACHIEVEMENTS: break;
+				case SET_ACHIEVEMENTS:
+				case SET_ONLINE_OPEN:
+				case SET_ONLINE_NAME: break;
 				case SET_ASK_LANGUAGE: v.ask_language = !v.ask_language; break;
 				case SET_EE_RATE: v.ee_rate = step(v.ee_rate, -6, 1); break; // 219 in the app: up to 130 % (what PCSX2's database asks for some games)
 				case SET_CPU_AUTO: v.cpu_auto = -step(-v.cpu_auto, 0, 6); break; // right: a lower floor
@@ -1085,14 +1095,44 @@ namespace PS4GameMenu
 		};
 
 		// 569 in the app, En línea: a room for the games of two or more players in one console (ForjaEnLinea.h). Who makes it picks the game and
-		// gives its code; the others write it. The same dialog as the saves'.
+		// gives its code; the others write it. The same dialog as the saves'. And the open ones (ForjaAbiertas.h): the list of the rooms that anybody
+		// can go into, without a code.
 		class OnlineRoom
 		{
 		public:
 			bool Visible() const { return m_page != Page::Closed || m_typing != Typing::No; }
 
-			void Create(const std::vector<Item>& library)
+			void Open(const std::vector<Item>& library) // the list
 			{
+				Over();
+				m_me = {};
+				m_me.compilacion = FORJA_BUILD_NUMBER;
+				m_paths.clear();
+				for (const Item& item : library)
+					if (item.platform != GamePlatform::PS1 && !item.path.empty() && item.crc != 0)
+					{
+						m_me.juegos.push_back({item.serial, item.name, item.crc, 0, BaseName(item.serial)});
+						m_paths.push_back(item.path);
+					}
+				m_has_bios = ForjaSala::MisBios(m_me.bios);
+				ForjaSala::MirarBios();
+				m_from_list = true;
+				m_wanted.clear();
+				m_message.clear();
+				m_page = Page::List;
+				m_focus = 0;
+				m_rooms.clear();
+				m_does.clear();
+				m_list = {};
+				m_list.vez = ~ForjaAbiertas::VezLista(); // whatever it has, it's news
+				Refresh(library, true);
+			}
+
+			void Create(const std::vector<Item>& library, bool from_list = false)
+			{
+				Over();
+				m_from_list = from_list;
+				ForjaAbiertas::Buscar(); // by the time the game is chosen it's known whether the list answers
 				m_games.clear();
 				for (const Item& item : library)
 					if (item.platform != GamePlatform::PS1 && !item.path.empty())
@@ -1114,11 +1154,30 @@ namespace PS4GameMenu
 				if (!ForjaKeyboardOpen(back ? T("Código que te devolvió tu amigo") : T("Código de la sala"), {}))
 					return false;
 				m_typing = back ? Typing::Back : Typing::Room;
+				if (!back)
+				{
+					Over();
+					m_from_list = false;
+					ForjaSala::MirarBios(); // in case the room uses another one of theirs
+				}
 				return true;
 			}
 
+			bool Rename()
+			{
+				if (!ForjaKeyboardOpen(T("Tu nombre en línea"), ForjaSala::EnPantalla(ForjaSala::NombreEnLinea()), 1))
+					return false;
+				m_typing = Typing::Name;
+				return true;
+			}
+
+			static void PublishName() // the page's row
+			{
+				MTGS::RunOnGSThread([name = ForjaSala::EnPantalla(ForjaSala::NombreEnLinea())]() { s_online_name_gs = name; });
+			}
+
 			// The loop's, before the buttons. True: they are the keyboard's.
-			bool Typed(const std::vector<Item>& library)
+			bool Typed(const std::vector<Item>& library, std::string& status)
 			{
 				if (m_typing == Typing::No)
 					return false;
@@ -1133,19 +1192,20 @@ namespace PS4GameMenu
 				m_typing = Typing::No;
 				if (!done)
 					return true;
+				if (what == Typing::Name)
+				{
+					status = ForjaSala::PonNombre(text) ?
+					             ForjaLang::F(TF("Listo: en línea sales como %s"), ForjaSala::EnPantalla(ForjaSala::NombreEnLinea()).c_str()) :
+					             std::string(T("No se pudo guardar: revisa el espacio libre"));
+					PublishName();
+					return true;
+				}
 				if (what == Typing::Back)
 					m_message = ForjaEnLinea::Vuelta(text) ? T("Llamando a tu amigo...") : T("Ese código no es de esta sala. Revisa las letras.");
 				else
 				{
-					ForjaEnLinea::Casa house;
-					m_message.clear();
-					m_mine = {};
-					m_looked = m_to_last = false;
-					m_page = Page::Room;
-					if (!ForjaSala::MiCasa(User(), house))
-						End(T("Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios"));
-					else
-						ForjaEnLinea::Entrar(text, house);
+					m_tried.clear();
+					Call(text, nullptr);
 				}
 				m_focus = 0;
 				Refresh(library, true);
@@ -1164,10 +1224,24 @@ namespace PS4GameMenu
 				{
 					if (m_page == Page::Room)
 						ForjaEnLinea::Salir();
-					m_page = Page::Closed;
+					if (m_page == Page::List && !m_wanted.empty())
+					{
+						ForjaAbiertas::Pedir({}, 0); // it doesn't go in any more
+						m_wanted.clear();
+						m_message.clear();
+					}
+					else if (m_page == Page::Who)
+					{
+						m_page = Page::Games;
+						m_focus = m_game;
+					}
+					else if (m_page == Page::Warn || m_page == Page::Kick)
+						Back();
+					else
+						Leave(library);
 				}
 				else if (pressed & ORBIS_PAD_BUTTON_CROSS)
-					Accept();
+					Accept(library);
 				if (direction || pressed)
 					Refresh(library, true);
 			}
@@ -1175,12 +1249,33 @@ namespace PS4GameMenu
 			// The loop's: what changed in the room. True: everybody opens the game, this one.
 			bool Starts(const std::vector<Item>& library, std::string& path)
 			{
+				if (m_page == Page::List)
+				{
+					LookAtTheAnswer(library);
+					Refresh(library, false);
+				}
+				if (m_page == Page::Kick) // the room is there all the same
+					Announce(ForjaEnLinea::Ver());
 				if (m_page != Page::Room)
 					return false;
 				const ForjaEnLinea::Vista v = ForjaEnLinea::Ver();
+				Announce(v);
+				// The PS4's user is only for who gave them the code of a room that was never in the list: what a room says of itself, the one of a
+				// stranger can say too.
+				const bool strangers = m_from_list || v.estuvo_abierta;
+				if (!v.anfitrion && strangers && !m_as_online) // whoever made it has opened it
+				{
+					m_as_online = true;
+					ForjaEnLinea::MiNombre(ForjaSala::NombreEnLinea());
+				}
 				if (v.estado == ForjaEnLinea::Estado::Dentro && !m_looked)
 				{
 					m_looked = true;
+					if (!strangers) // a friend's: theirs
+					{
+						m_as_online = false;
+						ForjaEnLinea::MiNombre(m_name);
+					}
 					for (const Item& item : library) // of two copies (one of them translated, say), the one like the room's
 						if (item.crc == v.juego.crc && item.serial == v.juego.serie && !item.path.empty() &&
 							(m_mine.path.empty() || ForjaSala::Megas(item.path) == v.juego.megas))
@@ -1208,8 +1303,12 @@ namespace PS4GameMenu
 			enum class Page
 			{
 				Closed,
+				List, // the open rooms
 				Games,
+				Who, // can come into the new room
+				Warn, // the first time with strangers
 				Room,
+				Kick, // that player, out of the room?
 				Ended,
 			};
 			enum class Typing
@@ -1217,6 +1316,7 @@ namespace PS4GameMenu
 				No,
 				Room,
 				Back,
+				Name,
 			};
 			enum class Does
 			{
@@ -1224,6 +1324,22 @@ namespace PS4GameMenu
 				Back,
 				Start,
 				Close,
+				Enter, // the list's: that room
+				New,
+				Code, // Who's
+				Everybody,
+				Agree, // Warn's
+				Refuse,
+				Opened, // the room's: in the list or not
+				Player, // the room's: another one
+				Out, // Kick's
+				Stay,
+			};
+			enum class Then // what the warning was for
+			{
+				Make,
+				Open,
+				Enter,
 			};
 			struct Game
 			{
@@ -1243,58 +1359,447 @@ namespace PS4GameMenu
 				return count == 1 ? T("1 jugador") : count == 4 ? T("Hasta 4 jugadores") : T("2 jugadores");
 			}
 
+			static std::string BaseName(const std::string& serial)
+			{
+				const auto* const game = serial.empty() ? nullptr : GameDatabase::findGame(serial);
+				return game ? game->name : std::string();
+			}
+
+			// What strangers read of a game: never its file's name, that the player wrote.
+			static std::string PublicName(const std::string& serial)
+			{
+				const std::string name = ForjaAbiertas::Limpia(BaseName(serial), sizeof(ForjaEnLinea::Juego::titulo) - 1);
+				return name.empty() ? serial : name;
+			}
+
+			static std::string Unknown(const std::string& serial) { return ForjaLang::F(TF("Juego desconocido (%s)"), serial.c_str()); }
+
+			// A stranger's room doesn't choose the words either: its game is called as it is here.
+			std::string RoomGame(const ForjaEnLinea::Vista& v) const
+			{
+				if (v.anfitrion)
+					return m_mine.name;
+				if (!m_from_list && !v.estuvo_abierta)
+					return ForjaSala::Titulo(v);
+				if (!m_mine.path.empty())
+					return m_mine.name;
+				const std::string serial = ForjaAbiertas::Limpia(v.juego.serie, sizeof(v.juego.serie) - 1), name = BaseName(serial);
+				return !name.empty() || serial.empty() ? name : Unknown(serial);
+			}
+
+			void Over() // the room of before, if there was one: out of the list, and the player's own BIOS again
+			{
+				ForjaAbiertas::Retirar();
+				ForjaAbiertas::Pedir({}, 0);
+				ForjaSala::BiosDeSiempre();
+				m_open = m_as_online = false;
+			}
+
 			void End(const std::string& why)
 			{
+				Over();
 				m_page = Page::Ended;
 				m_message = why;
 				m_focus = 0;
 			}
 
-			void Accept()
+			void Leave(const std::vector<Item>& library) // back to the list, if that's where it began
 			{
+				const bool to_list = m_from_list && m_page != Page::List;
+				Over();
+				m_page = Page::Closed;
+				if (to_list)
+					Open(library);
+			}
+
+			void Back() // from the warning, or from the question about a player
+			{
+				if (m_page == Page::Kick)
+				{
+					m_page = Page::Room;
+					m_focus = static_cast<size_t>(m_kick);
+					return;
+				}
+				m_page = m_then == Then::Make ? Page::Who : m_then == Then::Open ? Page::Room : Page::List;
+				m_focus = 0;
+				for (size_t i = 0; i < m_rooms.size() && m_page == Page::List; i++)
+					if (m_rooms[i].sala.id == m_chosen.sala.id)
+						m_focus = i;
+			}
+
+			bool Warned(Then then) // false: they have to read it first
+			{
+				if (ForjaSala::Avisado(then != Then::Enter))
+					return true;
+				m_then = then;
+				m_page = Page::Warn;
+				m_focus = 0;
+				return false;
+			}
+
+			void Make(bool open)
+			{
+				ForjaEnLinea::Casa house;
+				if (!ForjaSala::MiCasa(User(), house))
+				{
+					m_page = Page::Games;
+					m_message = T("Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios");
+					return;
+				}
+				m_open = open;
+				m_name = house.nombre;
+				if (open)
+					house.nombre = ForjaSala::NombreEnLinea();
+				m_house = house;
+				m_looked = m_to_last = true;
+				m_page = Page::Room;
+				// Three or four need the multitap; which port, the game's profile says (main.cpp, ChooseMultitap).
+				ForjaEnLinea::Crear(ForjaSala::Ficha(m_mine.serial, m_mine.crc, open ? PublicName(m_mine.serial) : m_mine.name, m_mine.path), m_places, 3, house);
+				ForjaEnLinea::Abierta(open);
+			}
+
+			void SetOpen(bool open) // the host's, with the room already made
+			{
+				m_open = open;
+				m_message.clear();
+				if (open) // and they stay: who came from the list doesn't have to read the other ones afterwards
+				{
+					ForjaEnLinea::MiNombre(ForjaSala::NombreEnLinea());
+					ForjaEnLinea::Titulo(PublicName(m_mine.serial));
+				}
+				ForjaEnLinea::Abierta(open);
+				// Anybody may have the code of a room that was in the list. With nobody inside it can be another one; otherwise the row says it.
+				if (const bool had = !ForjaEnLinea::Ver().codigo.empty(); !open && ForjaEnLinea::CodigoNuevo())
+				{
+					ForjaEnLinea::MiNombre(m_name);
+					if (had)
+						m_message = T("El código cambió: el de antes ya no sirve");
+				}
+			}
+
+			void Announce(const ForjaEnLinea::Vista& v) // the host's, at every turn: only what changes goes out
+			{
+				if (!v.anfitrion)
+					return;
+				if (!m_open || v.codigo.empty() || v.solo_casa || v.estado == ForjaEnLinea::Estado::Cerrado)
+				{
+					ForjaAbiertas::Retirar();
+					return;
+				}
+				ForjaAbiertas::Anuncio a;
+				a.serie = v.juego.serie;
+				a.crc = v.juego.crc;
+				a.megas = v.juego.megas;
+				a.lugares = v.lugares;
+				a.personas = v.personas;
+				a.compilacion = m_house.compilacion;
+				a.bios = m_house.bios;
+				a.bios_nombre = m_house.bios_nombre;
+				a.nombre = ForjaSala::NombreEnLinea();
+				a.codigo = v.codigo;
+				a.jugando = v.estado == ForjaEnLinea::Estado::Empezando || v.estado == ForjaEnLinea::Estado::Jugando;
+				ForjaAbiertas::Anunciar(a);
+			}
+
+			void Call(const std::string& code, const ForjaAbiertas::MiBios* bios) // into a room
+			{
+				ForjaEnLinea::Casa house;
+				m_message.clear();
+				m_mine = {};
+				m_looked = m_to_last = false;
+				m_page = Page::Room;
+				m_focus = 0;
+				if (!ForjaSala::MiCasa(User(), house, bios))
+				{
+					End(T("Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios"));
+					return;
+				}
+				m_tried.push_back(house.bios);
+				m_code = code;
+				m_name = std::exchange(house.nombre, ForjaSala::NombreEnLinea()); // theirs goes once it's known that the room isn't an open one
+				m_as_online = true;
+				ForjaEnLinea::Entrar(code, house);
+			}
+
+			// The room uses another BIOS: the player may have that one too, and it plays with it, only there.
+			bool CallWithAnother(const ForjaEnLinea::Vista& v)
+			{
+				std::vector<ForjaAbiertas::MiBios> all;
+				if (v.anfitrion || v.motivo != ForjaEnLinea::Motivo::OtraBios || m_code.empty() || !ForjaSala::MisBios(all))
+					return false;
+				for (const ForjaAbiertas::MiBios& one : all)
+					if (one.nombre == v.su_bios && std::find(m_tried.begin(), m_tried.end(), one.suma) == m_tried.end())
+					{
+						ProbeLog("En linea: that room uses the BIOS %s, and it's here too\n", one.nombre.c_str());
+						Call(std::string(m_code), &one);
+						return true;
+					}
+				return false;
+			}
+
+			void LookAtTheAnswer(const std::vector<Item>& library)
+			{
+				if (m_wanted.empty())
+					return;
+				std::string code;
+				ForjaAbiertas::Fallo why = ForjaAbiertas::Fallo::Ninguno;
+				const ForjaAbiertas::Entrada answer = ForjaAbiertas::VerEntrada(code, why);
+				if (answer == ForjaAbiertas::Entrada::Codigo)
+				{
+					m_tried.clear();
+					Call(code, m_wanted_bios.archivo.empty() ? nullptr : &m_wanted_bios);
+					Refresh(library, true);
+				}
+				else if (answer == ForjaAbiertas::Entrada::No)
+				{
+					m_wanted.clear();
+					m_message = ForjaSala::PorQue(why);
+					Refresh(library, true);
+				}
+			}
+
+			void Want(const ForjaAbiertas::Fila& row)
+			{
+				m_wanted = row.sala.id;
+				m_wanted_bios = {};
+				if (row.bios > 0 && static_cast<size_t>(row.bios) < m_me.bios.size()) // the first one is the one it always plays with
+					m_wanted_bios = m_me.bios[static_cast<size_t>(row.bios)];
+				m_message.clear();
+				ForjaAbiertas::Pedir(m_wanted, FORJA_BUILD_NUMBER);
+			}
+
+			void Accept(const std::vector<Item>& library)
+			{
+				const Does does = m_focus < m_does.size() ? m_does[m_focus] : Does::Nothing;
 				if (m_page == Page::Games && m_focus < m_games.size())
 				{
 					const Game& game = m_games[m_focus];
 					m_message.clear();
 					struct stat info{};
-					ForjaEnLinea::Casa house;
 					if (game.players == 1)
 						m_message = T("Ese juego es para un solo jugador: elige otro.");
 					else if (game.item.crc == 0 || stat(game.item.path.c_str(), &info) != 0)
 						m_message = T("No se pudo leer ese juego: elige otro.");
-					else if (!ForjaSala::MiCasa(User(), house))
-						m_message = T("Falta la BIOS de la PS2: cópiala por FTP a /data/ForjaSX2/bios");
 					else
 					{
 						m_mine = game.item;
-						m_looked = m_to_last = true;
-						m_page = Page::Room;
-						// Three or four need the multitap; which port, the game's profile says (main.cpp, ChooseMultitap).
-						ForjaEnLinea::Crear(ForjaSala::Ficha(m_mine.serial, m_mine.crc, m_mine.name, m_mine.path), game.players, 3, house);
+						m_places = game.players;
+						m_game = m_focus;
+						if (!ForjaAbiertas::HayLista() || !ForjaAbiertas::EsSerie(m_mine.serial)) // nothing to choose; inside it says why, or it can be opened
+							Make(false);
+						else
+						{
+							m_page = Page::Who;
+							m_focus = m_from_list ? 1 : 0;
+						}
 					}
 				}
-				else if (m_focus < m_does.size() && m_does[m_focus] == Does::Back)
+				else if (does == Does::Enter && m_wanted.empty() && m_focus < m_rooms.size())
+				{
+					const ForjaAbiertas::Fila& row = m_rooms[m_focus];
+					if (row.puede != ForjaAbiertas::Puede::Si)
+						m_message = ForjaSala::PorQueNo(row);
+					else if (PS4DiscCopy::Busy())
+						m_message = T("Hay una copia del disco en curso: espera a que termine o cancélala con □ en Disco.");
+					else
+					{
+						m_chosen = row;
+						if (Warned(Then::Enter))
+							Want(row);
+					}
+				}
+				else if (does == Does::New && m_wanted.empty())
+				{
+					if (PS4DiscCopy::Busy())
+						m_message = T("Hay una copia del disco en curso: espera a que termine o cancélala con □ en Disco.");
+					else
+						Create(library, true);
+				}
+				else if (does == Does::Code)
+					Make(false);
+				else if (does == Does::Everybody)
+				{
+					if (Warned(Then::Make))
+						Make(true);
+				}
+				else if (does == Does::Agree)
+				{
+					ForjaSala::YaAvisado(m_then != Then::Enter);
+					Back();
+					if (m_then == Then::Make)
+						Make(true);
+					else if (m_then == Then::Open)
+						SetOpen(true);
+					else
+						Want(m_chosen);
+				}
+				else if (does == Does::Refuse)
+				{
+					Back();
+					if (m_then == Then::Make)
+						Make(false);
+				}
+				else if (does == Does::Opened)
+				{
+					if (m_open || Warned(Then::Open))
+						SetOpen(!m_open);
+				}
+				else if (does == Does::Player)
+				{
+					const ForjaEnLinea::Vista v = ForjaEnLinea::Ver();
+					if (m_focus < static_cast<size_t>(v.lugares) && v.persona[m_focus].esta)
+					{
+						m_kick = static_cast<int>(m_focus);
+						m_kick_who = v.persona[m_kick].quien;
+						m_kick_name = ForjaSala::Nombre(v, m_kick);
+						m_page = Page::Kick;
+						m_focus = 1; // on "no"
+					}
+				}
+				else if (does == Does::Out || does == Does::Stay)
+				{
+					Back();
+					if (does == Does::Out)
+						ForjaEnLinea::Sacar(m_kick, m_kick_who); // false: they had just left
+				}
+				else if (does == Does::Back)
 				{
 					if (!Write(true))
 						m_message = T("El teclado de la PS4 no abrió");
 				}
-				else if (m_focus < m_does.size() && m_does[m_focus] == Does::Start)
+				else if (does == Does::Start)
 				{
 					if (!ForjaEnLinea::Empezar())
 						m_message = T("Todavía no: tiene que entrar otro jugador, y todos tener el juego.");
 				}
 				else if (m_page == Page::Ended)
-					m_page = Page::Closed;
+					Leave(library);
+			}
+
+			// The list, with what this console says of each room. False: nothing new.
+			bool LookAtTheList()
+			{
+				const bool bios = m_has_bios;
+				m_has_bios = m_has_bios || ForjaSala::MisBios(m_me.bios);
+				if (ForjaAbiertas::VezLista() == m_list.vez && bios == m_has_bios)
+					return false;
+				const std::string on = m_focus < m_rooms.size() ? m_rooms[m_focus].sala.id : std::string();
+				const bool on_new = m_focus < m_does.size() && m_does[m_focus] == Does::New;
+				m_list = ForjaAbiertas::VerLista();
+				m_rooms.clear();
+				if (!m_has_bios) // a moment yet
+					return true;
+				const std::string own = ForjaAbiertas::VerAnuncio().id;
+				for (const ForjaAbiertas::Sala& room : m_list.salas)
+				{
+					if (room.id == own)
+						continue;
+					for (size_t i = 0; i < m_me.juegos.size(); i++) // the size, only of the ones that a room asks for: they can be in a slow USB disk
+						if (ForjaAbiertas::MiJuego& mine = m_me.juegos[i]; mine.megas == 0 && mine.crc == room.crc && mine.serie == room.serie)
+							mine.megas = ForjaSala::Megas(m_paths[i]);
+					m_rooms.push_back(ForjaAbiertas::Mira(room, m_me, BaseName(room.serie)));
+				}
+				ForjaAbiertas::Ordena(m_rooms);
+				// On the same thing, whether the player moved to it or not, though rooms appear or go above it: X is for what they were looking at.
+				size_t at = on_new ? m_rooms.size() : std::min(m_focus, m_rooms.empty() ? 0 : m_rooms.size() - 1);
+				for (size_t i = 0; i < m_rooms.size() && !on.empty(); i++)
+					if (m_rooms[i].sala.id == on)
+						at = i;
+				m_focus = at;
+				return true;
+			}
+
+			std::string InTheList(const ForjaEnLinea::Vista& v) const // the host's row
+			{
+				if (!m_open)
+					return v.estuvo_abierta ? T("Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos") :
+					                          T("Solo entra quien tenga el código. X para abrirla a todos");
+				if (v.solo_casa)
+					return T("Internet no responde: este código solo sirve dentro de tu casa");
+				const ForjaAbiertas::EnLista now = ForjaAbiertas::VerAnuncio();
+				if (now.esta)
+					return T("Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código");
+				return now.fallo == ForjaAbiertas::Fallo::Ninguno ? std::string(T("Poniéndola en la lista...")) : ForjaSala::PorQue(now.fallo);
 			}
 
 			void Refresh(const std::vector<Item>& library, bool now)
 			{
-				(void)library;
 				using ForjaEnLinea::Estado;
+				ForjaAbiertas::Mirar(m_page == Page::List);
 				std::string title, subtitle, action = T("Aceptar");
 				std::vector<ImportRow> rows;
 				std::vector<Does> does;
-				if (m_page == Page::Games)
+				if (m_page == Page::List)
+				{
+					if (!LookAtTheList() && !now)
+						return;
+					const bool looking = m_list.buscando || !m_has_bios;
+					const bool any = std::any_of(m_rooms.begin(), m_rooms.end(), [](const ForjaAbiertas::Fila& f) { return f.puede == ForjaAbiertas::Puede::Si; });
+					title = T("Salas abiertas");
+					subtitle = !m_wanted.empty()                                    ? std::string(T("Pidiendo entrar...")) :
+					           looking                                              ? std::string(T("Buscando salas...")) :
+					           m_list.fallo != ForjaAbiertas::Fallo::Ninguno        ? ForjaSala::PorQue(m_list.fallo) :
+					           m_rooms.empty()                                      ? std::string(T("Ahora no hay ninguna. Crea una y espera a que alguien entre")) :
+					           any                                                  ? std::string(T("Elige una y entra con X")) :
+					                                                                  std::string(T("Ahora no hay ninguna para ti: mira qué piden, o crea una"));
+					for (const ForjaAbiertas::Fila& room : m_rooms)
+					{
+						ImportRow row;
+						row.label = room.titulo.empty() ? Unknown(room.sala.serie) : room.titulo;
+						row.value = ForjaLang::F(TF("%d de %d"), room.sala.personas, room.sala.lugares);
+						const std::string name = ForjaSala::EnPantalla(room.sala.nombre);
+						row.help = ForjaLang::F(TF("De %s"), name.empty() ? "?" : name.c_str());
+						if (!room.sala.pais.empty())
+							row.help += " (" + room.sala.pais + ")";
+						row.help += "  ·  " + ForjaSala::PorQueNo(room);
+						if (room.puede == ForjaAbiertas::Puede::Si && room.bios > 0)
+							row.help += "  ·  " + ForjaLang::F(TF("con tu otra BIOS, la %s"), room.sala.bios_nombre.c_str());
+						rows.push_back(row);
+						does.push_back(Does::Enter);
+					}
+					if (!looking)
+					{
+						rows.push_back({T("Crear una sala"), {}, T("Eliges el juego y si entra cualquiera o solo quien tenga el código")});
+						does.push_back(Does::New);
+					}
+				}
+				else if (m_page == Page::Who)
+				{
+					if (!now)
+						return;
+					title = T("¿Quién puede entrar?");
+					subtitle = m_mine.name;
+					rows.push_back({T("Solo con código"), {}, T("Tus amigos: les pasas el código de la sala")});
+					does.push_back(Does::Code);
+					rows.push_back({T("Abierta para todos"), {}, T("Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual")});
+					does.push_back(Does::Everybody);
+				}
+				else if (m_page == Page::Warn)
+				{
+					if (!now)
+						return;
+					title = T("Antes de jugar con gente que no conoces");
+					// Whoever asks the list for the room's code has the address inside it, without coming in.
+					subtitle = m_then != Then::Enter ? T("Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa") :
+					                                   T("Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa");
+					rows.push_back({T("Entendido, seguir"), {},
+						ForjaLang::F(TF("Tu usuario de la PS4 no se muestra: sales como %s"), ForjaSala::EnPantalla(ForjaSala::NombreEnLinea()).c_str())});
+					does.push_back(Does::Agree);
+					rows.push_back({T("Mejor no"), {}, T("Con un código solo entran tus amigos")});
+					does.push_back(Does::Refuse);
+				}
+				else if (m_page == Page::Kick)
+				{
+					if (!now)
+						return;
+					title = ForjaLang::F(TF("¿Sacar a %s?"), m_kick_name.c_str());
+					subtitle = T("No podrá volver a entrar en esta sala");
+					rows.push_back({T("Sacar de la sala"), {}, {}});
+					does.push_back(Does::Out);
+					rows.push_back({T("Mejor no"), {}, {}});
+					does.push_back(Does::Stay);
+				}
+				else if (m_page == Page::Games)
 				{
 					if (!now)
 						return;
@@ -1308,11 +1813,27 @@ namespace PS4GameMenu
 					const ForjaEnLinea::Vista v = ForjaEnLinea::Ver();
 					if (v.estado == Estado::Cerrado)
 					{
-						End(ForjaSala::PorQue(v));
+						if (!CallWithAnother(v))
+							End(ForjaSala::PorQue(v));
 						Refresh(library, true);
 						return;
 					}
-					const char* const game = v.anfitrion ? m_mine.name.c_str() : v.juego.titulo;
+					const bool stranger = !v.anfitrion && m_from_list;
+					if (stranger && v.estado == Estado::Llamando)
+					{
+						// Its router lets nobody in unless it calls first. A friend dictates a code for that; here the server carries it.
+						if (v.llamando_s >= 6 && !v.codigo.empty() && !v.solo_casa)
+							ForjaAbiertas::Llamar(m_wanted, v.codigo);
+						if (v.llamando_s >= 55)
+						{
+							ForjaEnLinea::Salir();
+							Open(library);
+							m_message = T("No se pudo conectar con esa sala: prueba con otra");
+							Refresh(library, true);
+							return;
+						}
+					}
+					const std::string game = RoomGame(v);
 					if (v.estado == Estado::Abriendo)
 					{
 						title = T("Abriendo la sala...");
@@ -1321,7 +1842,9 @@ namespace PS4GameMenu
 					else if (v.estado == Estado::Llamando)
 					{
 						title = T("Llamando a la sala...");
-						subtitle = v.llamando_s >= 8 && !v.codigo.empty() ?
+						subtitle = stranger ? std::string(v.llamando_s >= 8 ? T("Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto") :
+						                                                      T("Conectando las dos PS4...")) :
+						           v.llamando_s >= 8 && !v.codigo.empty() ?
 						               ForjaLang::F(TF("¿No entra? Pásale este código a quien creó la sala: %s"), v.codigo.c_str()) :
 						               std::string(T("Quien la creó tiene que tenerla abierta"));
 					}
@@ -1329,12 +1852,15 @@ namespace PS4GameMenu
 					{
 						title = v.anfitrion ? ForjaLang::F(TF("Código:  %s"), v.codigo.c_str()) : ForjaLang::F(TF("Sala de %s"), ForjaSala::Nombre(v, 0).c_str());
 						subtitle = game;
+						const std::string serial = ForjaAbiertas::Limpia(v.juego.serie, sizeof(v.juego.serie) - 1);
 						const bool wants = v.anfitrion && v.personas < v.lugares;
 						if (wants)
-							subtitle += std::string("  ·  ") + (v.solo_casa ? T("Internet no responde: este código solo sirve dentro de tu casa") : T("Pásales el código a tus amigos"));
+							subtitle += std::string("  ·  ") + (v.solo_casa ? T("Internet no responde: este código solo sirve dentro de tu casa") :
+							                                          m_open && ForjaAbiertas::VerAnuncio().esta ? T("En la lista de salas abiertas") :
+							                                                                                       T("Pásales el código a tus amigos"));
 						if (v.estado == Estado::Dentro && m_mine.path.empty())
-							subtitle = m_mine.serial.empty() ? ForjaLang::F(TF("No tienes este juego: %s (%s)"), v.juego.titulo, v.juego.serie) :
-							                                   ForjaLang::F(TF("Tu copia de este juego (%s) es otra versión: usen el mismo archivo"), v.juego.serie);
+							subtitle = m_mine.serial.empty() ? ForjaLang::F(TF("No tienes este juego: %s (%s)"), game.c_str(), serial.c_str()) :
+							                                   ForjaLang::F(TF("Tu copia de este juego (%s) es otra versión: usen el mismo archivo"), serial.c_str());
 						else if (v.estado == Estado::Dentro)
 							subtitle += std::string("  ·  ") + ForjaLang::F(TF("%s empieza la partida"), ForjaSala::Nombre(v, 0).c_str());
 						for (int i = 0; i < v.lugares; i++)
@@ -1351,8 +1877,11 @@ namespace PS4GameMenu
 								row.help = ForjaLang::F(p.ping <= 90 ? TF("Conexión buena: %d ms") : p.ping <= 160 ? TF("Conexión regular: %d ms") :
 								                                                                                     TF("Conexión lenta: %d ms, se sentirá tarde"),
 									(p.ping + 2) / 5 * 5);
+							const bool other = v.estado == Estado::Sala && p.esta && i != v.yo; // the host's
+							if (other)
+								row.help += std::string(row.help.empty() ? "" : "  ·  ") + T("X para sacar a esta persona");
 							rows.push_back(row);
-							does.push_back(Does::Nothing);
+							does.push_back(other ? Does::Player : Does::Nothing);
 						}
 						if (v.anfitrion)
 						{
@@ -1362,6 +1891,13 @@ namespace PS4GameMenu
 									v.dificil ? T("Tu internet lo complica: escribe el código que le sale a él, o que él cree la sala") :
 									            T("A él le sale otro código en su pantalla: escríbelo aquí")});
 								does.push_back(Does::Back);
+							}
+							if (m_open || ForjaAbiertas::Servidor() != ForjaAbiertas::Fallo::SinServidor)
+							{
+								const bool can = ForjaAbiertas::EsSerie(m_mine.serial);
+								rows.push_back({T("Quién puede entrar"), m_open ? T("Abierta para todos") : T("Solo con código"),
+									can ? InTheList(v) : T("Este juego no puede salir en la lista: su disco no dice cuál es")});
+								does.push_back(can ? Does::Opened : Does::Nothing);
 							}
 							rows.push_back({T("Empezar"), {}, T("El juego se abre en todas las consolas. Se juega sin memory card")});
 							does.push_back(Does::Start);
@@ -1390,7 +1926,8 @@ namespace PS4GameMenu
 				for (const ImportRow& row : rows)
 					all += '\n' + row.label + '\t' + row.value + '\t' + row.help;
 				// On the same thing, though a row appears or goes above it.
-				if (m_page == Page::Room && m_focus < m_does.size() && (m_does[m_focus] == Does::Start || m_does[m_focus] == Does::Back))
+				if (m_page == Page::Room && m_focus < m_does.size() &&
+					(m_does[m_focus] == Does::Start || m_does[m_focus] == Does::Back || m_does[m_focus] == Does::Opened))
 				{
 					const auto same = std::find(does.begin(), does.end(), m_does[m_focus]);
 					m_focus = same != does.end() ? static_cast<size_t>(same - does.begin()) : rows.size();
@@ -1416,6 +1953,26 @@ namespace PS4GameMenu
 			std::vector<Game> m_games;
 			Item m_mine; // the game to open
 			bool m_looked = false, m_to_last = false;
+			int m_places = 2;
+			size_t m_game = 0; // its row
+			bool m_open = false; // the host wants it in the list
+			ForjaEnLinea::Casa m_house; // the host's
+			std::string m_code, m_name; // a guest's: the room's; and the player's for their friends
+			bool m_as_online = false; // the others read the name for strangers
+			std::vector<u32> m_tried; // the BIOS that the room already said no to
+			// The list
+			ForjaAbiertas::Yo m_me;
+			std::vector<std::string> m_paths; // of its games
+			ForjaAbiertas::Lista m_list;
+			std::vector<ForjaAbiertas::Fila> m_rooms;
+			ForjaAbiertas::Fila m_chosen;
+			std::string m_wanted; // the room it's going into: its id
+			ForjaAbiertas::MiBios m_wanted_bios;
+			bool m_from_list = false, m_has_bios = false;
+			int m_kick = 0; // the player to take out: their place, their number there and their name
+			u32 m_kick_who = 0;
+			std::string m_kick_name;
+			Then m_then = Then::Make;
 			int m_who = 0;
 			size_t m_focus = 0;
 		};
@@ -1757,6 +2314,56 @@ namespace PS4GameMenu
 				DrawText(draw, font, 17.0f * scale, point(X + W - 34 - state_w, y + 52), one.ganado ? gold : accent, state.c_str(), side * scale);
 			}
 			DrawText(draw, font, 17.0f * scale, point(X + 30, Y + H - 38), muted, T("Arriba/Abajo: elegir     L1 / R1: otra página     Círculo: volver"), (W - 60.0f) * scale);
+		}
+
+		// 579 in the app: what each button of the controller does in the game, on the right of the pause panel. The GS thread's copy.
+		bool s_buttons_visible = false;
+		std::string s_buttons_game;
+		ForjaBotones::Mapa s_buttons_map = ForjaBotones::Normal();
+		unsigned s_buttons_focus = 0;
+
+		// A button's name as the console's controller has it, or as the PS2's (its last two are START and SELECT).
+		const char* ButtonName(unsigned button, bool ps2)
+		{
+			static constexpr const char* names[ForjaBotones::Cuantos] = {"X", N_("Círculo"), N_("Cuadrado"), N_("Triángulo"), "L1", "R1", "L2", "R2",
+				"L3", "R3", "OPTIONS", N_("Panel táctil"), N_("Cruceta arriba"), N_("Cruceta abajo"), N_("Cruceta izquierda"), N_("Cruceta derecha")};
+			if (ps2 && button == ForjaBotones::Opciones)
+				return "START";
+			if (ps2 && button == ForjaBotones::Panel)
+				return "SELECT";
+			return button < ForjaBotones::Cuantos ? T(names[button]) : "";
+		}
+
+		void DrawButtonList(ImDrawList* draw, ImFont* font, float scale)
+		{
+			if (!s_buttons_visible)
+				return;
+			const auto point = [scale](float x, float y) { return ImVec2(x * scale, y * scale); };
+			const ImU32 white = IM_COL32(239, 246, 253, 255), muted = IM_COL32(152, 176, 196, 255), accent = IM_COL32(45, 153, 255, 255),
+						gold = IM_COL32(255, 200, 87, 255);
+			constexpr float X = 884, W = 1000, Y = 34, H = 1012, TOP = 178, PITCH = 48, ROW = 44, MIDDLE = X + 430;
+			draw->AddRectFilled(point(X, Y), point(X + W, Y + H), IM_COL32(7, 20, 34, 238), 14.0f * scale);
+			draw->AddRect(point(X, Y), point(X + W, Y + H), IM_COL32(36, 127, 204, 200), 14.0f * scale, 1.5f * scale, 0);
+			DrawText(draw, font, 30.0f * scale, point(X + 30, Y + 22), white, T("Botones del mando"), (W - 60.0f) * scale);
+			DrawText(draw, font, 19.0f * scale, point(X + 30, Y + 68), gold, s_buttons_game.c_str(), (W - 60.0f) * scale);
+			DrawText(draw, font, 17.0f * scale, point(X + 34, Y + 110), muted, T("En tu mando"), 380.0f * scale);
+			DrawText(draw, font, 17.0f * scale, point(MIDDLE + 60, Y + 110), muted, T("En el juego"), 400.0f * scale);
+			for (unsigned i = 0; i < ForjaBotones::Cuantos; i++)
+			{
+				const float y = TOP + static_cast<float>(i) * PITCH;
+				const bool focused = i == s_buttons_focus, changed = s_buttons_map[i] != i;
+				draw->AddRectFilled(point(X + 18, y), point(X + W - 18, y + ROW), focused ? IM_COL32(20, 77, 125, 235) : IM_COL32(16, 36, 56, 200), 8.0f * scale);
+				if (focused)
+					draw->AddRect(point(X + 18, y), point(X + W - 18, y + ROW), accent, 8.0f * scale, 2.0f * scale, 0);
+				DrawText(draw, font, 21.0f * scale, point(X + 34, y + 9), white, ButtonName(i, false), 380.0f * scale);
+				const std::string name = ButtonName(s_buttons_map[i], true);
+				const std::string value = focused ? "<  " + name + "  >" : name;
+				DrawText(draw, font, 21.0f * scale, point(MIDDLE + 60, y + 9), changed ? gold : muted, value.c_str(), 480.0f * scale);
+			}
+			DrawText(draw, font, 17.0f * scale, point(X + 30, Y + H - 72), muted,
+				T("Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego"), (W - 60.0f) * scale);
+			DrawText(draw, font, 17.0f * scale, point(X + 30, Y + H - 38), muted,
+				T("Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver"), (W - 60.0f) * scale);
 		}
 
 		bool s_loading_visible = false;
@@ -2804,6 +3411,7 @@ namespace PS4GameMenu
 		OnlineRoom room; // 569 in the app
 		AchievementsAccount account; // 570 in the app
 		AchievementsAccount::Publish();
+		OnlineRoom::PublishName();
 		const auto change_setting = [&](int delta, bool wrap) {
 			const SettingRow row = PageRow(view, settings_row);
 			ChangeSetting(settings, row, delta, wrap);
@@ -3299,7 +3907,7 @@ namespace PS4GameMenu
 						dialog_navigation = direction;
 				if (connected && !dialog_navigation)
 					dialog_navigation = data.leftStick.y < 72 ? ORBIS_PAD_BUTTON_UP : data.leftStick.y > 184 ? ORBIS_PAD_BUTTON_DOWN : 0;
-				if (!room.Typed(library))
+				if (!room.Typed(library, status))
 				{
 					const bool moves = dialog_navigation && (dialog_navigation != held_direction || now >= next_repeat);
 					if (moves)
@@ -3621,6 +4229,15 @@ namespace PS4GameMenu
 					{
 						status.clear();
 						save_import.Open();
+					}
+					else if (row == SET_ONLINE_OPEN)
+					{
+						status.clear();
+						room.Open(library);
+					}
+					else if (row == SET_ONLINE_NAME)
+					{
+						status = room.Rename() ? "" : T("El teclado de la PS4 no abrió");
 					}
 					else if (row == SET_ONLINE_CREATE || row == SET_ONLINE_JOIN) // 569 in the app
 					{
@@ -4252,6 +4869,21 @@ namespace PS4GameMenu
 						draw->AddCircle(ip(7, -4), 4.0f * scale, icon_line, 16, lw);
 						draw->AddBezierQuadratic(ip(5, 5), ip(11, 0), ip(15, 12), icon_line, lw);
 						break;
+					case ROW_BUTTONS: // a controller (579 in the app)
+						draw->AddRect(ip(-15, -8), ip(15, 9), icon_line, 7.0f * scale, lw, 0);
+						draw->AddLine(ip(-11, 0), ip(-4, 0), icon_line, lw);
+						draw->AddLine(ip(-7.5f, -3.5f), ip(-7.5f, 3.5f), icon_line, lw);
+						draw->AddCircleFilled(ip(6, 2), 2.0f * scale, icon_line, 10);
+						draw->AddCircleFilled(ip(10, -2), 2.0f * scale, icon_line, 10);
+						break;
+					case ROW_BRIGHTNESS: // a sun (579 in the app)
+						draw->AddCircle(ip(0, 0), 6.0f * scale, icon_line, 20, lw);
+						for (int ray = 0; ray < 8; ray++)
+						{
+							constexpr float way[8][2] = {{1, 0}, {0.7f, 0.7f}, {0, 1}, {-0.7f, 0.7f}, {-1, 0}, {-0.7f, -0.7f}, {0, -1}, {0.7f, -0.7f}};
+							draw->AddLine(ip(way[ray][0] * 10, way[ray][1] * 10), ip(way[ray][0] * 15, way[ray][1] * 15), icon_line, lw);
+						}
+						break;
 					case ROW_ACHIEVEMENTS: // a cup (570 in the app)
 						draw->AddLine(ip(-8, -13), ip(8, -13), icon_line, lw);
 						draw->AddBezierQuadratic(ip(-8, -13), ip(-8, 4), ip(0, 5), icon_line, lw);
@@ -4395,6 +5027,10 @@ namespace PS4GameMenu
 					return T("ESCRIBIR  ·  X  ·  CUADRADO");
 				if (row == ROW_ACHIEVEMENTS) // 570
 					return T("ELEGIR  ·  X");
+				if (row == ROW_BUTTONS) // 579
+					return "X";
+				if (row == ROW_BRIGHTNESS)
+					return T("AJUSTAR");
 				if (row == ROW_RECOMMENDED || row == ROW_CHEAT_FETCH || row == ROW_CHEAT_WRITE) // 557
 					return "X";
 				if (row == ROW_OVERLAY)
@@ -4520,6 +5156,7 @@ namespace PS4GameMenu
 			image("controle_bola", 664, 1040, 26, 26);
 			DrawText(draw, font, 19.0f * scale, point(698, 1042), muted, T("Volver"), 130.0f * scale);
 			DrawAchievementList(draw, font, scale); // 570 in the app
+			DrawButtonList(draw, font, scale); // 579 in the app
 			return true;
 		}
 		if (!s_visible || s_items.empty())
@@ -4763,6 +5400,16 @@ namespace PS4GameMenu
 			s_achievements_place = place;
 			s_achievements = rows;
 			s_achievements_focus = focus - first;
+		});
+	}
+
+	void SetButtonList(bool visible, const std::string& game, const ForjaBotones::Mapa& map, unsigned focus)
+	{
+		MTGS::RunOnGSThread([=]() {
+			s_buttons_visible = visible;
+			s_buttons_game = game;
+			s_buttons_map = map;
+			s_buttons_focus = focus;
 		});
 	}
 

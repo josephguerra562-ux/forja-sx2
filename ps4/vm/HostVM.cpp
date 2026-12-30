@@ -31,6 +31,7 @@
 #include "ps4/core/TelemetryPS4.h" // 233 in the app: the one-second line for the PC's live dashboard
 extern std::atomic<u64> g_forja_disc_reads, g_forja_disc_read_ns, g_forja_disc_read_max_ns; // pcsx2/CDVD/ThreadedFileReader.cpp (156)
 extern std::atomic<int> g_forja_disc_usb;
+extern void ForjaCoresForTwoGs(); // main.cpp (1.15)
 #include <unistd.h>
 #include <string>
 extern double GetVerticalFrequency(); // pcsx2/GS.h (Counters.cpp): the PS2's refresh at the game's own rate (compilation 77)
@@ -1050,6 +1051,7 @@ void Host::OnPerformanceMetricsUpdated()
 			if (s_full >= 1.7 || work >= 93.0 || dropped || (work >= 85.0 && fps_now > 0.0 && fps_now < 0.9 * GetVerticalFrequency()))
 			{
 				ProbeLog("GS dos hilos (335): two threads from now on, the GS thread is full (%.1f %%)\n", work);
+				ForjaCoresForTwoGs(); // 1.15
 				ForjaGsDos::g_want.store(2, std::memory_order_relaxed);
 				s_full = 0.0;
 			}
@@ -1248,13 +1250,17 @@ void Host::OnPerformanceMetricsUpdated()
 						 "lines=%.0f shuffles=%.0f of_joined: preparations=%.0f pieces=%.0f special_by: date=%.0f aa1=%.0f frame16=%.0f "
 						 "depth_texture=%.0f same_base=%.0f no_color=%.0f no_texture=%.0f empty_rect=%.0f mipmap=%.0f other=%.0f misses_by: "
 						 "no_source=%.0f target_source=%.0f no_target=%.0f lod=%.0f cold=%.0f first_time=%.0f not_keepable=%.0f textures_made=%.0f "
-						 "hits_mipmap=%.0f kept_now=%u saved_second_pass=%llu saved_rta=%llu target_walks=%.0f\n",
+						 "hits_mipmap=%.0f kept_now=%u saved_second_pass=%llu saved_rta=%llu target_walks=%.0f straight=%.0f straight_back=%.0f "
+						 "brief=%.0f brief_made=%.0f brief_not=%llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu\n",
 					rm == 3 ? (rside ? 'B' : 'A') : '-', ps(d[Total]), ps(d[Draws]), ps(d[Hits]), ps(d[ClassSprite]), ps(d[ClassUntextured]),
 					ps(d[ClassLine]), ps(d[ClassShuffle]), ps(d[ClassAbCapture]), ps(d[ClassAbPiece]), ps(d[SpecialDate]), ps(d[SpecialAa1]),
 					ps(d[SpecialFrame16]), ps(d[SpecialDepthTex]), ps(d[SpecialSameBase]), ps(d[SpecialNoColor]), ps(d[SpecialNoTexture]),
 					ps(d[SpecialEmpty]), ps(d[SpecialMip]), ps(d[SpecialOther]), ps(d[MissNoSource]), ps(d[MissTargetSource]), ps(d[MissTarget]),
 					ps(d[VtxLod]), ps(d[Cold]), ps(d[FirstTime]), ps(d[KnownNotKept]), ps(d[SourceMade]), ps(d[HitsMip]), g_forja_rep_kept_now,
-					ull(d[SavedSecondPass]), ull(d[SavedRta]), ps(d[TargetWalks]));
+					ull(d[SavedSecondPass]), ull(d[SavedRta]), ps(d[TargetWalks]), ps(d[Straight]), ps(d[StraightBack]),
+					ps(d[Brief]), ps(d[BriefMade]), ull(g_forja_rep_brief_miss[0]), ull(g_forja_rep_brief_miss[1]), ull(g_forja_rep_brief_miss[2]),
+					ull(g_forja_rep_brief_miss[3]), ull(g_forja_rep_brief_miss[4]), ull(g_forja_rep_brief_miss[5]), ull(g_forja_rep_brief_miss[6]),
+					ull(g_forja_rep_brief_miss[7])); // 592
 				// 334: the conditions that kept draws from being kept, all of them and, after the slash, when it was the only one.
 				{
 					static u64 s_no[kNotKeptCount] = {}, s_only[kNotKeptCount] = {};

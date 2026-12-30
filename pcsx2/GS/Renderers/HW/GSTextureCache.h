@@ -312,6 +312,7 @@ public:
 		std::shared_ptr<Palette> m_palette_obj;
 		std::unique_ptr<u32[]> m_valid; // each u32 bits map to the 32 blocks of that page
 		GSTexture* m_palette = nullptr;
+		s32 m_forja_slot = -1; // 579 in the app: its place in m_forja_tags; -1: in m_src
 		GSVector4i m_valid_rect = {};
 		GSVector2i m_lod = {};
 		SourceRegion m_region = {};
@@ -472,6 +473,82 @@ protected:
 		OrbisNodeAllocator<std::pair<const SurfaceOffsetKey, SurfaceOffset>>>
 		m_surface_offset_cache; // vk-285-125: OrbisPool.h nodes
 
+	// 579 in the app, "Subidas por contenido" (GS/ForjaSubidas.h). A Source whose texture is known by what the uploads left in its blocks isn't
+	// in m_src: writing on its memory doesn't take it away, it only stops being the one of that address, until the same bytes are there again.
+	// `recent` is what m_src's lists were for them: the Source last found for some registers and palette, good while nothing has been written or
+	// drawn in its pages (Drop: where InvalidateVideoMem used to remove them). The rest is found by the blocks' names, as long as no target
+	// touches its pages; then, or with any block unknown, everything goes the way it always did.
+	struct ForjaTagged
+	{
+		u64 key = 0; // the registers, the palette and the blocks' names
+		u64 hash = 0; // its TEX0Hash, to compare with
+		Source* s = nullptr;
+		GSTexture* texture = nullptr; // the one it was kept with
+		u32 seen = 0; // the last frame it was found, without counting its ForjaRecent's
+		u32 recent = 0; // where its ForjaRecent goes
+		u16 first = 0, last = 0; // its pages, as SetPages says
+	};
+	struct ForjaRecent // all that a draw after another with the same texture looks at: half a line
+	{
+		u64 key = 0; // the registers and the palette
+		Source* s = nullptr;
+		u64 stamp = 0;
+		u32 seen = 0;
+		u16 first = 0, last = 0; // pages
+	};
+	struct ForjaDraw // a draw's memory by its first and last block, which InvalidateVideoMem compares with each Source's
+	{
+		u64 stamp;
+		u32 start, end, half, psm;
+		u32 page, pages; // the lists it goes over
+	};
+	struct ForjaTags
+	{
+		static constexpr u32 kKept = 4096, kRecent = 1024, kHashes = 2048;
+		static constexpr u32 kAge = 8; // frames; a Source of m_src lasts 3 and comes back with every upload
+		alignas(64) ForjaTagged kept[kKept];
+		alignas(64) ForjaRecent recent[kRecent];
+		u64 hashes[kHashes][2] = {}; // the blocks' names -> the texture's TEX0Hash
+		u64 page[GS_MAX_PAGES] = {}; // when it was last dropped
+		u8 used[GS_MAX_PAGES] = {}; // some `recent` counts on it
+		u64 stamp = 0;
+		ForjaDraw draws[16] = {};
+		u32 draws_n = 0;
+		u32 frame = 0, turn = 0;
+		u32 count = 0;
+		std::vector<Source*> dead; // put out of their place: a draw may still be using them
+		// The pages some target is on, worked out again when s_forja_where says that they aren't where they were.
+		u64 target_pages[GS_MAX_PAGES / 64] = {};
+		u64 where = ~0ull;
+		// What ForjaTagFind left for the CreateSource right behind it.
+		u64 make = 0, make_recent = 0, make_tex0 = 0, make_hash = 0;
+
+		__fi void Drop(u32 p)
+		{
+			if (used[p])
+			{
+				used[p] = 0;
+				page[p] = ++stamp;
+			}
+		}
+	};
+	std::unique_ptr<ForjaTags> m_forja_tags = std::make_unique<ForjaTags>();
+	Source* ForjaTagFind(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const SourceRegion& region, const GSVector2i& lod);
+	u64 ForjaTagKey(const GIFRegTEX0& TEX0, const GSVector2i& lod);
+	ForjaRecent* ForjaTagRecent(u64 key);
+	void ForjaTagForRegion(const GIFRegTEX0& TEX0, const GSVector2i& lod);
+	Source* ForjaTagUse(u32 slot, u64 recent_key);
+	bool ForjaTagKeep(Source* s, u64 tag);
+	void ForjaTagRelease(Source* s); // to m_src, as if it had always been there
+	void ForjaTagFree(ForjaTagged& e, bool now);
+	void ForjaTagForget(ForjaTagged& e);
+	void ForjaTagAge();
+	void ForjaTagClear();
+	static void ForjaDeleteSource(Source* s);
+	bool ForjaNoTargets(u32 first_page, u32 last_page);
+	bool ForjaNoTargetsLook(u32 first_page, u32 last_page) const; // the same, one by one
+	inline static u64 s_forja_where = 0; // a target was made, deleted, moved, or ends somewhere else
+
 	Source* m_temporary_source = nullptr; // invalidated after the draw
 	GSTexture* m_temporary_z = nullptr; // invalidated after the draw
 	TempZAddress m_temporary_z_info;
@@ -483,7 +560,7 @@ protected:
 	Source* CreateSource(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, Target* t, int x_offset, int y_offset, const GSVector2i* lod, const GSVector4i* src_range, GSTexture* gpu_clut, SourceRegion region, bool force_temporary = false);
 
 	bool PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, const GSVector2i& valid_size, bool is_frame,
-		bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src = nullptr);
+		bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src = nullptr, const Target* in_hand = nullptr);
 
 	// Returns scaled texture size.
 	static GSVector2i ScaleRenderTargetSize(const GSVector2i& sz, float scale);
@@ -537,6 +614,7 @@ public:
 	static __fi void ForjaRepBump(int why)
 	{
 		s_forja_rep_epoch++;
+		s_forja_where++; // 579
 		s_forja_rep_bumps[why]++;
 	}
 	// 445 in the app: a target's memory ends somewhere else. Only textureInsideRT looks at that (ForjaRepWalkTargets).
@@ -591,6 +669,29 @@ public:
 	// 330: the size GetTargetSize gives is already the targets' own (max) for any draw up to bound, so nothing grows: only the list's
 	// order and the age, done here. False: work it out.
 	bool ForjaRepSizeSettled(u32 bp, u32 fbw, u32 psm, const GSVector2i& bound, const GSVector2i& max);
+	// 592 in the app, "Mirada corta": the same when it's the last one asked for: already in front.
+	__fi bool ForjaRepSizeFront(u32 bp, u32 fbw, u32 psm, const GSVector2i& bound, const GSVector2i& max)
+	{
+		const auto it = m_target_heights.begin();
+		if (it != m_target_heights.end()) [[likely]]
+		{
+			TargetHeightElem& elem = const_cast<TargetHeightElem&>(*it);
+			if (elem.bits == (bp | (fbw << 14) | (psm << 20))) [[likely]]
+			{
+				if (elem.width < bound.x || elem.height < bound.y || elem.width > max.x || elem.height > max.y)
+					return false;
+				elem.age = 0;
+				return true;
+			}
+		}
+		return ForjaRepSizeSettled(bp, fbw, psm, bound, max);
+	}
+	// 592: the key a texture was found with (ForjaTagKey), 0 when it isn't one of those; the key of these registers with the palette in place; the
+	// texture with that key, nullptr if the lists have a say or it has to be made; and its place on its way to the cache.
+	u64 ForjaTagKeyOf(const Source* src) const;
+	u64 ForjaTagKeyNow(const GIFRegTEX0& TEX0, const GSVector2i& lod) { return ForjaTagKey(TEX0, lod); }
+	Source* ForjaTagAgain(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector2i& lod, u64 key);
+	__fi void ForjaTagAhead(u64 key) const { __builtin_prefetch(&m_forja_tags->recent[key & (ForjaTags::kRecent - 1)]); }
 	// GetTargetSize without its side effects (the list's order, the age, the size it grows to).
 	GSVector2i ForjaRepPeekTargetSize(u32 bp, u32 fbw, u32 psm, s32 min_width, s32 min_height, bool can_expand) const;
 	// The short way leaves the lists as the lookups would: the targets to the front (the source: ForjaRepFindSource).
@@ -634,12 +735,14 @@ private:
 		bool preserve_scale = false, GSTextureCache::Source* src = nullptr, GSTextureCache::Target* ds = nullptr, int offset = -1);
 
 public:
+	/// in_hand: the draw's other target, already found. It can be in the same place (FBP = ZBP), and it is never deleted to make room (589 in the app).
 	Target* CreateTarget(GIFRegTEX0 TEX0, const GSVector2i& size, const GSVector2i& valid_size, float scale, int type, bool used = true,
 		u32 fbmask = 0, bool is_frame = false, bool preload = GSConfig.PreloadFrameWithGSData, bool preserve_target = true,
-		const GSVector4i draw_rc = GSVector4i::zero(), GSTextureCache::Source* src = nullptr);
+		const GSVector4i draw_rc = GSVector4i::zero(), GSTextureCache::Source* src = nullptr, const Target* in_hand = nullptr);
 
 	Target* LookupDisplayTarget(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, bool is_feedback);
 
+	/// ds: the draw's other target, already found (the colour one when it is the depth that is looked up): never deleted here (589 in the app).
 	Target* LookupDrawTarget(GIFRegTEX0 TEX0, const GSVector2i& size, float scale, int type, bool used = true, u32 fbmask = 0,
 		bool preload = GSConfig.PreloadFrameWithGSData, bool preserve_rgb = true, bool preserve_alpha = true,
 		const GSVector4i draw_rc = GSVector4i::zero(), bool is_shuffle = false, bool possible_clear = false, bool preserve_scale = false, GSTextureCache::Source* src = nullptr, GSTextureCache::Target* ds = nullptr, int offset = -1);

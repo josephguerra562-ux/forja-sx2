@@ -40,6 +40,9 @@ std::unique_ptr<GSTextureCache> g_texture_cache;
 
 static u8* s_unswizzle_buffer;
 
+static u64 ForjaTagNames(u64 h, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GSVector2i& lod, u32* last); // 579
+static u64 ForjaTagRealHash(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GSVector2i& lod);
+
 /// List of candidates for purging when the hash cache gets too large.
 static std::vector<std::pair<GSTextureCache::HashCacheMap::iterator, s32>> s_hash_cache_purge_list;
 
@@ -142,6 +145,7 @@ void GSTextureCache::RemoveAll(bool sources, bool targets, bool hash_cache)
 	ForjaRepBump(ForjaGsRepeat::BumpDelete); // 322 in the app
 	InvalidateTemporaryZ();
 
+	ForjaTagClear(); // 579
 	if (sources || targets)
 	{
 		m_src.RemoveAll();
@@ -1420,6 +1424,8 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 	// Region textures might be placed in a different page, so check that first.
 	const u32 lookup_page = TEX0.TBP0 >> 5;
 	const bool is_fixed_tex0 = region.IsFixedTEX0(1 << TEX0.TW, 1 << TEX0.TH);
+	if (region.bits != 0)
+		ForjaTagForRegion(TEX0, compare_lod); // 579
 	if (region.GetMinX() != 0 || region.GetMinY() != 0)
 	{
 		const GSOffset offset(psm_s.info, TEX0.TBP0, TEX0.TBW, TEX0.PSM);
@@ -1429,6 +1435,9 @@ GSTextureCache::Source* GSTextureCache::LookupSource(const bool is_color, const 
 	}
 	if (!src)
 		src = FindSourceInMap(TEX0, TEXA, psm_s, clut, gpu_clut, compare_lod, region, is_fixed_tex0, m_src.m_map[lookup_page], CLAMP, r);
+	m_forja_tags->make = 0;
+	if (!src && !gpu_clut)
+		src = ForjaTagFind(TEX0, TEXA, CLAMP, region, compare_lod); // 579
 
 	if (src && src->m_from_target && GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::MergeTargets && GSLocalMemory::GetUnwrappedEndBlockAddress(TEX0.TBP0, TEX0.TBW, TEX0.PSM, r) > src->m_from_target->m_end_block)
 	{
@@ -2549,7 +2558,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 					if ((!(valid_mask & GSUtil::GetChannelMask(TEX0.PSM)) || (!is_shuffle && TEX0.TBW < (t->m_TEX0.TBW / 2))) || 
 						(!is_shuffle && GSLocalMemory::m_psm[t->m_TEX0.PSM].bpp != GSLocalMemory::m_psm[TEX0.PSM].bpp))
 					{
-						if (!preserve_rgb && !preserve_alpha && (!src || src->m_from_target != t) && (valid_mask & GSUtil::GetChannelMask(TEX0.PSM)))
+						if (t != ds && !preserve_rgb && !preserve_alpha && (!src || src->m_from_target != t) && (valid_mask & GSUtil::GetChannelMask(TEX0.PSM))) // (589: not the one the draw has)
 						{
 							InvalidateSourcesFromTarget(t);
 							i = list->erase(i);
@@ -2637,7 +2646,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 
 					break;
 				}
-				else if (!(src && src->m_from_target == t))
+				else if (t != ds && !(src && src->m_from_target == t)) // (589)
 				{
 					GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to change in target", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
 					InvalidateSourcesFromTarget(t);
@@ -2686,7 +2695,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 					if (!is_shuffle && (ds && offset == 0 && (t->m_valid.w >= 896) && ((((t->m_end_block + 1) - t->m_TEX0.TBP0) >> 1) + t->m_TEX0.TBP0) <= bp))
 					{
 						const u32 local_offset = (((bp - t->m_TEX0.TBP0) >> 5) / std::max(t->m_TEX0.TBW, 1U)) * s_psm.pgs.y;
-						if ((new_dst = CreateTarget(TEX0, GSVector2i(t->m_valid.z, t->m_valid.w - local_offset), GSVector2i(t->m_valid.z, t->m_valid.w - local_offset), rescaler.m_scale, type, true, fbmask, false, false, preserve_rgb || preserve_alpha, GSVector4i::zero(), src)))
+						if ((new_dst = CreateTarget(TEX0, GSVector2i(t->m_valid.z, t->m_valid.w - local_offset), GSVector2i(t->m_valid.z, t->m_valid.w - local_offset), rescaler.m_scale, type, true, fbmask, false, false, preserve_rgb || preserve_alpha, GSVector4i::zero(), src, ds)))
 							new_dst->m_32_bits_fmt |= (psm_s.bpp != 16);
 
 						break;
@@ -2728,7 +2737,7 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 						}
 						else
 						{
-							if (iteration == 0)
+							if (iteration == 0 && !(src && src->m_from_target == t)) // (589: nor the one the draw's texture comes from)
 							{
 								GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to change in target", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
 								InvalidateSourcesFromTarget(t);
@@ -2754,6 +2763,11 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 
 					if (!is_shuffle && !dirty_rect.rempty() && (!preserve_alpha && !preserve_rgb) && (GSState::s_n - 3) > t->m_last_draw)
 					{
+						if (t == ds || (src && src->m_from_target == t)) // 589
+						{
+							i++;
+							continue;
+						}
 						GL_INS("TC: Deleting RT BP 0x%x BW %d PSM %s due to dirty areas not preserved (Likely change in target)", t->m_TEX0.TBP0, t->m_TEX0.TBW, GSUtil::GetPSMName(t->m_TEX0.PSM));
 						InvalidateSourcesFromTarget(t);
 						i = list->erase(i);
@@ -2828,12 +2842,9 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 				if (!is_shuffle && (!ds || (ds != t)) &&
 					t->m_TEX0.TBW != TEX0.TBW && TEX0.TBW != 1 && !preserve_rgb && min_rect.w > GSLocalMemory::m_psm[t->m_TEX0.PSM].pgs.y)
 				{
-					if (src && src->m_target && src->m_from_target == t && src->m_target_direct)
-					{
-						src->m_target_direct = false;
-						src->m_shared_texture = false;
-						t->m_texture = nullptr;
-					}
+					// 589 in the app: the draw's texture comes from it. It stays until the draw ends: the source could go with it, and it is read all the way.
+					if (src && src->m_from_target == t)
+						continue;
 
 					GL_CACHE("TC: Deleting Z draw %d", GSState::s_n);
 					InvalidateSourcesFromTarget(t);
@@ -2865,14 +2876,10 @@ GSTextureCache::Target* GSTextureCache::LookupDrawTarget(GIFRegTEX0 TEX0, const 
 					// Probably an old target, get rid of it.
 					if (remove_target)
 					{
-						// DT Racer hits this path and causes a crash when RT in RT is disabled,
-						// so let's make sure source and target texture isn't linked/shared before deleting the target.
-						if (src && src->m_target && src->m_from_target == t && src->m_target_direct)
-						{
-							src->m_target_direct = false;
-							src->m_shared_texture = false;
-							t->m_texture = nullptr;
-						}
+						// 589 in the app: the draw has it in its hands, as its other target (FBP = ZBP with sizes of pixel that don't match) or
+						// as where its texture comes from (DT Racer).
+						if (t == ds || (src && src->m_from_target == t))
+							continue;
 
 						InvalidateSourcesFromTarget(t);
 						i = rev_list.erase(i);
@@ -3300,7 +3307,7 @@ GSTextureCache::Target* GSTextureCache::ProcessTargetAfterLookup(RescaleHelper& 
 
 			std::swap(dst->m_texture, tex);
 			PreloadTarget(TEX0, size, GSVector2i(dst->m_valid.z, dst->m_valid.w), is_frame, preload,
-				preserve_target, draw_rect, dst, src);
+				preserve_target, draw_rect, dst, src, ds);
 			g_gs_device->StretchRectAutoMask(tex, GSVector4::cxpr(0.0f, 0.0f, 1.0f, 1.0f), dst->m_texture,
 				GSVector4(dst->m_texture->GetRect()), false, false, false, true);
 			g_gs_device->Recycle(tex);
@@ -3358,7 +3365,7 @@ GSTextureCache::Target* GSTextureCache::ProcessTargetAfterLookup(RescaleHelper& 
 }
 
 GSTextureCache::Target* GSTextureCache::CreateTarget(GIFRegTEX0 TEX0, const GSVector2i& size, const GSVector2i& valid_size, float scale, int type,
-	bool used, u32 fbmask, bool is_frame, bool preload, bool preserve_target, const GSVector4i draw_rect, GSTextureCache::Source* src)
+	bool used, u32 fbmask, bool is_frame, bool preload, bool preserve_target, const GSVector4i draw_rect, GSTextureCache::Source* src, const Target* in_hand)
 {
 	if (type == DepthStencil)
 	{
@@ -3378,7 +3385,7 @@ GSTextureCache::Target* GSTextureCache::CreateTarget(GIFRegTEX0 TEX0, const GSVe
 	if (!dst) [[unlikely]]
 		return nullptr;
 
-	const bool was_clear = PreloadTarget(TEX0, size, valid_size, is_frame, preload, preserve_target, draw_rect, dst, src);
+	const bool was_clear = PreloadTarget(TEX0, size, valid_size, is_frame, preload, preserve_target, draw_rect, dst, src, in_hand);
 
 	dst->m_is_frame = is_frame;
 
@@ -3469,7 +3476,7 @@ GSTextureCache::Target* GSTextureCache::CreateTarget(GIFRegTEX0 TEX0, const GSVe
 }
 
 bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, const GSVector2i& valid_size, bool is_frame,
-	bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src)
+	bool preload, bool preserve_target, const GSVector4i draw_rect, Target* dst, GSTextureCache::Source* src, const Target* in_hand)
 {
 	const GSLocalMemory::psm_t& psm_s = GSLocalMemory::m_psm[TEX0.PSM];
 	const bool supported_fmt = !GSConfig.UserHacks_DisableDepthSupport || psm_s.depth == 0;
@@ -3653,6 +3660,11 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 				{
 					if (old_dst->m_TEX0.TBP0 == dst->m_TEX0.TBP0 && dst_end_block >= old_dst->m_end_block && (!src || !src->m_target || src->m_from_target != old_dst))
 					{
+						if (old_dst == in_hand) // 589 in the app: the depth of the draw this new colour is for
+						{
+							i++;
+							continue;
+						}
 						InvalidateSourcesFromTarget(old_dst);
 						i = list.erase(j);
 						delete old_dst;
@@ -3701,6 +3713,12 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 					continue;
 				}
 
+				if (old_dst == in_hand) // 589 (a depth target can have a colour format, after a shuffle): what follows can end deleting it
+				{
+					i++;
+					continue;
+				}
+
 				const int page_diff = std::abs(static_cast<int>(old_dst->m_TEX0.TBP0 - dst->m_TEX0.TBP0)) >> 5;
 				const u32 new_buffer_width = std::max(1U, dst->m_TEX0.TBW);
 
@@ -3722,7 +3740,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 						{
 							const int new_height = block_diff / (GS_BLOCKS_PER_PAGE * old_pages_wide) * psm_s.pgs.y;
 							old_dst->m_valid = old_dst->m_valid.rintersect(GSVector4i(0, 0, old_dst->GetUnscaledWidth(), new_height));
-							if (old_dst->m_valid.rempty())
+							if (old_dst->m_valid.rempty() && !(src && src->m_from_target == old_dst)) // (589)
 							{
 								InvalidateSourcesFromTarget(old_dst);
 								i = list.erase(j);
@@ -3733,7 +3751,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 					}
 
 					// Check if this got messed with at some point, if it did just nuke it.
-					if (!preserve_target && old_dst->m_age > 0)
+					if (!preserve_target && old_dst->m_age > 0 && !(src && src->m_from_target == old_dst)) // (589)
 					{
 						InvalidateSourcesFromTarget(old_dst);
 						i = list.erase(j);
@@ -3752,6 +3770,11 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 				const u32 horizontal_page_offset_end = horizontal_page_offset_start + (draw_rect.width() / psm_s.pgs.x);
 				if (horizontal_page_offset_start > 0 && horizontal_page_offset_end > new_buffer_width && !old_dst->m_dirty.empty())
 				{
+					if (src && src->m_from_target == old_dst) // 589 in the app: where the draw's texture comes from
+					{
+						i++;
+						continue;
+					}
 					InvalidateSourcesFromTarget(old_dst);
 					i = list.erase(j);
 					delete old_dst;
@@ -3995,7 +4018,7 @@ bool GSTextureCache::PreloadTarget(GIFRegTEX0 TEX0, const GSVector2i& size, cons
 							}
 						}
 						
-						if (delete_target)
+						if (delete_target && old_dst != in_hand) // (589)
 						{
 							if (src && src->m_target && src->m_from_target == old_dst)
 							{
@@ -4814,17 +4837,19 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 	// Get the bounds that we're invalidating in blocks, so we can remove any targets which are completely contained.
 	// Unfortunately sometimes the draw rect is incorrect, and since the end block gets the rect -1, it'll underflow,
 	// so we need to prevent that from happening. Just make it a single block in that case, and hope for the best.
-	const u32 start_bp = GSLocalMemory::GetStartBlockAddress(off.bp(), off.bw(), off.psm(), rect);
+	const u32 start_bp = (!target || rect.rempty()) ? GSLocalMemory::GetStartBlockAddress(off.bp(), off.bw(), off.psm(), rect) : 0;
 	const u32 end_bp = rect.rempty() ? start_bp : GSLocalMemory::GetUnwrappedEndBlockAddress(off.bp(), off.bw(), off.psm(), rect);
 
 	if (!target)
 	{
 		const int pages = (end_bp + ((1<<5)-1) - start_bp) >> 5;
+		bool forja_used = false; // 579
 		// Remove Source that have same BP as the render target (color&dss)
 		/// rendering will dirty the copy
 		for (int pgs = 0; pgs < pages; pgs++)
 		{
 			const u32 forja_page = ((bp >> 5) + pgs) & 0x1ff;
+			forja_used |= m_forja_tags->used[forja_page] != 0;
 			auto& list = m_src.m_map[forja_page];
 			if (m_src.Any(forja_page)) // 385 in the app
 			for (auto i = list.begin(); i != list.end();)
@@ -4840,6 +4865,8 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 			}
 
 			const u32 bbp = bp + bw * 0x10;
+			if (pgs == 0 && bw >= 16 && bbp < 16384)
+				forja_used |= m_forja_tags->used[bbp >> 5] != 0;
 			if (pgs == 0 && bw >= 16 && bbp < 16384 && m_src.Any(bbp >> 5)) // 385 in the app: the same list every time round, once
 			{
 				// Detect half of the render target (fix snow engine game)
@@ -4858,6 +4885,11 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 				}
 			}
 		}
+		if (forja_used)
+		{
+			ForjaTags& f = *m_forja_tags;
+			f.draws[f.draws_n++ & 15] = {++f.stamp, start_bp, end_bp, (pages > 0 && bw >= 16) ? bp + bw * 0x10 : ~0u, psm, bp >> 5, static_cast<u32>(pages)};
+		}
 	}
 
 	bool found = false;
@@ -4866,6 +4898,7 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 	GSVector4i r = rect;
 
 	off.loopPages(rect, [this, &rect, bp, bw, psm, &found](u32 page) {
+		m_forja_tags->Drop(page); // 579
 		if (!m_src.Any(page)) // 385 in the app
 			return;
 		auto& list = m_src.m_map[page];
@@ -4931,7 +4964,14 @@ void GSTextureCache::InvalidateVideoMem(const GSOffset& off, const GSVector4i& r
 
 	if (!target)
 		return;
-
+	// 579: the loops below, over all the targets, have nothing to do for one that isn't in these pages
+	if (bp <= end_bp && end_bp < GS_MAX_BLOCKS && ForjaNoTargets(bp / GS_BLOCKS_PER_PAGE, end_bp / GS_BLOCKS_PER_PAGE) &&
+		ForjaSubidas::On())
+	{
+		if ((++m_forja_tags->turn & 255) != 0)
+			return;
+		ForjaSubidas::Checked(ForjaNoTargetsLook(bp / GS_BLOCKS_PER_PAGE, end_bp / GS_BLOCKS_PER_PAGE));
+	}
 
 	RGBAMask rgba;
 	rgba._u32 = GSUtil::GetChannelMask(psm);
@@ -6014,6 +6054,7 @@ static_assert(sizeof(GSTextureCache::s_forja_rep_bumps) == sizeof(g_forja_rep_ep
 // 445 in the app: see GSTextureCache.h.
 void GSTextureCache::ForjaRepEndMoved()
 {
+	s_forja_where++; // 579
 	if (GSConfig.UserHacks_TextureInsideRt >= GSTextureInRtMode::InsideTargets)
 		ForjaRepBump(ForjaGsRepeat::BumpResize);
 }
@@ -6078,6 +6119,8 @@ GSTextureCache::Source* GSTextureCache::ForjaRepFindSource(const GIFRegTEX0& TEX
 	u32 pages[2] = {lookup_page, lookup_page};
 	int n = 1;
 	found = ForjaRepNone;
+	if (region.bits != 0)
+		ForjaTagForRegion(TEX0, lod); // 579
 	if (region.GetMinX() != 0 || region.GetMinY() != 0)
 	{
 		const GSOffset offset(psm_s.info, TEX0.TBP0, TEX0.TBW, TEX0.PSM);
@@ -6145,6 +6188,12 @@ GSTextureCache::Source* GSTextureCache::ForjaRepFindSource(const GIFRegTEX0& TEX
 			return s;
 		}
 	}
+	if (Source* const s = ForjaTagFind(TEX0, TEXA, CLAMP, region, lod)) // 579
+	{
+		found = ForjaRepUsable;
+		return s;
+	}
+	m_forja_tags->make = 0;
 	return nullptr;
 }
 
@@ -6155,7 +6204,7 @@ bool GSTextureCache::ForjaRepNoSources(u32 first_page, u32 pages)
 		pages = GS_MAX_PAGES;
 	for (u32 i = 0; i < pages; i++)
 	{
-		if (m_src.Any((first_page + i) % GS_MAX_PAGES))
+		if (m_src.Any((first_page + i) % GS_MAX_PAGES) || m_forja_tags->used[(first_page + i) % GS_MAX_PAGES])
 			return false;
 	}
 	for (u32 i = 0; i < pages; i++)
@@ -6288,6 +6337,8 @@ void GSTextureCache::ReplaceSourceTexture(Source* s, GSTexture* new_texture, flo
 {
 	ForjaRepBump(ForjaGsRepeat::BumpSwap); // 322 in the app
 	pxAssert(!hc_entry || !new_texture_is_shared);
+	if (s->m_forja_slot >= 0)
+		ForjaTagRelease(s); // 579: it isn't its memory's texture any more
 
 	if (s->m_from_hash_cache)
 	{
@@ -6327,6 +6378,7 @@ void GSTextureCache::IncAge()
 		if (++s->m_age > ((!s->m_from_hash_cache && s->CanPreload()) ? max_preload_age : max_age))
 			m_src.RemoveAt(s);
 	}
+	ForjaTagAge(); // 579
 
 	AgeHashCache();
 
@@ -6395,6 +6447,9 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 	ForjaGsTime::NoteSourceCreated(); // "GS en la grafica" meter
 	const GSLocalMemory::psm_t& psm = GSLocalMemory::m_psm[TEX0.PSM];
 	Source* src = new Source(TEX0, TEXA);
+	u64 forja_tag = std::exchange(m_forja_tags->make, 0); // 579: what to keep it with
+	if (m_forja_tags->make_tex0 != TEX0.U64 || dst)
+		forja_tag = 0;
 
 	// For debugging, we have an option to force copies instead of sampling the target directly.
 	static constexpr bool force_target_copy = false;
@@ -7016,7 +7071,9 @@ GSTextureCache::Source* GSTextureCache::CreateSource(const GIFRegTEX0& TEX0, con
 	if (src != m_temporary_source)
 	{
 		src->SetPages();
-		m_src.Add(src, TEX0);
+		// 579. One with its palette apart serves for all of them.
+		if (forja_tag == 0 || !src->m_from_hash_cache || src->m_region.bits != 0 || src->m_palette || !ForjaTagKeep(src, forja_tag))
+			m_src.Add(src, TEX0);
 	}
 
 	return src;
@@ -7088,6 +7145,7 @@ GSTextureCache::Source* GSTextureCache::CreateMergedSource(GIFRegTEX0 TEX0, GIFR
 
 		const GSVector4i rect(
 			dst_x, dst_y, std::min(dst_x + page_width, tex_width), std::min(dst_y + page_height, tex_height));
+		ForjaSubidas::Need(lm_off, rect); // 590
 
 		if (lmtex_mapped)
 		{
@@ -7342,6 +7400,7 @@ GSTextureCache::HashCacheEntry* GSTextureCache::LookupHashCache(const GIFRegTEX0
 	// need the hash either for replacing, dumping or caching.
 	// if dumping/replacing is on, we compute the clut hash regardless, since replacements aren't indexed
 	HashCacheKey key{HashCacheKey::Create(TEX0, TEXA, (dump || replace || !paltex) ? clut : nullptr, lod, region)};
+	m_forja_tags->make_hash = key.TEX0Hash; // 579
 
 	// handle dumping first, this is mostly isolated.
 	if (dump)
@@ -8137,6 +8196,7 @@ void GSTextureCache::Source::Flush(u32 count, int layer, const GSOffset& off)
 	for (u32 i = 0; i < count; i++)
 	{
 		const GSVector4i r(m_write.rect[i]);
+		ForjaSubidas::Need(off, r); // 590
 
 		// if update rect lies to the left/above of the region rectangle, or extends past the texture bounds, we can't use a direct map
 		if (((r > tex_r).mask() & 0xff00) == 0 && ((tex_r > r).mask() & 0x00ff) == 0)
@@ -8370,6 +8430,7 @@ void GSTextureCache::Target::Update(bool cannot_scale)
 
 		const GSVector4i read_r = m_dirty.GetDirtyRect(i, m_TEX0, total_rect, true);
 		const GSVector4i t_r(read_r - t_offset);
+		ForjaSubidas::Need(off, read_r); // 590
 		if (mapped)
 		{
 			if (((m_TEX0.PSM & 0xf) != PSMCT24 || m_valid_alpha_high || m_valid_alpha_low) && m_dirty[i].rgba.c.a && bpp >= 16)
@@ -8730,6 +8791,16 @@ void GSTextureCache::SourceMap::SwapTexture(GSTexture* old_tex, GSTexture* new_t
 {
 	ForjaRepBump(ForjaGsRepeat::BumpSwap); // 322 in the app
 	for (auto s : m_surfaces)
+	{
+		if (s->m_texture == old_tex)
+			s->m_texture = new_tex;
+	}
+	for (ForjaTagged& e : g_texture_cache->m_forja_tags->kept) // 579
+	{
+		if (e.s && e.s->m_texture == old_tex)
+			e.s->m_texture = e.texture = new_tex;
+	}
+	for (Source* s : g_texture_cache->m_forja_tags->dead)
 	{
 		if (s->m_texture == old_tex)
 			s->m_texture = new_tex;
@@ -9454,6 +9525,7 @@ static void HashTextureLevel(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, GST
 	const GSVector4i block_rect(rect.ralign<Align_Outside>(bs));
 	GSLocalMemory& mem = g_gs_renderer->m_mem;
 	const GSOffset off = mem.GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM);
+	ForjaSubidas::Need(off, block_rect); // 590
 
 	// For textures which are smaller than the block size, we expand and then hash.
 	// This is because otherwise we get the padding bytes, which can be random junk.
@@ -9527,6 +9599,7 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 	const GSVector4i rect(region.GetRect(tw, th));
 	const GSVector4i block_rect(rect.ralign<Align_Outside>(bs));
 	const GSOffset off(mem.GetOffset(TEX0.TBP0, TEX0.TBW, TEX0.PSM));
+	ForjaSubidas::Need(off, block_rect); // 590
 	const int read_width = block_rect.width();
 	u32 pitch = static_cast<u32>(read_width) * sizeof(u32);
 	GSLocalMemory::readTexture rtx = psm.rtx;
@@ -9581,6 +9654,340 @@ void GSTextureCache::PreloadTexture(const GIFRegTEX0& TEX0, const GIFRegTEXA& TE
 	}
 }
 
+// ---------------------------------------------------------------------------------------------------------------------------------
+//  579 in the app, "Subidas por contenido" (GS/ForjaSubidas.h, GSTextureCache.h)
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The names of a texture's blocks, all its levels; 0 if some isn't known.
+static u64 ForjaTagNames(u64 h, const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GSVector2i& lod, u32* last)
+{
+	if (!ForjaSubidas::On())
+		return 0;
+	h = ForjaSubidas::Level(h, TEX0, TEXA, last);
+	for (int i = lod.x + 1; h != 0 && i <= lod.y; i++)
+		h = ForjaSubidas::Level(h, GIFRegTEX0{g_gs_renderer->GetTex0Layer(i)}, TEXA, nullptr);
+	return h;
+}
+
+void GSTextureCache::ForjaDeleteSource(Source* s) // as SourceMap::RemoveAt
+{
+	if (s->m_from_hash_cache && (--s->m_from_hash_cache->refcount) == 0)
+		s->m_from_hash_cache->age = 0;
+	delete s;
+}
+
+bool GSTextureCache::ForjaNoTargetsLook(u32 first_page, u32 last_page) const
+{
+	const u32 first = first_page * GS_BLOCKS_PER_PAGE, last = last_page * GS_BLOCKS_PER_PAGE + (GS_BLOCKS_PER_PAGE - 1);
+	for (int type = 0; type < 2; type++)
+	{
+		for (const Target* t : m_dst[type])
+		{
+			const u32 end = t->UnwrappedEndBlock();
+			if ((t->m_TEX0.TBP0 <= last && first <= end) || (end >= GS_MAX_BLOCKS && first + GS_MAX_BLOCKS <= end))
+				return false;
+		}
+	}
+	return true;
+}
+
+__fi bool GSTextureCache::ForjaNoTargets(u32 first_page, u32 last_page)
+{
+	ForjaTags& f = *m_forja_tags;
+	if (f.where != s_forja_where)
+	{
+		f.where = s_forja_where;
+		std::memset(f.target_pages, 0, sizeof(f.target_pages));
+		for (int type = 0; type < 2; type++)
+		{
+			for (const Target* t : m_dst[type])
+			{
+				const u32 end = std::min(t->UnwrappedEndBlock() / GS_BLOCKS_PER_PAGE, t->m_TEX0.TBP0 / GS_BLOCKS_PER_PAGE + GS_MAX_PAGES - 1);
+				for (u32 page = t->m_TEX0.TBP0 / GS_BLOCKS_PER_PAGE; page <= end; page++)
+					f.target_pages[(page & (GS_MAX_PAGES - 1)) >> 6] |= 1ull << (page & 63);
+			}
+		}
+	}
+	u64 any = 0;
+	for (u32 page = first_page; page <= last_page; page++)
+		any |= f.target_pages[page >> 6] >> (page & 63);
+	return (any & 1) == 0;
+}
+
+// From now on it's the Source of these registers, until something drops one of its pages: what SourceMap::Add did.
+GSTextureCache::Source* GSTextureCache::ForjaTagUse(u32 slot, u64 recent_key)
+{
+	ForjaTags& f = *m_forja_tags;
+	ForjaTagged& e = f.kept[slot];
+	e.seen = f.frame;
+	e.recent = static_cast<u32>(recent_key) & (ForjaTags::kRecent - 1);
+	ForjaRecent& r = f.recent[e.recent];
+	if (r.s && r.s != e.s)
+		f.kept[r.s->m_forja_slot].seen = std::max(f.kept[r.s->m_forja_slot].seen, r.seen);
+	r = {recent_key, e.s, f.stamp, f.frame, e.first, e.last};
+	u32 watched = 0; // 330 in the app: a page "Dibujo repetido" had seen empty
+	for (u32 p = e.first; p <= e.last; p++)
+	{
+		f.used[p] = 1;
+		watched |= s_forja_rep_page[p];
+	}
+	if (watched != 0)
+	{
+		std::memset(s_forja_rep_page, 0, sizeof(s_forja_rep_page));
+		s_forja_rep_page_gen++;
+	}
+	return e.s;
+}
+
+u64 GSTextureCache::ForjaTagKey(const GIFRegTEX0& TEX0, const GSVector2i& lod)
+{
+	const u32 pal = GSLocalMemory::m_psm[TEX0.PSM].pal;
+	const u64 key = ForjaSubidas::Mix(TEX0.U64 & 0x3FFFFFFFFull, static_cast<u32>(lod.x) | static_cast<u64>(static_cast<u32>(lod.y)) << 32); // up to TH
+	return pal > 0 ? ForjaSubidas::Mix(key, g_gs_renderer->m_mem.m_clut.ForjaHash(pal)) : key;
+}
+
+// The one last found with this key, if nothing has been written or drawn in its pages since.
+__fi GSTextureCache::ForjaRecent* GSTextureCache::ForjaTagRecent(u64 key)
+{
+	ForjaTags& f = *m_forja_tags;
+	ForjaRecent& r = f.recent[key & (ForjaTags::kRecent - 1)];
+	if (r.key != key || !r.s || f.frame - r.seen > 3) // IncAge's
+		return nullptr;
+	u64 dropped = 0;
+	for (u32 p = r.first; p <= r.last; p++)
+		dropped = std::max(dropped, f.page[p]);
+	if (dropped > r.stamp)
+		return nullptr;
+	if (f.draws_n != 0 && f.draws[(f.draws_n - 1) & 15].stamp > r.stamp) // InvalidateVideoMem's first part
+	{
+		const Source& s = *r.s;
+		for (u32 i = 1;; i++)
+		{
+			const ForjaDraw& d = f.draws[(f.draws_n - i) & 15];
+			if (i > std::min(f.draws_n, 16u) || d.stamp <= r.stamp)
+			{
+				if (i > 16)
+					return nullptr; // there may have been more
+				break;
+			}
+			const bool listed = ((r.first - d.page) & (GS_MAX_PAGES - 1)) < d.pages || ((d.page - r.first) & (GS_MAX_PAGES - 1)) <= static_cast<u32>(r.last - r.first);
+			if ((listed && GSUtil::HasSharedBits(d.psm, s.m_TEX0.PSM) && d.end > s.m_TEX0.TBP0 && d.start < s.UnwrappedEndBlock()) ||
+				GSUtil::HasSharedBits(d.half, d.psm, s.m_TEX0.TBP0, s.m_TEX0.PSM))
+				return nullptr;
+		}
+		r.stamp = f.stamp;
+	}
+	return &r;
+}
+
+// Not the 16 bits ones: a draw that looks like a shuffle reads them another way (LookupSource).
+static __fi bool ForjaTagFormat(u32 psm)
+{
+	return psm == PSMT8 || psm == PSMT4 || psm == PSMCT32;
+}
+
+// A lookup with a region takes the whole texture too, if it's in the lists, and leaves one that a draw of the whole can take
+// (FindSourceInMap): this one goes there, so that their order says which.
+void GSTextureCache::ForjaTagForRegion(const GIFRegTEX0& TEX0, const GSVector2i& lod)
+{
+	if (m_forja_tags->count == 0 || !ForjaTagFormat(TEX0.PSM))
+		return;
+	if (ForjaRecent* const r = ForjaTagRecent(ForjaTagKey(TEX0, lod)))
+		ForjaTagRelease(r->s);
+}
+
+GSTextureCache::Source* GSTextureCache::ForjaTagFind(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP,
+	const SourceRegion& region, const GSVector2i& lod)
+{
+	ForjaTags& f = *m_forja_tags;
+	f.make = 0;
+	if (region.bits != 0 || !ForjaTagFormat(TEX0.PSM) || !ForjaSubidas::On() ||
+		GSConfig.LoadTextureReplacements || GSConfig.DumpReplaceableTextures)
+		return nullptr;
+	const u64 key = ForjaTagKey(TEX0, lod);
+	if (ForjaRecent* const r = ForjaTagRecent(key))
+	{
+		ForjaSubidas::s_count.same++;
+		r->seen = f.frame;
+		return r->s;
+	}
+	u32 last = 0;
+	const u64 tag = ForjaTagNames(key, TEX0, TEXA, lod, &last);
+	if (tag == 0)
+		return nullptr;
+	// What LookupSource and CreateSource would look at before the memory: a target there, this draw's own memory, and the size of an upload
+	// in the texture's own format.
+	const u32 first = TEX0.TBP0 / GS_BLOCKS_PER_PAGE;
+	GSRendererHW* const hw = GSRendererHW::GetInstance();
+	if (!ForjaNoTargets(first, last) || TEX0.TBP0 == hw->GetCachedCtx()->FRAME.Block() || TEX0.TBP0 == hw->GetCachedCtx()->ZBUF.Block())
+		return nullptr;
+	if (CLAMP.WMS == CLAMP_CLAMP && CLAMP.WMT == CLAMP_CLAMP && !hw->m_draw_transfers.empty())
+	{
+		const u64 last_draw = hw->m_draw_transfers.back().draw;
+		for (auto it = hw->m_draw_transfers.rbegin(); it != hw->m_draw_transfers.rend() && last_draw - it->draw <= 10; ++it)
+		{
+			if (it->blit.DBP == TEX0.TBP0 && it->blit.DBW == TEX0.TBW && it->blit.DPSM == TEX0.PSM)
+				return nullptr;
+		}
+	}
+	if (m_src.Any(first)) // one with a region, that some draw could take for this one or the other way round: both in the lists, in their order
+	{
+		for (const Source* s : m_src.m_map[first])
+		{
+			if (s->m_region.bits != 0 && ((TEX0.U64 ^ s->m_TEX0.U64) & 0x3FFFFFFFFull) == 0)
+				return nullptr;
+		}
+	}
+	for (u32 way = 0; way < 2; way++)
+	{
+		const u32 slot = (static_cast<u32>(tag >> 8) & (ForjaTags::kKept - 1)) ^ way;
+		ForjaTagged& e = f.kept[slot];
+		if (e.key != tag)
+			continue;
+		if (e.s->m_target || e.s->m_texture != e.texture) [[unlikely]] // some draw made it something else
+		{
+			ForjaTagFree(e, false);
+			break;
+		}
+		if (ForjaSubidas::s_count.checked < 4096 || (++f.turn & 255) == 0) [[unlikely]]
+		{
+			ForjaSubidas::Checked(ForjaTagRealHash(TEX0, TEXA, lod) == e.hash && ForjaNoTargetsLook(first, last));
+			if (!ForjaSubidas::On())
+				return nullptr;
+		}
+		ForjaSubidas::s_count.revived++;
+		g_orbis_tcstat.hc_lookup++; // ForjaFullTextures counts them
+		e.s->m_TEX0 = TEX0;
+		e.s->m_TEXA = TEXA;
+		return ForjaTagUse(slot, key);
+	}
+	f.make = tag;
+	f.make_recent = key;
+	f.make_tex0 = TEX0.U64;
+	return nullptr;
+}
+
+u64 GSTextureCache::ForjaTagKeyOf(const Source* src) const
+{
+	const ForjaTags& f = *m_forja_tags;
+	if (src->m_forja_slot < 0 || !ForjaSubidas::On() || GSConfig.LoadTextureReplacements || GSConfig.DumpReplaceableTextures)
+		return 0;
+	const ForjaRecent& r = f.recent[f.kept[src->m_forja_slot].recent];
+	return r.s == src ? r.key : 0;
+}
+
+GSTextureCache::Source* GSTextureCache::ForjaTagAgain(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GIFRegCLAMP& CLAMP, const GSVector2i& lod, u64 key)
+{
+	if (m_src.Any(TEX0.TBP0 / GS_BLOCKS_PER_PAGE) || !ForjaSubidas::On()) // (in the lists: their order says which)
+		return nullptr;
+	ForjaRecent* const r = ForjaTagRecent(key);
+	if (!r)
+		return ForjaTagFind(TEX0, TEXA, CLAMP, SourceRegion(), lod);
+	m_forja_tags->make = 0;
+	ForjaSubidas::s_count.same++;
+	r->seen = m_forja_tags->frame;
+	return r->s;
+}
+
+// CreateSource's end, for the one ForjaTagFind didn't have. False: to the lists, as always.
+bool GSTextureCache::ForjaTagKeep(Source* s, u64 tag)
+{
+	ForjaTags& f = *m_forja_tags;
+	u32 first = GS_MAX_PAGES, last = 0, n = 0;
+	s->m_pages.loopPages([&](u32 page) {
+		first = std::min(first, page);
+		last = std::max(last, page);
+		n++;
+	});
+	if (n == 0 || last - first + 1 != n) // some page between them isn't its own
+		return false;
+	u32 slot = static_cast<u32>(tag >> 8) & (ForjaTags::kKept - 1);
+	if (f.kept[slot].s && (!f.kept[slot ^ 1].s || f.kept[slot ^ 1].seen < f.kept[slot].seen))
+		slot ^= 1;
+	ForjaTagFree(f.kept[slot], false);
+	f.kept[slot] = {tag, f.make_hash, s, s->m_texture, f.frame, static_cast<u32>(f.make_recent) & (ForjaTags::kRecent - 1),
+		static_cast<u16>(first), static_cast<u16>(last)};
+	f.count++;
+	s->m_forja_slot = static_cast<s32>(slot);
+	ForjaSubidas::s_count.made++;
+	ForjaTagUse(slot, f.make_recent);
+	return true;
+}
+
+void GSTextureCache::ForjaTagForget(ForjaTagged& e)
+{
+	ForjaRecent& r = m_forja_tags->recent[e.recent];
+	if (r.s == e.s)
+		r = {};
+	e = {};
+	m_forja_tags->count--;
+}
+
+void GSTextureCache::ForjaTagFree(ForjaTagged& e, bool now)
+{
+	Source* const s = e.s;
+	if (!s)
+		return;
+	ForjaTagForget(e);
+	s->m_forja_slot = -1;
+	if (now)
+		ForjaDeleteSource(s);
+	else
+		m_forja_tags->dead.push_back(s);
+}
+
+void GSTextureCache::ForjaTagRelease(Source* s)
+{
+	ForjaTagForget(m_forja_tags->kept[s->m_forja_slot]);
+	s->m_forja_slot = -1;
+	m_src.Add(s, s->m_TEX0);
+}
+
+// Once a frame (IncAge): the ones nobody has looked for in a while, an eighth of the table each time.
+void GSTextureCache::ForjaTagAge()
+{
+	ForjaTags& f = *m_forja_tags;
+	for (Source* s : f.dead)
+		ForjaDeleteSource(s);
+	f.dead.clear();
+	f.frame++;
+	if (f.count == 0)
+		return;
+	constexpr u32 n = ForjaTags::kKept / 8;
+	for (u32 i = (f.frame & 7) * n, end = i + n; i < end; i++)
+	{
+		ForjaTagged& e = f.kept[i];
+		if (!e.s)
+			continue;
+		if (f.recent[e.recent].s == e.s)
+			e.seen = std::max(e.seen, f.recent[e.recent].seen);
+		if (f.frame - e.seen > ForjaTags::kAge)
+			ForjaTagFree(e, true);
+	}
+}
+
+void GSTextureCache::ForjaTagClear()
+{
+	ForjaTags& f = *m_forja_tags;
+	for (ForjaTagged& e : f.kept)
+		ForjaTagFree(e, true);
+	for (Source* s : f.dead)
+		ForjaDeleteSource(s);
+	f.dead.clear();
+	f.make = 0;
+	std::memset(f.used, 0, sizeof(f.used));
+}
+
+// The TEX0Hash HashCacheKey::Create would work out from the memory.
+static u64 ForjaTagRealHash(const GIFRegTEX0& TEX0, const GIFRegTEXA& TEXA, const GSVector2i& lod)
+{
+	BlockHashState hash_st;
+	BlockHashReset(hash_st);
+	HashTextureLevel(TEX0, TEXA, GSTextureCache::SourceRegion{}, hash_st, s_unswizzle_buffer);
+	for (int i = lod.x + 1; i <= lod.y; i++)
+		HashTextureLevel(GIFRegTEX0{g_gs_renderer->GetTex0Layer(i)}, TEXA, GSTextureCache::SourceRegion{}, hash_st, s_unswizzle_buffer);
+	return FinishBlockHash(hash_st);
+}
+
 GSTextureCache::HashCacheKey::HashCacheKey()
 	: TEX0Hash(0)
 	, CLUTHash(0)
@@ -9602,6 +10009,18 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 	ret.region_width = static_cast<u16>(region.GetWidth());
 	ret.region_height = static_cast<u16>(region.GetHeight());
 
+	// 579 in the app: the blocks' names say which texture it is, and its hash was already taken when they were first seen.
+	ForjaTags& tags = *g_texture_cache->m_forja_tags;
+	const u64 names = region.bits == 0 ? ForjaTagNames(0, TEX0, TEXA, lod ? *lod : GSVector2i(0, 0), nullptr) : 0;
+	u64* const known = tags.hashes[(names >> 8) & (ForjaTags::kHashes - 1)];
+	const bool seen = names != 0 && known[0] == names;
+	if (seen && ForjaSubidas::s_count.checked >= 4096 && (++tags.turn & 255) != 0)
+	{
+		ForjaSubidas::s_count.hashes++;
+		ret.TEX0Hash = known[1];
+		return ret;
+	}
+
 	BlockHashState hash_st;
 	BlockHashReset(hash_st);
 
@@ -9622,6 +10041,13 @@ GSTextureCache::HashCacheKey GSTextureCache::HashCacheKey::Create(const GIFRegTE
 
 	ret.TEX0Hash = FinishBlockHash(hash_st);
 
+	if (seen)
+		ForjaSubidas::Checked(known[1] == ret.TEX0Hash);
+	else if (names != 0)
+	{
+		known[0] = names;
+		known[1] = ret.TEX0Hash;
+	}
 	return ret;
 }
 

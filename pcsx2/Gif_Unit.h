@@ -28,6 +28,14 @@ extern u32 g_forja_quick_checked, g_forja_quick_wrong;
 extern s32 g_forja_pend_read, g_forja_pend; // 381: PATH1's packets the VU thread hasn't told the MTGS yet (their bytes, how many)
 extern std::atomic<u64> g_forja_xgk_packets, g_forja_xgk_ad, g_forja_xgk_handler;
 
+// 581 in the app, "Anillo caliente": how much of PATH1's buffer the VU1's thread fills before it goes back to its start, if the GS thread is
+// near (0: always all of it, as before). ForjaBackMTVU.
+extern std::atomic<u32> g_forja_vu1_hot;
+extern u32 g_forja_vu1_hot_turns; // the VU thread's count
+// 582 in the app, "Pasos del VU1 pedidos antes" (1): what the VU thread waits for from memory and from other cores while it goes through a
+// list's steps: the steps themselves and all of an UNPACK's data asked for in time (MTVU.cpp, forja_tramo), and the packets' queue without a
+// look at the GS thread's index for each one. 0: as before.
+extern std::atomic<int> g_forja_vu1_pide;
 struct GS_Packet;
 extern void Gif_MTGS_Wait(bool isMTVU);
 // vk-285-124 (PS5 port): waits until a path's readAmount + extra is at most target (MTGS.cpp); false: wait the old way.
@@ -306,7 +314,8 @@ struct Gif_Path
 	__fi void ForjaFinishBatchMTVU()
 	{
 		g_forja_pend_read += gsPack.size + gsPack.readAmount;
-		while (!mtvu.gsPackQueue.push(gsPack))
+		const bool seen = g_forja_vu1_pide.load(std::memory_order_relaxed) != 0; // 582 in the app
+		while (!(seen ? mtvu.gsPackQueue.push_seen(gsPack) : mtvu.gsPackQueue.push(gsPack)))
 		{
 			ForjaFlushBatchMTVU();
 			_mm_pause();
@@ -377,8 +386,28 @@ struct Gif_Path
 		gsPack.offset = 0;
 	}
 
+	// 581 in the app, "Anillo caliente": the packets went round all of the buffer's 8 MB, so each of their lines came from memory for the VU1's
+	// thread and again for the GS thread. When a run starts and the GS thread is at most a quarter of the hot part behind, the next one goes to
+	// the start: while it keeps up they stay in the L2 that both cores share. If it falls behind afterwards, the buffer is filled up to its end as
+	// always; the start can only make this thread wait for that last quarter. The jump is told as RealignPacket does.
+	__fi void ForjaBackMTVU()
+	{
+		const u32 hot = g_forja_vu1_hot.load(std::memory_order_relaxed);
+		if (hot == 0 || curOffset < hot || gsPack.size != 0 || curSize != curOffset || curOffset >= buffLimit || g_forja_pend != 0 || !isMTVU())
+			return; // g_forja_pend: with a list's packets, once for each batch told: readAmount is on a line of the GS thread's
+		if (getReadAmount() > static_cast<s32>(hot / 4))
+			return;
+		gsPack.readAmount += buffLimit - curOffset;
+		curSize = 0;
+		curOffset = 0;
+		gsPack.offset = 0;
+		g_forja_vu1_hot_turns++;
+	}
+
 	void CopyGSPacketData(u8* pMem, u32 size, bool aligned = false)
 	{
+		if (!idx) // 581 in the app
+			ForjaBackMTVU();
 		if (curSize + size > buffSize)
 		{ // Move gsPack to front of buffer
 			GUNIT_LOG("CopyGSPacketData: Realigning packet!");
@@ -392,6 +421,11 @@ struct Gif_Path
 				break; // MTGS is reading in back of curOffset
 			if ((s32)buffLimit + readPos > (s32)curSize + (s32)size)
 				break;      // Enough free front space
+			// 589 in the app: nothing told is left to read, so only this run's own packet is in the buffer and the place after it is free. The gap
+			// that ForjaBackMTVU and RealignPacket count is given back when the GS thread reads this packet, which isn't told yet: a run longer
+			// than where the jump was made waited for it forever (from 512 KB on with "Anillo caliente", from 4 MB on before).
+			if (isMTVU() && curSize + size <= buffSize && g_forja_pend_read == 0 && readAmount.load(std::memory_order_acquire) == 0)
+				break;
 			// Let MTGS run to free up buffer space. vk-285-124: either check above passes once getReadAmount() is at
 			// most offset (readPos >= 0) or below buffLimit + offset - curSize - size.
 			mtgsReadWait(std::max<s32>(offset, (s32)buffLimit + offset - (s32)curSize - (s32)size - 1));
@@ -405,6 +439,34 @@ struct Gif_Path
 				__builtin_prefetch(&buffer[at], 1, 3);
 		OrbisCopy(&buffer[curSize], pMem, size); // vk-285-98 (OrbisCopy.h)
 		curSize += size;
+	}
+
+	// 580 in the app, "VU1 directo": a place for size bytes of whole packets that the VU1's thread writes itself (ForjaVU1ManoShadowComun.h),
+	// with CopyGSPacketData's checks and, before them, the ones of the walk after it. Null: there's something half done, the normal way.
+	u8* ForjaReserveMTVU(u32 size)
+	{
+		if (curSize != curOffset || (curSize & 15) != 0) [[unlikely]]
+			return nullptr;
+		ForjaBackMTVU();
+		if (curOffset > buffLimit || curSize + size > buffSize) [[unlikely]]
+			RealignPacket();
+		for (;;)
+		{
+			const s32 offset = curOffset - gsPack.size;
+			const s32 readPos = offset - getReadAmount();
+			if (readPos >= 0 || (s32)buffLimit + readPos > (s32)curSize + (s32)size)
+				break;
+			if (curSize + size <= buffSize && g_forja_pend_read == 0 && readAmount.load(std::memory_order_acquire) == 0) // 589: as there
+				break;
+			mtgsReadWait(std::max<s32>(offset, (s32)buffLimit + offset - (s32)curSize - (s32)size - 1));
+		}
+		return &buffer[curSize];
+	}
+	__fi void ForjaCommitMTVU(u32 size)
+	{
+		curSize += size;
+		incTag(curOffset, gsPack.size, size);
+		gifTag.isValid = false;
 	}
 
 	// If completed a GS packet (with EOP) then set done to true

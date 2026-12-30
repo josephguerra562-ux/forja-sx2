@@ -2256,3 +2256,237 @@ tr: Meno effetti: passate a schermo (sperimentale)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Toglie effetti che il gioco disegna in immagini a parte (bagliori, sfocature, riflessi). Se manca qualcosa di importante, disattivalo
+
+es: Círculo
+tr: Cerchio
+
+es: Cuadrado
+tr: Quadrato
+
+es: Triángulo
+tr: Triangolo
+
+es: Panel táctil
+tr: Touch pad
+
+es: Cruceta arriba
+tr: Croce su
+
+es: Cruceta abajo
+tr: Croce giù
+
+es: Cruceta izquierda
+tr: Croce sinistra
+
+es: Cruceta derecha
+tr: Croce destra
+
+es: Botones del mando
+tr: Tasti del controller
+
+es: En tu mando
+tr: Sul tuo controller
+
+es: En el juego
+tr: Nel gioco
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: Quando cambi un tasto, quello che lo faceva prende il suo posto. Salvato per questo gioco
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: Sinistra/Destra: cambia     Quadrato: tutti come prima     Cerchio: indietro
+
+es: %u cambiados
+tr: %u cambiati
+
+es: los de siempre
+tr: quelli di sempre
+
+es: Botones del mando:  %s
+tr: Tasti del controller:  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X: scegli cosa fa ogni tasto in questo gioco, per esempio X come Cerchio
+
+es: Brillo:  < %d %% >
+tr: Luminosità:  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: Schiarisce o scurisce l'immagine di questo gioco. 100 % è quella del gioco. Salvato per questo gioco
+
+es: Salas abiertas
+tr: Stanze aperte
+
+es: Tu nombre en línea
+tr: Il tuo nome online
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: Le stanze che altri hanno aperto a tutti: che gioco chiedono, quanti mancano e se puoi entrare. Con X entri, senza codice
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: Come ti vede chi non conosci. Il tuo utente PS4 non compare nelle stanze aperte. X per cambiarlo
+
+es: Ver la lista
+tr: Vedi la lista
+
+es: Listo: en línea sales como %s
+tr: Fatto: online compari come %s
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: Entra solo chi ha il codice. X per aprirla a tutti
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: È nella lista: chiunque può entrare senza codice. X per renderla solo con codice
+
+es: Poniéndola en la lista...
+tr: La metto nella lista...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: La tua connessione esce da più indirizzi: questa stanza vale solo con il codice
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: Da casa tua ci sono già due stanze aperte: questa vale solo con il codice
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: Ora ci sono troppe stanze aperte: riprova tra poco
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: Le stanze aperte non sono ancora disponibili. Con un codice si può giocare
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: La lista delle stanze non risponde. Con un codice si può giocare
+
+es: Pidiendo entrar...
+tr: Chiedo di entrare...
+
+es: Buscando salas...
+tr: Cerco stanze...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: Ora non ce n'è nessuna. Creane una e aspetta che entri qualcuno
+
+es: Elige una y entra con X
+tr: Scegline una ed entra con X
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: Ora non ce n'è nessuna per te: guarda cosa chiedono o creane una
+
+es: %d de %d
+tr: %d di %d
+
+es: De %s
+tr: Di %s
+
+es: con tu otra BIOS, la %s
+tr: con il tuo altro BIOS, %s
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: Scegli il gioco e se entra chiunque o solo chi ha il codice
+
+es: ¿Quién puede entrar?
+tr: Chi può entrare?
+
+es: Solo con código
+tr: Solo con codice
+
+es: Tus amigos: les pasas el código de la sala
+tr: I tuoi amici: dai loro il codice della stanza
+
+es: Abierta para todos
+tr: Aperta a tutti
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: Compare nella lista delle stanze aperte e chiunque abbia il gioco può entrare. Vale anche il codice
+
+es: Antes de jugar con gente que no conoces
+tr: Prima di giocare con chi non conosci
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: Le PS4 si collegano direttamente: chi è nella stanza può vedere l'indirizzo internet di casa tua
+
+es: Entendido, seguir
+tr: Ho capito, continua
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: Il tuo utente PS4 non compare: sei %s
+
+es: Mejor no
+tr: Meglio di no
+
+es: Con un código solo entran tus amigos
+tr: Con un codice entrano solo i tuoi amici
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: Impossibile collegarsi a quella stanza: provane un'altra
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: Fa fatica: la sua PS4 chiamerà la tua. Può volerci mezzo minuto
+
+es: Conectando las dos PS4...
+tr: Collego le due PS4...
+
+es: En la lista de salas abiertas
+tr: Nella lista delle stanze aperte
+
+es: Quién puede entrar
+tr: Chi può entrare
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: Troppi tentativi di fila: aspetta qualche minuto
+
+es: Esa sala ya se cerró
+tr: Quella stanza è già chiusa
+
+es: Puedes entrar
+tr: Puoi entrare
+
+es: Ya empezó
+tr: Già iniziata
+
+es: Llena
+tr: Piena
+
+es: No tienes ese juego (%s)
+tr: Non hai quel gioco (%s)
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: La tua copia è di un'altra regione o versione: serve la %s
+
+es: Usa otra versión de Forja
+tr: Usa un'altra versione di Forja
+
+es: Usa la BIOS %s y tú tienes otra
+tr: Usa il BIOS %s e tu ne hai un altro
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: Finché la stanza è aperta, chiunque può scoprire l'indirizzo internet di casa tua
+
+es: Juego desconocido (%s)
+tr: Gioco sconosciuto (%s)
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: Chi è già entrato, o ha chiesto di entrare, può tornare con il codice. X per aprirla a tutti
+
+es: El código cambió: el de antes ya no sirve
+tr: Il codice è cambiato: quello di prima non vale più
+
+es: ¿Sacar a %s?
+tr: Togliere %s dalla stanza?
+
+es: No podrá volver a entrar en esta sala
+tr: Non potrà più entrare in questa stanza
+
+es: Sacar de la sala
+tr: Togli dalla stanza
+
+es: X para sacar a esta persona
+tr: X per togliere questa persona
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: Questo gioco non può stare nella lista: il disco non dice qual è
+
+es: Quien creó la sala te sacó.
+tr: Chi ha creato la stanza ti ha tolto.
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: Sei uscito dalla stanza: serve avere il gioco.

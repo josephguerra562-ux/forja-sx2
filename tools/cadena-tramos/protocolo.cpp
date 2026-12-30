@@ -4,13 +4,15 @@
 // "Cadena sin el EE" (pcsx2/ForjaCadenaTramos.h): the four threads' protocol, for ThreadSanitizer. The copy thread writes a buffer's lists while
 // the EE takes the tramos already published and sends them to the VU1's and the GS's threads, which read the steps, the script and the copy; a
 // buffer is taken again when both said they were through with it. Each word of data carries its chain and its place: a thread that reads a
-// buffer already taken for another chain, or not yet written, sees it. Chains are cut at random, releases repeated (ReinicioGS), and a state
+// buffer already taken for another chain, or not yet written, sees it. 579 in the app: many chains in each buffer, one after another (Reparto);
+// one a buffer, as before, in one chain of 64 on. Chains are cut at random, releases repeated (ReinicioGS), and a state
 // loaded in the middle of a chain: cut, both threads waited for, and then the VU1's ring back to its start (SaveState.cpp's PreLoadPrep, and
 // VU_Thread::Reset). With -DCARGA_MAL_ORDENADA it's cut after the waits, as before: this has to catch it.
 // g++ -std=c++17 -O1 -g -fsanitize=thread -DFORJA_TRAMOS_SIN_FLUJO -I ../../pcsx2 protocolo.cpp -o protocolo -lpthread
 
 #include "ForjaCadenaTramos.h"
 
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
@@ -20,7 +22,7 @@
 
 using namespace ForjaTramos;
 
-constexpr u32 kBufs = 4, kMem = 1u << 18; // words a buffer's "game memory"
+constexpr u32 kBufs = Reparto::kBufs, kListas = Reparto::kListas, kMem = 1u << 18; // words a chain's "game memory"
 static std::atomic<u32> g_mal{0};
 static void Mal(const char* q, u32 a, u32 b)
 {
@@ -62,21 +64,21 @@ struct Cola // one writer, one reader
 };
 enum : u32 { ORDEN_TRAMO = 1, ORDEN_ANDADO, ORDEN_SUELTA, ORDEN_EMPIEZA, ORDEN_FIN };
 
-struct Buf
+static Reparto g_r;
+struct Buf // a buffer's memory
 {
-	Vida vida;
-	Listas l;
-	Encargo e;
-	Armador armador;
-	std::vector<u32> mem = std::vector<u32>(kMem + 8), copia = std::vector<u32>(kMem * 2);
+	std::vector<u32> copia = std::vector<u32>(kMem * 2);
 	std::vector<Paso> pasos = std::vector<Paso>(65536);
 	std::vector<EntradaGS> guion = std::vector<EntradaGS>(16384);
 	std::vector<Tramo> tramos = std::vector<Tramo>(4096);
 	std::vector<u32> aparte = std::vector<u32>(65536);
 	std::vector<Aviso> avisos = std::vector<Aviso>(1024);
 	std::vector<Trx> trx = std::vector<Trx>(1024);
-	Buf()
+	explicit Buf(Reparto::Bufer& g)
 	{
+		Listas& l = g.l;
+		g.copia = reinterpret_cast<u32*>((reinterpret_cast<std::uintptr_t>(copia.data()) + 63) & ~static_cast<std::uintptr_t>(63));
+		g.max_copia = (&g - g_r.bufer) & 1 ? 1u << 16 : static_cast<u32>(copia.size()) - 16; // two of them small: some chains don't fit
 		l.pasos = pasos.data(), l.max_pasos = pasos.size();
 		l.guion = guion.data(), l.max_guion = guion.size();
 		l.tramos = tramos.data(), l.max_tramos = tramos.size();
@@ -86,11 +88,14 @@ struct Buf
 	}
 };
 static std::unique_ptr<Buf> g_b[kBufs];
+static std::vector<u32> g_mem[kListas];
+static std::atomic<u32> g_no_cabe{0};
 static Cola g_vu, g_gs, g_copia;
 
 static void HiloCopia()
 {
 	Cola& q = g_copia;
+	static Armador armador;
 	for (u32 r = 0;;)
 	{
 		if (r == q.w.load(std::memory_order_acquire))
@@ -102,15 +107,19 @@ static void HiloCopia()
 		q.r.store(++r, std::memory_order_release);
 		if (k == ~0u)
 			return;
-		Buf& b = *g_b[k];
-		b.armador.Empieza(b.l, b.e, &b.vida.pub);
+		u32 *copia = nullptr, palabras = 0;
+		Lista& b = g_r.Abre(k, copia, palabras);
+		armador.Empieza(b.l, b.e, &b.vida.pub);
 		u32 w = 0, t = 0;
 		const auto mapa = [&](u32 addr, u32 bytes, bool&) -> const u32* {
-			return addr / 4 + bytes / 4 <= kMem ? b.mem.data() + addr / 4 : nullptr;
+			return addr / 4 + bytes / 4 <= kMem ? g_mem[k].data() + addr / 4 : nullptr;
 		};
-		const u32 st = CopiaYArma(b.e, b.armador, b.copia.data(), static_cast<u32>(b.copia.size()), 65536, mapa, w, t);
-		if (st != 1)
+		const u32 st = CopiaYArma(b.e, armador, copia, palabras, 65536, mapa, w, t);
+		if (st == 4) // no room after the others: the EE walks its rest
+			g_no_cabe.fetch_add(1);
+		else if (st != 1)
 			Mal("copia", st, t);
+		g_r.Acaba(k, armador.Usado(), w, st != 4);
 		b.vida.hecho.store(1, std::memory_order_release);
 	}
 }
@@ -159,26 +168,28 @@ static void Lector(u32 que)
 		else if (orden == ORDEN_SUELTA)
 		{
 			const u32 k = lee(), s = lee();
-			(que ? g_b[k]->vida.suelta_gs : g_b[k]->vida.suelta_vu).store(s, std::memory_order_release);
+			(que ? g_r.lista[k].vida.suelta_gs : g_r.lista[k].vida.suelta_vu).store(s, std::memory_order_release);
 		}
 		else
 		{
 			const u32 k = lee(), p0 = lee(), n = lee();
-			const Buf& b = *g_b[k];
+			const Lista& b = g_r.lista[k];
 			if ((azar() & 15) == 0)
 				std::this_thread::yield();
+			if ((azar() & 255) == 0) // far behind the EE: the buffers fill with chains
+				std::this_thread::sleep_for(std::chrono::microseconds(2000));
 			for (u32 i = 0; i < n; i++)
 			{
 				if (que)
 				{
 					const EntradaGS e = b.l.guion[p0 + i];
 					if (e.a & GS_DIRECT)
-						dato(b.copia.data() + (e.a & ~GS_DIRECT) + 4, e.b * 4 - 4); // past the GIF tag
+						dato(b.copia + (e.a & ~GS_DIRECT) + 4, e.b * 4 - 4); // past the GIF tag
 				}
 				else if ((b.l.pasos[p0 + i].a & 7) == PASO_UNPACK)
 				{
 					const PasoUnpack u = LeeUnpack(b.l.pasos[p0 + i]);
-					dato((u.ref & REF_APARTE) ? b.l.aparte + (u.ref & ~REF_APARTE) : b.copia.data() + u.ref, u.words);
+					dato((u.ref & REF_APARTE) ? b.l.aparte + (u.ref & ~REF_APARTE) : b.copia + u.ref, u.words);
 				}
 			}
 		}
@@ -191,58 +202,62 @@ int main(int argc, char** argv)
 {
 	const u32 cadenas = argc > 1 ? std::atoi(argv[1]) : 3000;
 	std::mt19937 azar(argc > 2 ? std::atoi(argv[2]) : 1);
-	for (auto& b : g_b)
-		b = std::make_unique<Buf>();
+	for (u32 k = 0; k < kBufs; k++)
+		g_b[k] = std::make_unique<Buf>(g_r.bufer[k]);
+	for (auto& m : g_mem)
+		m.resize(kMem + 8);
 	std::thread hc(HiloCopia), hv(Lector, 0), hg(Lector, 1);
 	u64 tomadas = 0, sin_bufer = 0, cortadas = 0, cargas = 0, etq = 0, etq_tramo = 0, tarde = 0;
 	std::vector<u32> upk, dir; // each tag's words of data
 	for (u32 seq = 1; seq <= cadenas; seq++)
 	{
 		if ((azar() & 7) == 0) // MTGS::ResetGS: the releases sent again
-			for (u32 k = 0; k < kBufs; k++)
-				if (g_b[k]->vida.mandado && g_b[k]->vida.soltado)
-					g_gs.Pon({ORDEN_SUELTA, k, g_b[k]->vida.seq});
-		u32 k = 0;
+			for (u32 k = 0; k < kListas; k++)
+				if (g_r.lista[k].vida.mandado && g_r.lista[k].vida.soltado && !g_r.lista[k].vida.Libre())
+					g_gs.Pon({ORDEN_SUELTA, k, g_r.lista[k].vida.seq});
+		int elegida = -1;
+		const bool seguidas = (seq & 127) < 64;
+		const u32 otros = (azar() & 15) ? 0 : azar() & 15; // the copy's old way has some of them
 		for (u32 vez = 0; vez < ((azar() & 7) ? 100000u : 1u); vez++) // mostly an EE slow enough for one to be free
 		{
-			for (k = 0; k < kBufs && !g_b[k]->vida.Libre();)
-				k++;
-			if (k < kBufs)
+			if ((elegida = g_r.Elige(otros, seguidas)) >= 0 || otros == 15)
 				break;
 			std::this_thread::yield();
 		}
-		if (k == kBufs) // the usual way
+		if (elegida < 0) // the usual way
 		{
 			sin_bufer++;
 			std::this_thread::yield();
 			continue;
 		}
-		Buf& b = *g_b[k];
+		const u32 k = static_cast<u32>(elegida);
+		Lista& b = g_r.lista[k];
+		std::vector<u32>& mem = g_mem[k];
 		b.vida.Toma(seq);
 		// The chain: CNT tags with an UNPACK (V4-32), sometimes a program, sometimes a DIRECT of an IMAGE packet.
-		const u32 n = 20 + azar() % 400;
+		const u32 n = 20 + ((azar() & 31) ? azar() % 60 : azar() % 400);
 		upk.clear(), dir.clear();
 		u32 p = 0, cu = 0, cd = 0;
 		for (u32 i = 0; i < n; i++)
 		{
 			const u32 qu = 1 + azar() % 12, qd = (azar() & 3) ? 0 : 1 + azar() % 40;
 			const u32 t = p;
-			b.mem[p] = 0, b.mem[p + 1] = 0, b.mem[p + 2] = 0x01000404, b.mem[p + 3] = 0;
+			mem[p] = 0, mem[p + 1] = 0, mem[p + 2] = 0x01000404, mem[p + 3] = 0;
 			p += 4;
-			b.mem[p] = 0, b.mem[p + 1] = 0, b.mem[p + 2] = 0, b.mem[p + 3] = 0x6c000000 | (qu << 16);
+			mem[p] = 0, mem[p + 1] = 0, mem[p + 2] = 0, mem[p + 3] = 0x6c000000 | (qu << 16);
 			p += 4;
 			for (u32 j = 0; j < qu * 4; j++)
-				b.mem[p++] = ((seq & 0xffff) << 16) | (cu++ & 0xffff);
-			b.mem[p] = (azar() & 1) ? 0x14000000 : 0, b.mem[p + 1] = 0, b.mem[p + 2] = 0, b.mem[p + 3] = qd ? 0x50000000 | (qd + 1) : 0;
+				mem[p++] = ((seq & 0xffff) << 16) | (cu++ & 0xffff);
+			mem[p] = (azar() & 1) ? 0x14000000 : 0, mem[p + 1] = 0, mem[p + 2] = 0, mem[p + 3] = qd ? 0x50000000 | (qd + 1) : 0;
 			p += 4;
 			if (qd)
 			{
-				b.mem[p] = 0x8000 | qd, b.mem[p + 1] = 2u << 26, b.mem[p + 2] = 0, b.mem[p + 3] = 0;
+				mem[p] = 0x8000 | qd, mem[p + 1] = 2u << 26, mem[p + 2] = 0, mem[p + 3] = 0;
 				p += 4;
 				for (u32 j = 0; j < qd * 4; j++)
-					b.mem[p++] = ((seq & 0xffff) << 16) | (cd++ & 0xffff);
+					mem[p++] = ((seq & 0xffff) << 16) | (cd++ & 0xffff);
 			}
-			b.mem[t] = ((p - t) / 4 - 1) | (i + 1 == n ? 7u << 28 : 1u << 28);
+			mem[t] = ((p - t) / 4 - 1) | (i + 1 == n ? 7u << 28 : 1u << 28);
 			upk.push_back(qu * 4), dir.push_back(qd * 4);
 		}
 		b.e = {};
@@ -305,10 +320,10 @@ int main(int argc, char** argv)
 			cierra(); // Corta, in vif1Freeze
 #endif
 			g_vu.Reinicia();
-			for (u32 q = 0; q < kBufs; q++) // ReinicioVU
+			for (u32 q = 0; q < kListas; q++) // ReinicioVU
 			{
-				Vida& v = g_b[q]->vida;
-				if (!v.mandado)
+				Vida& v = g_r.lista[q].vida;
+				if (!v.mandado || v.Libre())
 					continue;
 				v.soltado = true;
 				v.suelta_vu.store(v.seq, std::memory_order_release);
@@ -325,8 +340,10 @@ int main(int argc, char** argv)
 		static_cast<unsigned long long>(tomadas), static_cast<unsigned long long>(sin_bufer), static_cast<unsigned long long>(cortadas),
 		static_cast<unsigned long long>(cargas),
 		static_cast<unsigned long long>(etq), static_cast<unsigned long long>(etq_tramo), static_cast<unsigned long long>(tarde), g_mal.load());
-	for (u32 k = 0; k < kBufs; k++)
-		if (!g_b[k]->vida.Libre())
-			Mal("un bufer que nadie suelta", k, g_b[k]->vida.seq);
+	printf("%.1f cadenas por bufer empezado; no cupieron enteras %u; la mayor, %.1f %% de uno\n", static_cast<double>(tomadas) / g_r.empezados, g_no_cabe.load(),
+		100.0 * g_r.mayor.load() / Reparto::kLleno);
+	for (u32 k = 0; k < kListas; k++)
+		if (!g_r.lista[k].vida.Libre())
+			Mal("una lista que nadie suelta", k, g_r.lista[k].vida.seq);
 	return g_mal.load() ? 1 : 0;
 }

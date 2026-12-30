@@ -2261,13 +2261,35 @@ void VU_Thread::ExecuteRingBuffer()
 				__builtin_prefetch(w + (d >> 16)); // where its next line may start
 			}
 		};
+		// 582 in the app, "Pasos del VU1 pedidos antes": those are an UNPACK's first two lines, and 2 in 5 lines are in the ones of 129 bytes to 448
+		// (Battlefield 2's vertices). The copy has them one after another: from where the last step's asking ended to this one's start is what was
+		// left of the one before, so every line is asked for, and only once.
+		const bool todo = g_forja_vu1_pide.load(std::memory_order_relaxed) != 0;
+		uptr pedido = 0; // the first line not asked for
+		const auto pide_todo = [&dato, &pedido](const Paso& q) {
+			if (const u32 d = q.d)
+			{
+				const uptr w = reinterpret_cast<uptr>(dato(q.b));
+				uptr en = pedido;
+				if (w + 64 - en > 12 * 64) // somewhere else (the side area, or the copy again)
+					en = w & ~static_cast<uptr>(63);
+				for (const uptr fin = w + (static_cast<uptr>(d >> 16) << 2); en <= fin; en += 64)
+					__builtin_prefetch(reinterpret_cast<const void*>(en));
+				pedido = en;
+			}
+		};
 		const bool ligero = g_forja_vu1_ligero.load(std::memory_order_relaxed) != 0; // 379 in the app
 		const u32 numero = ligero ? PASO_NUMERO : 0; // 399: number 0 has no routine: every step goes below
 		const uptr mem = reinterpret_cast<uptr>(VU1.Mem);
 		u32 lentos = 0;
 		forja_batch = ligero;
 		for (s32 i = 0; i < kAntes && i < end - p; i++)
-			pide(p[i]);
+		{
+			if (todo)
+				pide_todo(p[i]);
+			else
+				pide(p[i]);
+		}
 		// 399: in one tramo out of 16, one of its UNPACKs is looked for as dVifUnpack does too.
 		const Paso* prueba = nullptr;
 		s_forja_upk_pasos += static_cast<u64>(end - p);
@@ -2277,7 +2299,17 @@ void VU_Thread::ExecuteRingBuffer()
 		for (; p != end; ++p)
 		{
 			if (p < pide_fin)
-				pide(p[kAntes]);
+			{
+				if (todo) // 582 in the app
+				{
+					// The steps come from memory too: their line, some more ahead (a prefetch past the list's end is harmless).
+					__builtin_prefetch(p + kAntes + 12);
+					__builtin_prefetch(&g_forja_upk_code[p[kAntes].d & numero]);
+					pide_todo(p[kAntes]);
+				}
+				else
+					pide(p[kAntes]);
+			}
 			const u32 a = p->a;
 			// 379 in the app, "VU1 ligero": an UNPACK straight to its routine. 399: by its number (Vif_Dynarec.h); any other step has none.
 			if (const u32 code = g_forja_upk_code[p->d & numero]) [[likely]]

@@ -79,6 +79,8 @@ namespace ForjaEnLinea
 		TardoMucho, // to open the game
 		SeSepararon, // the games aren't the same any more
 		Salio, // this player
+		TeSacaron, // whoever made the room took this player out
+		SinJuego, // an open room keeps no place for who doesn't have its game
 	};
 
 	struct Persona
@@ -86,6 +88,7 @@ namespace ForjaEnLinea
 		bool esta = false, tiene_juego = false, abrio = false, en_menu = false;
 		int ping = -1; // to who made the room, in ms
 		char nombre[20] = {};
+		uint32_t quien = 0; // the host's, for Sacar: a place can be another one's a moment later
 	};
 
 	struct Vista
@@ -102,6 +105,8 @@ namespace ForjaEnLinea
 		char su_bios[40] = {}; // the room's, when that's why this console can't come in
 		bool alcanzable = false; // the host's: the router opened the port, or it gives the same address to everybody
 		bool solo_casa = false; // the code is this house's address: nothing outside answered yet
+		bool abierta = false; // anybody can come in from the list (ForjaAbiertas.h)
+		bool estuvo_abierta = false; // it is, or it was with this same code: there may be strangers, and they read the names
 		bool dificil = false; // the router gives another address for each one that calls: it's better that another player makes the room
 		int retraso = 0, llamando_s = 0;
 		uint32_t separadas = 0; // the frame where the games stopped being the same (0: they are)
@@ -130,9 +135,16 @@ namespace ForjaEnLinea
 	bool Vuelta(const std::string& codigo); // the host's: a guest's code, to call it first
 	void TengoElJuego(bool si); // a guest's, once the library has looked for it
 	bool Empezar(); // the host's: everybody opens the game
+	// The host's, before the match: that player goes out, and nobody comes back from that address while the room has this code.
+	bool Sacar(int lugar, uint32_t quien);
 	void Salir(Motivo motivo = Motivo::Salio);
 	void PuertoAbierto(bool si);
 	void EnMenu(bool si); // the player paused this console
+	void Abierta(bool si); // the host's: the room is in the list
+	// The host's: another secret, so that the code that strangers got is of no use any more. False: there's somebody inside, and it stays.
+	bool CodigoNuevo();
+	void Titulo(const std::string& titulo); // the host's: what the others read of the game from now on
+	void MiNombre(const std::string& nombre); // what the others read of this player from now on
 	Vista Ver();
 	bool Activa(); // in a room, the game not started or already in it
 
@@ -153,5 +165,6 @@ namespace ForjaEnLinea
 	};
 	extern RedMala g_red_mala;
 	extern uint32_t g_secreto_de_prueba; // Crear's, instead of a new one
+	extern int g_sin_juego_ms; // how long an open room waits for a guest to have the game
 	extern Mando (*g_guion)(uint32_t cuadro); // this console's controller by the frame it's for, whatever the delay is: two matches alike
 } // namespace ForjaEnLinea

@@ -8,6 +8,7 @@
 #include "GS/Renderers/Vulkan/GSTextureVK.h"
 #include "GS/Renderers/Vulkan/VKLoader.h"
 #include "GS/Renderers/Vulkan/VKStreamBuffer.h"
+#include "GS/Renderers/Common/ForjaKeptDraw.h" // 579 in the app
 
 #include "common/HashCombine.h"
 #include "common/ReadbackSpinManager.h"
@@ -420,6 +421,9 @@ public:
 		GSHWDrawConfig::DepthStencilSelector dss;
 		GSHWDrawConfig::ColorMaskSelector cms;
 		u8 pad;
+		u32 pad2;
+
+		GSHWDrawConfig::PSSelector ps2; // 579 in the app: the second pass's (ps.funde), else zeros. Last: the effects' lists on disk keep the 32 bytes before
 
 		__fi bool operator==(const PipelineSelector& p) const { return BitEqual(*this, p); }
 		__fi bool operator!=(const PipelineSelector& p) const { return !BitEqual(*this, p); }
@@ -430,7 +434,8 @@ public:
 		__fi bool IsDepthFeedbackLoop() const { return ((feedback_loop_flags & FeedbackLoopFlag_ReadAndWriteDepth) != 0); }
 		__fi bool IsTestingAndSamplingDepth() const { return ((feedback_loop_flags & (FeedbackLoopFlag_ReadDepth | FeedbackLoopFlag_ReadAndWriteDepth)) != 0); }
 	};
-	static_assert(sizeof(PipelineSelector) == 32, "Pipeline selector is 32 bytes");
+	static_assert(sizeof(PipelineSelector) == 48, "Pipeline selector is 48 bytes");
+	static_assert(offsetof(PipelineSelector, ps2) == 32, "The second pass's selector goes after the 32 bytes of the lists on disk");
 
 	struct PipelineSelectorHash
 	{
@@ -438,6 +443,8 @@ public:
 		{
 			std::size_t hash = 0;
 			HashCombine(hash, e.vs.key, e.ps.key_hi, e.ps.key_lo, e.dss.key, e.cms.key, e.bs.key, e.key);
+			if (e.ps.funde != 0)
+				HashCombine(hash, e.ps2.key_hi, e.ps2.key_lo);
 			return hash;
 		}
 	};
@@ -522,6 +529,7 @@ private:
 	std::unordered_map<u32, VkShaderModule> m_tfx_vertex_shaders;
 	std::unordered_map<GSHWDrawConfig::PSSelector, VkShaderModule, GSHWDrawConfig::PSSelectorHash>
 		m_tfx_fragment_shaders;
+	std::map<std::array<u64, 4>, VkShaderModule> m_forja_funde_shaders; // 579 in the app: by both passes' selectors
 	std::unordered_map<PipelineSelector, VkPipeline, PipelineSelectorHash> m_tfx_pipelines;
 #if defined(ORBIS_VULKAN) || defined(PCSX2_PS4) // Forja SX2 (compilation 138): on the PS4 too
 	// vk-285-90: GetTFXPipeline's direct-mapped cache in front of m_tfx_pipelines (was the last lookup alone).
@@ -570,8 +578,9 @@ private:
 	VkSampler GetSampler(GSHWDrawConfig::SamplerSelector ss);
 	void ClearSamplerCache() final;
 
-	VkShaderModule GetTFXVertexShader(GSHWDrawConfig::VSSelector sel);
+	VkShaderModule GetTFXVertexShader(GSHWDrawConfig::VSSelector sel, u32 funde = 0);
 	VkShaderModule GetTFXFragmentShader(const GSHWDrawConfig::PSSelector& sel);
+	VkShaderModule ForjaFundeFragmentShader(const GSHWDrawConfig::PSSelector& sel, const GSHWDrawConfig::PSSelector& sel2); // 579 in the app
 	VkPipeline CreateTFXPipeline(const PipelineSelector& p);
 	VkPipeline GetTFXPipeline(const PipelineSelector& p);
 
@@ -754,6 +763,14 @@ public:
 	bool BindDrawPipeline(const PipelineSelector& p);
 
 	void RenderHW(GSHWDrawConfig& config) override;
+#if defined(PCSX2_PS4_VM_BOOT)
+	bool ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw) override; // 579 in the app
+#endif
+	bool ForjaCanFunde() override; // 579 in the app
+	void ForjaRenderFunde(GSHWDrawConfig& config, const GSHWDrawConfig::Funde& funde) override;
+	bool ForjaRenderFundeKept(const ForjaFundeKeptDraw& draw, const GSHWDrawConfig::Funde& funde) override;
+	void ForjaUploadFunde(const GSHWDrawConfig::Funde& funde);
+	bool m_forja_can_funde = false;
 	void UpdateHWPipelineSelector(GSHWDrawConfig& config, PipelineSelector& pipe);
 	void UploadHWDrawVerticesAndIndices(GSHWDrawConfig& config);
 	VkImageMemoryBarrier GetColorBufferFeedbackBarrier(GSTextureVK* rt) const;
@@ -917,6 +934,23 @@ private:
 	VkDescriptorSet m_tfx_texture_descriptor_set = VK_NULL_HANDLE;
 	VkDescriptorSet m_tfx_rt_descriptor_set = VK_NULL_HANDLE;
 	std::array<u32, NUM_TFX_DYNAMIC_OFFSETS> m_tfx_dynamic_offsets{};
+#if defined(PCSX2_PS4_VM_BOOT)
+	// 579 in the app, "Juegos de texturas" (ForjaVkSets.h): the set bound where the textures are pushed, VK_NULL_HANDLE when they were pushed.
+	VkDescriptorSet m_forja_tex_set = VK_NULL_HANDLE;
+	void ForjaCreateTextureSets();
+	VkDescriptorSet ForjaTextureSet(GSTextureVK* tex, VkSampler sampler, GSTextureVK* pal, GSTextureVK* tex2, VkSampler sampler2, GSTextureVK* pal2);
+	bool ForjaBindTextureSet(VkCommandBuffer cmdbuf);
+	// 579, "Camino recto" (ForjaVkDirecto.inl). The uniform offsets bound now, whoever bound them.
+	std::array<u32, NUM_TFX_DYNAMIC_OFFSETS> m_forja_bound_uniforms{};
+	static inline u64 s_forja_kept_gens = 0;
+	u64 m_forja_kept_gen = ++s_forja_kept_gens; // what the kept draws hold of this device (pipelines, samplers) goes with this number
+	const u64 m_forja_kept_device = m_forja_kept_gen << 40;
+	__fi u64 ForjaKeptToken() const { return m_forja_kept_device | GetCurrentFenceCounter(); } // this command buffer, of this device
+	template <typename T>
+	u32 ForjaKeptPlace(VKStreamBuffer& buffer, const T& cb, ForjaKeptUniform& up, u32 place, const float* last_level);
+	bool ForjaKeptPipeline(GSHWDrawConfig& config, ForjaKeptConf& kept, u8 variant, bool with_depth);
+	void ForjaFundeKeep(const GSHWDrawConfig& config, const GSHWDrawConfig::Funde& funde, ForjaFundeKept& kept);
+#endif
 
 	const GSTextureVK* m_utility_texture = nullptr;
 	VkSampler m_utility_sampler = VK_NULL_HANDLE;

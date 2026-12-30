@@ -372,8 +372,14 @@ GSVector4i GSDevice::ProcessCopyArea(const GSVector4i& rtsize, const GSVector4i&
 	return snapped_drawarea;
 }
 
+// 579 in the app: the lab's shaders win over the package's, which are the installed build's (main.cpp, only in a build made on the lab's PC).
+const char* g_forja_lab_shaders = nullptr;
+
 std::optional<std::string> GSDevice::ReadShaderSource(const char* filename)
 {
+	if (g_forja_lab_shaders)
+		if (std::optional<std::string> own = FileSystem::ReadFileToString(Path::Combine(g_forja_lab_shaders, Path::GetFileName(filename)).c_str()))
+			return own;
 #ifdef ORBIS_VULKAN
 	// PS5 port (vk-285-115, AI-assisted): the eboot's built-in copy when the resources folder lacks the file (a console
 	// set up by hand: "Failed to read shaders/vulkan/tfx.glsl." ended every game there). OrbisGSShaders.h.

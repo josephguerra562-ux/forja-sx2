@@ -21,6 +21,8 @@
 
 #include "ps4/core/ThreadAffinityPS4.h"
 
+#include "GS/ForjaGsCopias.h"
+
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -43,6 +45,10 @@ std::atomic<int> g_forja_rec_awake_mode{0}, g_forja_rec_awake_side{0};
 std::atomic<u64> g_forja_rec_naps{0}, g_forja_rec_waits{0};
 // 318: the recorder's core, for the A/B line (ps4/vm/HostVM.cpp): it only spins longer on core 5, its own.
 std::atomic<int> g_forja_rec_core{-1};
+// 579 in the app, "Dibujo en un registro": what a hardware draw changed (pipeline, uniforms, textures, scissor, blend constant) and the draw
+// itself in one record of 64 bytes instead of ~4 of 288, and the thread woken once every few draws. Whoever needs the commands made drains,
+// and that wakes it. 0: as before.
+std::atomic<int> g_forja_rec_one{1};
 
 namespace ForjaVkRec
 {
@@ -69,6 +75,9 @@ namespace ForjaVkRec
 		OP_BEGIN_RENDER_PASS, // 383 in the app, "Grabador completo": these three
 		OP_END_RENDER_PASS,
 		OP_CLEAR_ATTACHMENTS,
+		OP_HW_DRAW, // 579 in the app
+		OP_COPY_PIECES, // 588 in the app, "El grabador copia" (GS/ForjaGsCopias.h): no command, the vertices and indices of the draws behind it
+		OP_COPY_WHOLE,
 	};
 
 	// Every record starts with this and is a multiple of 16 bytes, so a wrap header always fits before the ring's end.
@@ -114,6 +123,24 @@ namespace ForjaVkRec
 	struct REndRenderPass { Header h; };
 	struct RClearAttachments { Header h; VkClearRect rect; u32 count; u32 pad; VkClearAttachment attachments[2]; };
 
+	// 579 in the app, "Dibujo en un registro". index_count 0: only the state.
+	enum HwChange : u32
+	{
+		HW_PIPELINE = 1,
+		HW_UNIFORMS = 2,
+		HW_TEXTURES = 4,
+		HW_SCISSOR = 8, // these two in RHwMore, behind the record
+		HW_BLEND = 16,
+	};
+	struct RHwDraw { Header h; u32 what; u32 index_count; u32 first_index; s32 vertex_offset; u32 uniforms[2]; VkPipeline pipeline; VkDescriptorSet textures; };
+	struct RHwMore { VkRect2D scissor; float blend; u32 pad[5]; };
+	static_assert(sizeof(RHwDraw) == 56 && sizeof(RHwMore) == 40);
+
+	struct RCopyPieces { Header h; void* vertices; void* indices; const GSVertex* verts; const u16* from; u32 count; u32 pad[3]; }; // + ForjaVkCopias::Piece[count]
+	static_assert(sizeof(RCopyPieces) == 64);
+	struct RCopyWhole { Header h; void* vertices; void* indices; const GSVertex* verts; const u16* from; u32 nverts, nindices; };
+	static constexpr u32 MAX_COPY_PIECES = 4096; // (a sixteenth of the ring)
+
 	// A Dragon Ball BT4 frame is ~2,150 draws of ~10 records (~250 bytes a draw): the ring holds about two, and every render
 	// pass change, upload or readback empties it anyway.
 	static constexpr u32 RING_BYTES = 1u << 20;
@@ -141,10 +168,46 @@ namespace ForjaVkRec
 
 	static constexpr u32 RoundUp16(u32 n) { return (n + 15u) & ~15u; }
 
+	// 579: what the hardware draws always bind with (HwLayout, before the first one).
+	static VkPipelineLayout s_hw_layout = VK_NULL_HANDLE;
+	static VkDescriptorSet s_hw_uniform_set = VK_NULL_HANDLE;
+	// ... and the state of the next one, not in the queue yet: its draw takes it along. Whatever else goes into the queue, or empties it, puts it
+	// there first (FlushHw), so the order is the one of the calls.
+	struct HwPending
+	{
+		u32 what = 0;
+		u32 uniforms[2];
+		VkCommandBuffer cmd;
+		VkPipeline pipeline;
+		VkDescriptorSet textures;
+		VkRect2D scissor;
+		float blend;
+	};
+	static HwPending s_hw;
+	static u32 s_unsignalled = 0; // draws since the thread was last woken
+	static constexpr u32 SIGNAL_DRAWS = 4;
+
+	static bool s_wrote = false; // the worker's: written with streaming stores, and still in this core's buffers for all it knows
+
 	static void Replay(const Header* h)
 	{
 		switch (h->op)
 		{
+			case OP_COPY_PIECES:
+			{
+				const auto* r = reinterpret_cast<const RCopyPieces*>(h);
+				const auto* const pieces = reinterpret_cast<const ForjaVkCopias::Piece*>(r + 1);
+				ForjaVkCopias::Copy<true>(r->vertices, r->indices, r->verts, r->from, r->count, [pieces](u32 k) __attribute__((always_inline)) { return pieces[k]; });
+				s_wrote = true;
+				break;
+			}
+			case OP_COPY_WHOLE:
+			{
+				const auto* r = reinterpret_cast<const RCopyWhole*>(h);
+				ForjaVkCopias::CopyWhole(r->vertices, r->indices, r->verts, r->from, r->nverts, r->nindices);
+				s_wrote = true;
+				break;
+			}
 			case OP_BIND_PIPELINE:
 			{
 				const auto* r = reinterpret_cast<const RBindPipeline*>(h);
@@ -225,6 +288,34 @@ namespace ForjaVkRec
 				vkCmdClearAttachments(h->cmd, r->count, r->attachments, 1, &r->rect);
 				break;
 			}
+			case OP_HW_DRAW: // the order of ApplyTFXState and ApplyBaseState
+			{
+				const auto* r = reinterpret_cast<const RHwDraw*>(h);
+				const u32 what = r->what;
+				if (what & (HW_UNIFORMS | HW_TEXTURES))
+				{
+					const VkDescriptorSet sets[2] = {s_hw_uniform_set, r->textures};
+					const u32 first = (what & HW_UNIFORMS) ? 0 : 1;
+					const u32 count = (what & HW_TEXTURES) ? 2 - first : 1;
+					vkCmdBindDescriptorSets(h->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, s_hw_layout, first, count, &sets[first], first ? 0 : 2, r->uniforms);
+				}
+				if (what & HW_PIPELINE)
+					vkCmdBindPipeline(h->cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, r->pipeline);
+				if (what & (HW_SCISSOR | HW_BLEND))
+				{
+					const auto* more = reinterpret_cast<const RHwMore*>(r + 1);
+					if (what & HW_SCISSOR)
+						vkCmdSetScissor(h->cmd, 0, 1, &more->scissor);
+					if (what & HW_BLEND)
+					{
+						const float color[4] = {more->blend, more->blend, more->blend, more->blend};
+						vkCmdSetBlendConstants(h->cmd, color);
+					}
+				}
+				if (r->index_count != 0)
+					vkCmdDrawIndexed(h->cmd, r->index_count, 1, r->first_index, r->vertex_offset, 0);
+				break;
+			}
 			default:
 				break;
 		}
@@ -241,6 +332,11 @@ namespace ForjaVkRec
 			if (h->op != OP_WRAP)
 				Replay(h);
 			s_tail += h->size;
+			if (s_tail == head && s_wrote) // 588: whoever sees the queue empty may send the draws, and what was copied has to be in memory by then
+			{
+				_mm_sfence();
+				s_wrote = false;
+			}
 			s_tail_published.store(s_tail, std::memory_order_release);
 			if (s_tail == head)
 				head = s_head_published.load(std::memory_order_acquire);
@@ -289,9 +385,9 @@ namespace ForjaVkRec
 			ProbeLog("GS recorder: no memory for its queue (%u KiB), stays off\n", RING_BYTES / 1024);
 			return false;
 		}
-		s_head = s_tail_seen = s_tail = 0;
-		s_head_published.store(0, std::memory_order_relaxed);
-		s_tail_published.store(0, std::memory_order_relaxed);
+		s_tail_seen = s_tail = s_head; // (588: they go on from where the last thread left them: ForjaCopias::s_last)
+		s_head_published.store(s_head, std::memory_order_relaxed);
+		s_tail_published.store(s_head, std::memory_order_relaxed);
 		s_quit.store(false, std::memory_order_relaxed);
 		s_sema.Reset();
 		pthread_attr_t attr;
@@ -310,13 +406,18 @@ namespace ForjaVkRec
 		return true;
 	}
 
+	static void FlushHw();
+
 	// GS thread: wait until the worker has made every queued command. The fast case (nothing queued) is one load.
 	void Drain()
 	{
+		if (s_hw.what != 0)
+			FlushHw();
 		if (s_tail_published.load(std::memory_order_acquire) == s_head)
 			return;
 		s_drains_waited++;
 		const Common::Timer::Value start = Common::Timer::GetCurrentValue();
+		s_unsignalled = 0;
 		s_sema.NotifyOfWork();
 		u32 spins = 0;
 		while (s_tail_published.load(std::memory_order_acquire) != s_head)
@@ -364,6 +465,9 @@ namespace ForjaVkRec
 	template <typename T>
 	static T* Begin(Op op, VkCommandBuffer cmd, u32 extra = 0)
 	{
+		// 579: the state waiting for its draw goes first, except behind what it has nothing to do with.
+		if (s_hw.what != 0 && op != OP_HW_DRAW && op != OP_IMAGE_BARRIER && op != OP_COPY_PIECES && op != OP_COPY_WHOLE && (op != OP_PUSH_DESCRIPTOR_SET || (s_hw.what & HW_TEXTURES)))
+			FlushHw();
 		const u32 size = RoundUp16(static_cast<u32>(sizeof(T)) + extra);
 		T* r = reinterpret_cast<T*>(Reserve(size));
 		r->h.op = op;
@@ -377,6 +481,155 @@ namespace ForjaVkRec
 		s_head += h.size;
 		s_records++;
 		s_head_published.store(s_head, std::memory_order_release);
+	}
+
+	// 579: a draw went into the queue. One in SIGNAL_DRAWS wakes the thread (a locked add on a line the thread is watching); the ones left over
+	// at the end of a burst wait for the next draw or for a Drain.
+	static void Signal()
+	{
+		s_draws++;
+		if (++s_unsignalled < SIGNAL_DRAWS && g_forja_rec_one.load(std::memory_order_relaxed) != 0)
+			return;
+		s_unsignalled = 0;
+		s_sema.NotifyOfWork();
+	}
+
+	// 579: the pending state, and a draw with it unless index_count is 0.
+	static void QueueHw(VkCommandBuffer cmd, u32 index_count, u32 first_index, s32 vertex_offset)
+	{
+		const u32 what = s_hw.what;
+		const bool more = (what & (HW_SCISSOR | HW_BLEND)) != 0;
+		RHwDraw* r = Begin<RHwDraw>(OP_HW_DRAW, cmd, more ? static_cast<u32>(sizeof(RHwMore)) : 0);
+		r->what = what;
+		r->index_count = index_count;
+		r->first_index = first_index;
+		r->vertex_offset = vertex_offset;
+		r->uniforms[0] = s_hw.uniforms[0];
+		r->uniforms[1] = s_hw.uniforms[1];
+		r->pipeline = s_hw.pipeline;
+		r->textures = s_hw.textures;
+		if (more)
+		{
+			RHwMore* m = reinterpret_cast<RHwMore*>(r + 1);
+			m->scissor = s_hw.scissor;
+			m->blend = s_hw.blend;
+		}
+		s_hw.what = 0;
+		Commit(r->h);
+	}
+	static void FlushHw() { QueueHw(s_hw.cmd, 0, 0, 0); }
+
+	// 579, "Camino recto" (ForjaVkDirecto.inl): the same record for a caller that has all of it at hand.
+	__fi static void QueueHwDraw(VkCommandBuffer cmd, u32 what, VkPipeline pipeline, VkDescriptorSet textures, const u32* uniforms, const VkRect2D& scissor,
+		float blend, u32 index_count, u32 first_index, s32 vertex_offset)
+	{
+		if (s_hw.what != 0)
+			FlushHw();
+		const bool more = (what & (HW_SCISSOR | HW_BLEND)) != 0;
+		RHwDraw* r = Begin<RHwDraw>(OP_HW_DRAW, cmd, more ? static_cast<u32>(sizeof(RHwMore)) : 0);
+		r->what = what;
+		r->index_count = index_count;
+		r->first_index = first_index;
+		r->vertex_offset = vertex_offset;
+		r->uniforms[0] = uniforms[0];
+		r->uniforms[1] = uniforms[1];
+		r->pipeline = pipeline;
+		r->textures = textures;
+		if (more)
+		{
+			RHwMore* m = reinterpret_cast<RHwMore*>(r + 1);
+			m->scissor = scissor;
+			m->blend = blend;
+		}
+		Commit(r->h);
+		Signal();
+	}
+
+	// 588 in the app, "El grabador copia". False: it can't be, and whoever asks copies.
+	static u64 CopiesLook(bool wake)
+	{
+		const u64 tail = s_tail_published.load(std::memory_order_acquire);
+		if (wake && tail != s_head)
+		{
+			s_unsignalled = 0;
+			s_sema.NotifyOfWork();
+		}
+		return tail;
+	}
+	template <typename Get>
+	static bool CopyPieces(void* vertices, void* indices, const GSVertex* verts, const u16* from, u32 count, Get&& get)
+	{
+		if (!g_on || count > MAX_COPY_PIECES)
+			return false;
+		RCopyPieces* r = Begin<RCopyPieces>(OP_COPY_PIECES, VK_NULL_HANDLE, count * static_cast<u32>(sizeof(ForjaVkCopias::Piece)));
+		r->vertices = vertices;
+		r->indices = indices;
+		r->verts = verts;
+		r->from = from;
+		r->count = count;
+		ForjaVkCopias::Piece* const pieces = reinterpret_cast<ForjaVkCopias::Piece*>(r + 1);
+		for (u32 k = 0; k < count; k++)
+			pieces[k] = get(k);
+		Commit(r->h); // (its draw comes right behind, and tells the thread)
+		ForjaCopias::s_look = &CopiesLook;
+		ForjaCopias::s_last = s_head;
+		return true;
+	}
+
+	static bool CopyWhole(void* vertices, void* indices, const GSVertex* verts, const u16* from, u32 nverts, u32 nindices)
+	{
+		if (!g_on)
+			return false;
+		RCopyWhole* r = Begin<RCopyWhole>(OP_COPY_WHOLE, VK_NULL_HANDLE);
+		r->vertices = vertices;
+		r->indices = indices;
+		r->verts = verts;
+		r->from = from;
+		r->nverts = nverts;
+		r->nindices = nindices;
+		Commit(r->h);
+		ForjaCopias::s_look = &CopiesLook;
+		ForjaCopias::s_last = s_head;
+		return true;
+	}
+
+	static void HwLayout(VkPipelineLayout layout, VkDescriptorSet uniform_set)
+	{
+		s_hw_layout = layout;
+		s_hw_uniform_set = uniform_set;
+	}
+	// GS thread, a hardware draw's state: whether it can wait for its draw (the setters below).
+	static bool HwOne() { return g_on && g_forja_rec_one.load(std::memory_order_relaxed) != 0; }
+	static void HwUniforms(VkCommandBuffer cmd, const u32* offsets)
+	{
+		s_hw.cmd = cmd;
+		s_hw.what |= HW_UNIFORMS;
+		s_hw.uniforms[0] = offsets[0];
+		s_hw.uniforms[1] = offsets[1];
+	}
+	static void HwTextures(VkCommandBuffer cmd, VkDescriptorSet set)
+	{
+		s_hw.cmd = cmd;
+		s_hw.what |= HW_TEXTURES;
+		s_hw.textures = set;
+	}
+	static void HwPipeline(VkCommandBuffer cmd, VkPipeline pipeline)
+	{
+		s_hw.cmd = cmd;
+		s_hw.what |= HW_PIPELINE;
+		s_hw.pipeline = pipeline;
+	}
+	static void HwScissor(VkCommandBuffer cmd, const VkRect2D& rect)
+	{
+		s_hw.cmd = cmd;
+		s_hw.what |= HW_SCISSOR;
+		s_hw.scissor = rect;
+	}
+	static void HwBlend(VkCommandBuffer cmd, float constant)
+	{
+		s_hw.cmd = cmd;
+		s_hw.what |= HW_BLEND;
+		s_hw.blend = constant;
 	}
 
 	// The calls. queue = the caller is the hardware draw's path (ApplyTFXState, SendHWDraw, Draw); with it false, or the
@@ -552,8 +805,7 @@ namespace ForjaVkRec
 		r->first_vertex = first_vertex;
 		r->first_instance = first_instance;
 		Commit(r->h);
-		s_draws++;
-		s_sema.NotifyOfWork();
+		Signal();
 	}
 
 	static void CmdDrawIndexed(VkCommandBuffer cmd, u32 index_count, u32 instance_count, u32 first_index,
@@ -561,6 +813,11 @@ namespace ForjaVkRec
 	{
 		if (!queue || !g_on)
 			return vkCmdDrawIndexed(cmd, index_count, instance_count, first_index, vertex_offset, first_instance);
+		if (index_count != 0 && instance_count == 1 && first_instance == 0 && HwOne()) // 579
+		{
+			QueueHw(cmd, index_count, first_index, vertex_offset);
+			return Signal();
+		}
 		RDrawIndexed* r = Begin<RDrawIndexed>(OP_DRAW_INDEXED, cmd);
 		r->index_count = index_count;
 		r->instance_count = instance_count;
@@ -568,8 +825,7 @@ namespace ForjaVkRec
 		r->vertex_offset = vertex_offset;
 		r->first_instance = first_instance;
 		Commit(r->h);
-		s_draws++;
-		s_sema.NotifyOfWork();
+		Signal();
 	}
 
 	// 383 in the app, "Grabador completo" (GSDeviceVK.h, More): with it, the passes' beginnings and ends too.

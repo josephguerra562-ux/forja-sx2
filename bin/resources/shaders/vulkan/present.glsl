@@ -31,6 +31,7 @@ layout(push_constant) uniform cb10
 	float u_time;
 	float u_orbis_sharp; // PS5 port (vk-285-12): DisplayConstantBuffer TimeAndPad.y, RCAS amount
 	float u_orbis_split; // TimeAndPad.z, split-screen x in target pixels (0 = off)
+	float u_forja_light; // 579 in the app: TimeAndPad.w, the exponent of the game's brightness (0 = the picture as it is)
 };
 
 layout(location = 0) in vec2 v_tex;
@@ -68,6 +69,9 @@ vec4 ps_scanlines(uint i)
 void ps_copy()
 {
 	o_col0 = sample_c(v_tex);
+	// 579 in the app: a curve that leaves black and white where they are, so nothing burns out.
+	if (u_forja_light != 0.0)
+		o_col0.rgb = pow(clamp(o_col0.rgb, 0.0, 1.0), vec3(u_forja_light));
 }
 #endif
 

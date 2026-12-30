@@ -117,6 +117,15 @@ extern void ReadOSDConfigParames();
 extern bool IsBIOS(const char* filename, u32& version, std::string& description, u32& region, std::string& zone);
 // 569 in the app: the BIOS a game would start with: the same sum as ForjaParejo::Acordar's, and its region and version.
 extern bool ForjaBiosLook(u32& sum, std::string& name);
+// For the rooms: all the ones in the player's folder, that one first (one of each sum). A room that uses another of them plays with it.
+struct ForjaBios
+{
+	std::string path, name;
+	u32 sum = 0;
+};
+extern std::vector<ForjaBios> ForjaBiosAll();
+extern std::string g_forja_bios_room; // that one's file; only a room's game reads it, and the player's own setting doesn't change
+extern bool g_forja_bios_sister; // ForjaBiosRegion.h's test, off
 extern bool IsBIOSAvailable(const std::string& full_path);
 
 extern bool LoadBIOS();

@@ -89,6 +89,7 @@ bool GSRendererHWFunctions::SwPrimRender(GSRendererHW& hw, bool invalidate_tc, b
 
 	data.scissor = scissor;
 	data.bbox = bbox;
+	ForjaSubidas::NeedAll(); // 590 in the app: and reads its textures from it
 	ForjaClearOnce::Forget(context->offset.fb, bbox); // 378 in the app: this draw writes the GS's memory
 	ForjaClearOnce::Forget(context->offset.zb, bbox);
 	data.frame = g_perfmon.GetFrame();

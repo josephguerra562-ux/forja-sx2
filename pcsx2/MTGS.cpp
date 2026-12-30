@@ -102,6 +102,7 @@ namespace MTGS
 	{
 		ForjaGsDos::Command(std::forward<F>(f), vsync);
 	}
+	static void ForjaRefresh(const u8* regs); // 580 in the app, "Refresco aparte": Command::VSync's, in the GS thread
 #else
 	static __fi void RingGif(int path, u8* mem, u32 qwc)
 	{
@@ -431,6 +432,14 @@ void MTGS::InitAndReadFIFO(u8* mem, u32 qwc)
 	if (EmuConfig.GS.HWDownloadMode >= GSHardwareDownloadMode::Unsynchronized && GSIsHardwareRenderer() &&
 		!ForjaLecturas::Mira(vif1.BITBLTBUF.SBP, vif1.BITBLTBUF.SBW, vif1.BITBLTBUF.SPSM, vif1.TRXREG.RRW, vif1.TRXREG.RRH)) // 415 in the app
 	{
+		// 590 in the app: from the first of these on, nothing may be left for later in the GS's memory (ForjaSubidas): Settle, after this call, writes
+		// what there was and leaves none again. Most games never read.
+		if (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Unsynchronized && !ForjaGsDos::g_ee_reads.exchange(true, std::memory_order_acq_rel) &&
+			ForjaGsDos::g_key.load(std::memory_order_relaxed) != 0)
+		{
+			RunOnGSThread([]() {});
+			WaitGS(false, false, false);
+		}
 		if (EmuConfig.GS.HWDownloadMode == GSHardwareDownloadMode::Unsynchronized)
 			GSReadLocalMemoryUnsync(mem, qwc, vif1.BITBLTBUF._u64, vif1.TRXPOS._u64, vif1.TRXREG._u64);
 		else
@@ -489,6 +498,25 @@ void MTGS::MainLoop()
 #endif
 	s_sem_event.Kill();
 }
+
+#if defined(PCSX2_PS4) && !defined(PCSX2_GS_MTGS_PROBE)
+void MTGS::ForjaRefresh(const u8* regs)
+{
+	RingCmdPacket_Vsync data;
+	std::memcpy(&data, regs, sizeof(data));
+	std::memcpy(RingBuffer.Regs, data.regset1, sizeof(data.regset1));
+	((u32&)RingBuffer.Regs[0x1000]) = data.csr;
+	((u32&)RingBuffer.Regs[0x1010]) = data.imr;
+	((GSRegSIGBLID&)RingBuffer.Regs[0x1080]) = data.siglblid;
+	{
+		ForjaGsPhase::Scope forja_phase(ForjaGsPhase::VSync);
+		GSvsync((data.csr & 0x2000) ? 0 : 1, data.registers_written != 0, true);
+	}
+	s_QueuedFrameCount.fetch_sub(1);
+	if (s_VsyncSignalListener.exchange(false))
+		s_sem_Vsync.Post();
+}
+#endif
 
 template <bool kFront>
 MTGS::RingEnd MTGS::RingLoop(bool resume)
@@ -568,6 +596,10 @@ MTGS::RingEnd MTGS::RingLoop(bool resume)
 				PS4_WORKER_SCOPE(GSWaitVU);
 				RingPhase forja_phase(ForjaGsPhase::WaitVU);
 				orbis_flush_path1_read();
+#if defined(FORJA_GS_TWO_THREADS)
+				if constexpr (kFront)
+					ForjaGsDos::TellAll(); // 593
+#endif
 				mtvu_lock.unlock();
 				for (u32 waited = 0; waited < 20000 && got == 0;)
 				{
@@ -620,6 +652,8 @@ MTGS::RingEnd MTGS::RingLoop(bool resume)
 #if !defined(PCSX2_GS_MTGS_PROBE)
 		orbis_flush_path1_read(); // vk-285-85: before an idle present or a wait for work
 #if defined(FORJA_GS_TWO_THREADS)
+		if constexpr (kFront)
+			ForjaGsDos::TellAll(); // 593
 		if (forja_other_thread()) [[unlikely]]
 		{
 			s_ring_credits = orbis_xgkick_credits;
@@ -905,6 +939,17 @@ MTGS::RingEnd MTGS::RingLoop(bool resume)
 							// This seemingly obtuse system is needed in order to handle cases where the vsync data wraps
 							// around the edge of the ringbuffer.  If not for that I'd just use a struct. >_<
 
+#if defined(PCSX2_PS4) && !defined(PCSX2_GS_MTGS_PROBE)
+							if (ForjaGsDos::g_mode == ForjaGsDos::Threads) // 580 in the app, "Refresco aparte"
+							{
+								alignas(16) u128 regs[17];
+								static_assert(sizeof(regs) == sizeof(RingCmdPacket_Vsync));
+								uint from = (local_ReadPos + 1) & RingBufferMask;
+								MemCopy_WrappedSrc(RingBuffer.m_Ring, from, RingBufferSize, regs, 17);
+								if (ForjaGsDos::RefreshApart(regs, &ForjaRefresh))
+									break;
+							}
+#endif
 							RingCommand([&]() { // 335: the registers too (the draws before this refresh read the old ones)
 							uint datapos = (local_ReadPos + 1) & RingBufferMask;
 							MemCopy_WrappedSrc(RingBuffer.m_Ring, datapos, RingBufferSize, (u128*)RingBuffer.Regs, 0xf);

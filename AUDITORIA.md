@@ -1,4 +1,4 @@
-> **Documento histórico (octubre de 2026).** Las cifras y los pendientes son de entonces. Lo de hoy está en [CAMBIOS_1.14.md](CAMBIOS_1.14.md).
+> **Documento histórico (octubre de 2026).** Las cifras y los pendientes son de entonces. Lo de hoy está en [CAMBIOS_1.15.md](CAMBIOS_1.15.md).
 
 # Auditoría de rendimiento de Forja SX2 (14-oct-2026)
 

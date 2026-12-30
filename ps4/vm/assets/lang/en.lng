@@ -2256,3 +2256,237 @@ tr: Fewer effects: screen passes (experimental)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Removes effects the game draws in separate images (glow, blur, reflections). If something important is missing, turn it off
+
+es: Círculo
+tr: Circle
+
+es: Cuadrado
+tr: Square
+
+es: Triángulo
+tr: Triangle
+
+es: Panel táctil
+tr: Touch pad
+
+es: Cruceta arriba
+tr: D-pad up
+
+es: Cruceta abajo
+tr: D-pad down
+
+es: Cruceta izquierda
+tr: D-pad left
+
+es: Cruceta derecha
+tr: D-pad right
+
+es: Botones del mando
+tr: Controller buttons
+
+es: En tu mando
+tr: On your controller
+
+es: En el juego
+tr: In the game
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: When you change a button, the one that did that takes its place. Saved for this game
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: Left/Right: change     Square: all as before     Circle: back
+
+es: %u cambiados
+tr: %u changed
+
+es: los de siempre
+tr: the usual ones
+
+es: Botones del mando:  %s
+tr: Controller buttons:  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X: choose what each button does in this game, for example X as Circle
+
+es: Brillo:  < %d %% >
+tr: Brightness:  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: Makes this game's picture lighter or darker. 100 % is the game's own. Saved for this game
+
+es: Salas abiertas
+tr: Open rooms
+
+es: Tu nombre en línea
+tr: Your online name
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: Rooms that others opened to everyone: which game they need, how many are missing and whether you can join. X joins, no code needed
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: How people you don't know see you. Your PS4 user name is not shown in open rooms. X to change it
+
+es: Ver la lista
+tr: See the list
+
+es: Listo: en línea sales como %s
+tr: Done: online you appear as %s
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: Only people with the code can join. X to open it to everyone
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: It's in the list: anyone can join without a code. X to make it code only
+
+es: Poniéndola en la lista...
+tr: Putting it in the list...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: Your internet goes out through several addresses: this room only works with a code
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: There are already two open rooms from your home: this one only works with a code
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: There are too many open rooms right now: try again in a while
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: Open rooms are not available yet. You can still play with a code
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: The room list is not answering. You can still play with a code
+
+es: Pidiendo entrar...
+tr: Asking to join...
+
+es: Buscando salas...
+tr: Looking for rooms...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: There are none right now. Create one and wait for someone to join
+
+es: Elige una y entra con X
+tr: Choose one and join with X
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: None for you right now: see what they need, or create one
+
+es: %d de %d
+tr: %d of %d
+
+es: De %s
+tr: From %s
+
+es: con tu otra BIOS, la %s
+tr: with your other BIOS, %s
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: You choose the game and whether anyone can join or only people with the code
+
+es: ¿Quién puede entrar?
+tr: Who can join?
+
+es: Solo con código
+tr: Code only
+
+es: Tus amigos: les pasas el código de la sala
+tr: Your friends: you give them the room's code
+
+es: Abierta para todos
+tr: Open to everyone
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: It appears in the list of open rooms and anyone with the game can join. The code works too
+
+es: Antes de jugar con gente que no conoces
+tr: Before playing with people you don't know
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: The PS4s connect directly: whoever is in the room can see your home's internet address
+
+es: Entendido, seguir
+tr: Got it, continue
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: Your PS4 user name is not shown: you appear as %s
+
+es: Mejor no
+tr: Better not
+
+es: Con un código solo entran tus amigos
+tr: With a code only your friends join
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: Could not connect to that room: try another one
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: It's having trouble: their PS4 will call yours. It can take half a minute
+
+es: Conectando las dos PS4...
+tr: Connecting the two PS4s...
+
+es: En la lista de salas abiertas
+tr: In the list of open rooms
+
+es: Quién puede entrar
+tr: Who can join
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: Too many tries in a row: wait a few minutes
+
+es: Esa sala ya se cerró
+tr: That room has already closed
+
+es: Puedes entrar
+tr: You can join
+
+es: Ya empezó
+tr: Already started
+
+es: Llena
+tr: Full
+
+es: No tienes ese juego (%s)
+tr: You don't have that game (%s)
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: Your copy is from another region or version: they need %s
+
+es: Usa otra versión de Forja
+tr: Uses another version of Forja
+
+es: Usa la BIOS %s y tú tienes otra
+tr: Uses the BIOS %s and you have another one
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: While the room is open, anyone can find out your home's internet address
+
+es: Juego desconocido (%s)
+tr: Unknown game (%s)
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: Whoever already joined, or asked to, can come back with the code. X to open it to everyone
+
+es: El código cambió: el de antes ya no sirve
+tr: The code changed: the old one no longer works
+
+es: ¿Sacar a %s?
+tr: Remove %s?
+
+es: No podrá volver a entrar en esta sala
+tr: They won't be able to join this room again
+
+es: Sacar de la sala
+tr: Remove from the room
+
+es: X para sacar a esta persona
+tr: X to remove this person
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: This game can't be in the list: its disc doesn't say which one it is
+
+es: Quien creó la sala te sacó.
+tr: Whoever made the room removed you.
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: You left the room: you need to have the game.

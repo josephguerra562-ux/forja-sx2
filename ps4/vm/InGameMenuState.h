@@ -20,9 +20,11 @@ namespace PS4GameMenu
 		ROW_CHANGE_DISC, // compilation 44
 		ROW_PLAYERS, // 563 in the app: how many play in this console (main.cpp, PublishPlayersText)
 		ROW_ACHIEVEMENTS, // 570 in the app: the game's in RetroAchievements (main.cpp, PublishAchievementsText)
+		ROW_BUTTONS, // 579 in the app: what each button of the controller does in this game (ForjaBotones.h)
 		// Imagen
 		ROW_RESOLUTION,
 		ROW_ASPECT,
+		ROW_BRIGHTNESS, // 579 in the app
 		ROW_SHARPNESS, // compilation 44
 		ROW_DEINTERLACE, // compilation 104
 		ROW_TEXTURE_FILTER, // compilation 104

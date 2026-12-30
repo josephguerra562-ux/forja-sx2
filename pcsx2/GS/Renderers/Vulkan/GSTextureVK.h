@@ -7,6 +7,7 @@
 #include "GS/GS.h"
 #include "GS/Renderers/Vulkan/VKLoader.h"
 
+#include <atomic>
 #include <limits>
 
 class GSTextureVK final : public GSTexture
@@ -81,6 +82,19 @@ public:
 
 	// Call when the texture is bound to the pipeline, or read from in a copy.
 	__fi void SetUseFenceCounter(u64 counter) { m_use_fence_counter = counter; }
+	__fi u64 GetUseFenceCounter() const { return m_use_fence_counter; }
+
+	// 579 in the app: this texture's own number, never 0 nor another one's (ForjaVkSets.h: its view's handle can come back for another texture).
+	__fi u32 ForjaId() const { return m_forja_id; }
+	// The last set of only this texture and a palette (GSDeviceVK::ForjaDrawKept): nearly always the next draw's too, and here there is no looking
+	// for it in a table. Good while gen is ForjaVkSets::s_gen.
+	struct ForjaLastSet
+	{
+		VkDescriptorSet set;
+		VkSampler sampler;
+		u32 pal, gen;
+	};
+	ForjaLastSet m_forja_last_set = {};
 
 private:
 	GSTextureVK(Usage usage, Format format, int width, int height, int levels, VkImage image, VmaAllocation allocation,
@@ -101,6 +115,9 @@ private:
 	// Contains the fence counter when the texture was last used.
 	// When this matches the current fence counter, the texture was used this command buffer.
 	u64 m_use_fence_counter = 0;
+
+	static inline std::atomic<u32> s_forja_ids{0};
+	const u32 m_forja_id = ++s_forja_ids;
 
 	int m_map_level = std::numeric_limits<int>::max();
 	GSVector4i m_map_area = GSVector4i::zero();

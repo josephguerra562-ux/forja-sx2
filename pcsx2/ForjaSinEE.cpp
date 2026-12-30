@@ -34,6 +34,8 @@ std::atomic<int> g_lado{0};
 std::atomic<u32> g_espera{0};
 std::atomic<bool> g_gif{false};
 std::atomic<bool> g_bits_dt{false};
+std::atomic<int> g_seguidas{1};
+std::atomic<int> g_chicas{16};
 bool g_espera_gif = false;
 u64 g_etiquetas = 0;
 
@@ -45,15 +47,9 @@ namespace
 	constexpr u32 kPasos = 131072, kGuion = 32768, kTramos = 4096, kAparte = 131072, kAvisos = 1024, kTrx = 2048;
 	constexpr u32 kMaxCiclos = 6144, kMaxQw = 1024; // a tramo's size
 
-	struct Bufer
-	{
-		Vida vida;
-		Listas l;
-		Encargo e;
-		const u32* copia = nullptr;
-		Armador armador;
-	};
-	Bufer* s_buf = nullptr; // kBufs of them
+	Reparto* s_rep = nullptr;
+	Lista* s_buf = nullptr; // its kListas
+	Armador s_armador; // the copy thread's
 	Numeros s_numeros; // 399 in the app: the copy thread's
 	static_assert(Numeros::kTope == FORJA_UPK_NUMEROS);
 
@@ -64,7 +60,7 @@ namespace
 	};
 	CuentaCopia s_cc;
 
-	void* s_crudos[2 + kBufs * 6]; // what malloc gave, for Libera
+	void* s_crudos[3 + kBufs * 6]; // what malloc gave, for Libera
 	u32 s_ncrudos = 0;
 
 	template <class T>
@@ -112,7 +108,7 @@ namespace
 
 	struct alignas(64) Estado
 	{
-		Bufer* b = nullptr;
+		Lista* b = nullptr;
 		int que = 0; // 1 check, 2 use
 		u32 seq = 0, k = 0; // the chain; its next tramo
 		u32 fotos = 0; // the tags seen
@@ -369,6 +365,7 @@ void Mal(u32 que)
 void Libera()
 {
 	s_buf = nullptr;
+	s_rep = nullptr;
 	s_fotos = nullptr;
 	while (s_ncrudos)
 		std::free(s_crudos[--s_ncrudos]);
@@ -382,12 +379,14 @@ bool Reserva()
 	if (s_intento)
 		return s_buf != nullptr;
 	s_intento = true;
-	Bufer* const bufs = Pide<Bufer>(kBufs);
+	Reparto* const rep = Pide<Reparto>(1);
 	Foto* const fotos = Pide<Foto>(kFotos);
-	bool bien = bufs && fotos;
+	bool bien = rep && fotos;
+	if (rep)
+		new (rep) Reparto();
 	for (u32 k = 0; bien && k < kBufs; k++)
 	{
-		Bufer& b = *new (&bufs[k]) Bufer();
+		Reparto::Bufer& b = rep->bufer[k];
 		b.l.pasos = Pide<Paso>(b.l.max_pasos = kPasos);
 		b.l.guion = Pide<EntradaGS>(b.l.max_guion = kGuion);
 		b.l.tramos = Pide<Tramo>(b.l.max_tramos = kTramos);
@@ -402,13 +401,25 @@ bool Reserva()
 		return false;
 	}
 	s_fotos = fotos; // whole, or not at all: the resets read them whenever they come
-	s_buf = bufs;
+	s_rep = rep;
+	s_buf = rep->lista;
 	return true;
 }
 
-bool Libre(u32 k)
+bool Libre(u32 buf)
 {
-	return !s_buf || s_buf[k].vida.Libre();
+	return !s_rep || s_rep->Libre(buf);
+}
+
+void PonCopia(u32 buf, u32* copia, u32 words)
+{
+	s_rep->bufer[buf].copia = copia;
+	s_rep->bufer[buf].max_copia = words;
+}
+
+int Elige(u32 otros)
+{
+	return s_rep->Elige(otros, g_seguidas.load(std::memory_order_relaxed) != 0);
 }
 
 void NoPuede(u32 motivo)
@@ -426,6 +437,54 @@ static bool ParaPorBitT()
 	if ((fbrst & 0x0c00) == 0) [[likely]]
 		return false;
 	return !g_bits_dt.load(std::memory_order_relaxed) || ((fbrst & 0x0800) != 0 && g_forja_vu1_bit_t.load(std::memory_order_relaxed));
+}
+
+// 579 in the app: whether the chain about to start ends within g_chicas tags and kChicaQw quadwords (more data than that is worth the copy). As
+// CopiaYArma walks it.
+static bool Chica()
+{
+	constexpr u32 kChicaQw = 512;
+	const int tope = g_chicas.load(std::memory_order_relaxed);
+	u32 tadr = vif1ch.tadr, qw = 0, asp = vif1ch.chcr.ASP, asr[2] = {vif1ch.asr0, vif1ch.asr1};
+	for (int n = 0; n < tope; n++)
+	{
+		bool spr = false;
+		const u32* const t = ForjaCadMap(tadr, 16, spr);
+		if (!t || asp > 2)
+			return false;
+		const u32 qwc = t[0] & 0xffff, detras = tadr + 16 + qwc * 16;
+		if ((qw += qwc) > kChicaQw)
+			return false;
+		if ((t[0] >> 31) && vif1ch.chcr.TIE)
+			return true;
+		switch ((t[0] >> 28) & 7)
+		{
+			case 1: // CNT
+				tadr = detras;
+				break;
+			case 2: // NEXT
+				tadr = t[1];
+				break;
+			case 3: // REF
+			case 4: // REFS
+				tadr += 16;
+				break;
+			case 5: // CALL: with the stack full the transfer ends
+				if (asp == 2)
+					return true;
+				asr[asp++] = detras;
+				tadr = t[1];
+				break;
+			case 6: // RET: with it empty too
+				if (asp == 0)
+					return true;
+				tadr = asr[--asp];
+				break;
+			default: // REFE, END
+				return true;
+		}
+	}
+	return false;
 }
 
 int Decide()
@@ -449,6 +508,8 @@ int Decide()
 		return no(NO_ARREGLO);
 	if (ParaPorBitT())
 		return no(NO_BITS_DT);
+	if (Chica())
+		return no(NO_CHICA);
 	static u32 s_turno = 0;
 	s_turno++;
 	if (modo == 1) // one chain in two (the others are today's, untouched)
@@ -462,10 +523,9 @@ int Decide()
 	return (s_turno & 63) == 0 ? 1 : 2;
 }
 
-void Encarga(u32 k, u32 seq, int que, const u32* copia)
+void Encarga(u32 k, u32 seq, int que)
 {
-	Bufer& b = s_buf[k];
-	b.copia = copia;
+	Lista& b = s_buf[k];
 	b.vida.Toma(seq);
 	Lee(b.e.reg);
 	b.e.reg.done = 0;
@@ -484,11 +544,13 @@ void Encarga(u32 k, u32 seq, int que, const u32* copia)
 	g_forja_sinee_viva = true;
 }
 
-u32 Copia(u32 k, u32* buf, u32 max_words, u32 max_tags)
+u32 Copia(u32 k, u32 max_tags)
 {
-	Bufer& b = s_buf[k];
 	const u64 t0 = __builtin_ia32_rdtsc();
-	b.armador.Empieza(b.l, b.e, &b.vida.pub);
+	u32 *buf = nullptr, max_words = 0;
+	Lista& b = s_rep->Abre(k, buf, max_words); // 579 in the app
+	Armador& armador = s_armador;
+	armador.Empieza(b.l, b.e, &b.vida.pub);
 	u32 words = 0, tags = 0;
 	// 366 in the app: on the IOP's core, that thread's turn. 397: only when it has something to do (looked at every ~4 us).
 	u32 vueltas = 0;
@@ -498,16 +560,17 @@ u32 Copia(u32 k, u32* buf, u32 max_words, u32 max_tags)
 			PS4ThreadAffinity::YieldCore();
 		return ForjaCadMap(addr, bytes, spr);
 	};
-	const u32 st = CopiaYArma(b.e, b.armador, buf, max_words, max_tags, mapa, words, tags);
+	const u32 st = CopiaYArma(b.e, armador, buf, max_words, max_tags, mapa, words, tags);
+	s_rep->Acaba(k, armador.Usado(), words, st != 4);
 	s_cc.n++;
 	s_cc.ticks += __builtin_ia32_rdtsc() - t0;
 	s_cc.palabras += words;
-	s_cc.pasos += b.armador.Pasos();
-	s_cc.tramos += b.armador.Tramos();
-	s_cc.etiquetas += b.armador.etiquetas;
-	s_cc.en_tramos += b.armador.etiquetas_en_tramos;
+	s_cc.pasos += armador.Pasos();
+	s_cc.tramos += armador.Tramos();
+	s_cc.etiquetas += armador.etiquetas;
+	s_cc.en_tramos += armador.etiquetas_en_tramos;
 	for (u32 i = 0; i < RARA_TOPE; i++)
-		s_cc.raras[i] += b.armador.raras[i];
+		s_cc.raras[i] += armador.raras[i];
 	if (st != 1)
 		s_cc.falla[st & 7]++;
 	// 543 in the app: a list that points outside the memory: the game had written over the chain before it was copied. The second time in a session the
@@ -520,7 +583,7 @@ u32 Copia(u32 k, u32* buf, u32 max_words, u32 max_tags)
 		printf("[sinee] dos listas de este juego apuntan fuera de la memoria: la cadena espera %u ciclos como mucho (antes %u)\n", std::min(antes, 1000000u), antes);
 		fflush(stdout);
 	}
-	if (b.armador.raras[RARA_SIGNAL] && s_con_signal.fetch_add(1, std::memory_order_relaxed) + 1 == kConSignal &&
+	if (armador.raras[RARA_SIGNAL] && s_con_signal.fetch_add(1, std::memory_order_relaxed) + 1 == kConSignal &&
 		!s_vetada.exchange(true, std::memory_order_relaxed))
 	{
 		printf("[sinee] las listas de este juego lo llaman a mitad de camino (SIGNAL): apagada en este juego hasta el proximo arranque\n");
@@ -594,8 +657,8 @@ namespace
 
 	void Compara(const Tramo& t)
 	{
-		const Bufer& b = *s.b;
-		if (!t.etiquetas || t.paso0 + t.npasos > kPasos || t.guion0 + t.nguion > kGuion)
+		const Lista& b = *s.b;
+		if (!t.etiquetas || t.paso0 + t.npasos > b.l.max_pasos || t.guion0 + t.nguion > b.l.max_guion)
 		{
 			Diferencia(DIF_ORDEN, t, t.paso0, t.npasos, t.guion0, t.nguion);
 			return;
@@ -723,13 +786,13 @@ namespace
 				 dmacRegs.ctrl.STD == STD_VIF1 || ParaPorBitT());
 	}
 
-	__fi const u32* Dato(const Bufer& b, u32 ref)
+	__fi const u32* Dato(const Lista& b, u32 ref)
 	{
 		return (ref & REF_APARTE) ? b.l.aparte + (ref & ~REF_APARTE) : b.copia + ref;
 	}
 
 	// The registers at a tramo's end, as its last tag leaves them.
-	void Pon(const Bufer& b, const Tramo& t)
+	void Pon(const Lista& b, const Tramo& t)
 	{
 		const Reg& r = t.fin;
 		vif1ch.tadr = r.tadr;
@@ -770,7 +833,7 @@ namespace
 	}
 
 	// The GIF's side of the tramo's programs and DIRECTs (Gif_Unit::Execute's end, OrbisMtvuFastPacket's), and its FINISH and LABEL notices.
-	void PonGif(const Bufer& b, const Tramo& t, bool p3_libre)
+	void PonGif(const Lista& b, const Tramo& t, bool p3_libre)
 	{
 		if (!t.nguion)
 			return;
@@ -898,7 +961,7 @@ namespace
 		c.u_etiquetas++;
 		if (etiqueta < s.hasta) // inside a tramo that couldn't be taken
 			return Anda(s.por);
-		Bufer& b = *s.b;
+		Lista& b = *s.b;
 		bool hecho = b.vida.hecho.load(std::memory_order_acquire) != 0;
 		u32 pub = b.vida.pub.load(std::memory_order_acquire);
 		while (s.k < pub && b.l.tramos[s.k].etiq0 < etiqueta) // the EE walked past its start
@@ -947,7 +1010,7 @@ namespace
 		}
 		Reg r;
 		Lee(r);
-		if (!RegIgual(t.ini, r) || !t.etiquetas || t.paso0 + t.npasos > kPasos || t.guion0 + t.nguion > kGuion)
+		if (!RegIgual(t.ini, r) || !t.etiquetas || t.paso0 + t.npasos > b.l.max_pasos || t.guion0 + t.nguion > b.l.max_guion)
 		{
 			// The chain isn't the one that was copied (the game changed it on the way), or a fault here.
 			DiferenciaReg(t, t.ini, r, "antes");
@@ -1146,10 +1209,10 @@ void ReinicioVU()
 	if (!s_buf)
 		return;
 	const bool gs = MTGS::IsOpen();
-	for (u32 k = 0; k < kBufs; k++)
+	for (u32 k = 0; k < kListas; k++)
 	{
 		Vida& v = s_buf[k].vida;
-		if (!v.mandado)
+		if (!v.mandado || v.Libre())
 			continue;
 		v.soltado = true;
 		v.suelta_vu.store(v.seq, std::memory_order_release);
@@ -1164,10 +1227,10 @@ void ReinicioGS()
 {
 	if (!s_buf)
 		return;
-	for (u32 k = 0; k < kBufs; k++)
+	for (u32 k = 0; k < kListas; k++)
 	{
 		const Vida& v = s_buf[k].vida;
-		if (v.mandado && v.soltado) // the chain running sends its own
+		if (v.mandado && v.soltado && !v.Libre()) // the chain running sends its own
 			MTGS::ForjaSuelta(k, v.seq);
 	}
 }
@@ -1176,7 +1239,7 @@ void CierraGS()
 {
 	if (!s_buf)
 		return;
-	for (u32 k = 0; k < kBufs; k++)
+	for (u32 k = 0; k < kListas; k++)
 		s_buf[k].vida.suelta_gs.store(s_buf[k].vida.seq, std::memory_order_release);
 }
 
@@ -1286,23 +1349,29 @@ bool Linea(u32 n, char* out, size_t size, double seg)
 		{
 			const u64 suma = s_cvu.suma.load(std::memory_order_relaxed), nv = s_cvu.n.load(std::memory_order_relaxed);
 			const double ms = 256.0 / 1600000.0, vu_ms = por((suma - s_vu_suma) * ms, nv - s_vu_n), vu_peor = s_cvu.peor.load(std::memory_order_relaxed) * ms;
+			static u64 s_empezados = 0;
+			const u64 empezados = s_rep ? s_rep->empezados : 0;
+			const u32 mayor = s_rep ? s_rep->mayor.load(std::memory_order_relaxed) : 0, media = s_rep ? s_rep->media.load(std::memory_order_relaxed) : 0;
+			const double por_bufer = por(d.usadas + d.comprobadas, empezados - s_empezados);
+			s_empezados = empezados;
 			s_vu_suma = suma;
 			s_vu_n = nv;
 			s_cvu.peor.store(0, std::memory_order_relaxed);
 			std::snprintf(out, size,
 				"[sinee] modo=%d%s cadenas=%.1f/s sin_EE=%.1f/s comprobadas=%.1f/s cortadas=%llu | no: vu1=%llu forma=%llu dmac=%llu a_medias=%llu otra_via=%llu "
-				"arreglo=%llu bits_dt=%llu hilo=%llu bufer=%llu tras_corte=%llu veto=%llu las_de_siempre=%llu | copia+listas ms=%.2f MB=%.2f "
+				"arreglo=%llu bits_dt=%llu hilo=%llu bufer=%llu tras_corte=%llu veto=%llu las_de_siempre=%llu chicas=%llu | copia+listas ms=%.2f MB=%.2f "
 				"etiquetas=%.0f pasos=%.0f tramos=%.0f fallas=%llu/%llu/%llu (sitio/etiquetas/fuera) | VU1 termina +%.2f ms despues del EE (peor %.2f) | "
-				"FBRST=%x bit_T=%d\n",
+				"FBRST=%x bit_T=%d | seguidas (579)=%d: %.1f por bufer, la mayor %.1f%% de uno, la media %.2f%%\n",
 				g_modo.load(std::memory_order_relaxed),
 				Vetada() ? (s_toques >= kToques									? " APAGADA(el juego toca su lista)" :
 							   s_con_signal.load(std::memory_order_relaxed) >= kConSignal ? " APAGADA(la lista llama al juego)" :
 																							" APAGADA(diferencia)") : g_modo.load(std::memory_order_relaxed) == 1 ? "" : Armada() ? " en_marcha" : " comprobando_primero",
 				d.cadenas / seg, d.usadas / seg, d.comprobadas / seg, u(d.cortadas), u(d.no[NO_VU1]), u(d.no[NO_FORMA]),
 				u(d.no[NO_DMAC]), u(d.no[NO_A_MEDIAS]), u(d.no[NO_OTRA_VIA]), u(d.no[NO_ARREGLO]), u(d.no[NO_BITS_DT]), u(d.no[NO_HILO]),
-				u(d.no[NO_BUFER]), u(d.no[NO_CORTADA]), u(d.no[NO_VETO]), u(d.no[NO_LADO_A]), por(dc.ticks / 1600000.0, dc.n),
+				u(d.no[NO_BUFER]), u(d.no[NO_CORTADA]), u(d.no[NO_VETO]), u(d.no[NO_LADO_A]), u(d.no[NO_CHICA]), por(dc.ticks / 1600000.0, dc.n),
 				por(dc.palabras * 4.0 / 1048576.0, dc.n), por(dc.etiquetas, dc.n), por(dc.pasos, dc.n), por(dc.tramos, dc.n), u(dc.falla[4]),
-				u(dc.falla[5]), u(dc.falla[6]), vu_ms, vu_peor, VU0.VI[REG_FBRST].UL, g_forja_vu1_bit_t.load(std::memory_order_relaxed) ? 1 : 0);
+				u(dc.falla[5]), u(dc.falla[6]), vu_ms, vu_peor, VU0.VI[REG_FBRST].UL, g_forja_vu1_bit_t.load(std::memory_order_relaxed) ? 1 : 0,
+				g_seguidas.load(std::memory_order_relaxed), por_bufer, mayor * 100.0 / Reparto::kLleno, media * 100.0 / Reparto::kLleno);
 			return true;
 		}
 		case 1:

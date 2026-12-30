@@ -2256,3 +2256,237 @@ tr: Daha az efekt: ekran geçişleri (deneysel)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: Oyunun ayrı görüntülerde çizdiği efektleri kaldırır (parlama, bulanıklık, yansıma). Önemli bir şey eksilirse kapat
+
+es: Círculo
+tr: Daire
+
+es: Cuadrado
+tr: Kare
+
+es: Triángulo
+tr: Üçgen
+
+es: Panel táctil
+tr: Dokunmatik yüzey
+
+es: Cruceta arriba
+tr: Yön tuşu yukarı
+
+es: Cruceta abajo
+tr: Yön tuşu aşağı
+
+es: Cruceta izquierda
+tr: Yön tuşu sol
+
+es: Cruceta derecha
+tr: Yön tuşu sağ
+
+es: Botones del mando
+tr: Kumanda tuşları
+
+es: En tu mando
+tr: Kumandanda
+
+es: En el juego
+tr: Oyunda
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: Bir tuşu değiştirince, o işi yapan tuş onun yerini alır. Bu oyun için kaydedilir
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: Sol/Sağ: değiştir     Kare: hepsi eskisi gibi     Daire: geri
+
+es: %u cambiados
+tr: %u değişti
+
+es: los de siempre
+tr: her zamanki gibi
+
+es: Botones del mando:  %s
+tr: Kumanda tuşları:  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X: bu oyunda her tuşun ne yapacağını seç, örneğin X Daire olsun
+
+es: Brillo:  < %d %% >
+tr: Parlaklık:  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: Bu oyunun görüntüsünü açar ya da koyulaştırır. 100 % oyunun kendisininkidir. Bu oyun için kaydedilir
+
+es: Salas abiertas
+tr: Açık odalar
+
+es: Tu nombre en línea
+tr: Çevrimiçi adın
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: Başkalarının herkese açtığı odalar: hangi oyun gerekiyor, kaç kişi eksik ve girebilir misin. X ile kodsuz girersin
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: Tanımadıkların seni böyle görür. PS4 kullanıcı adın açık odalarda görünmez. Değiştirmek için X
+
+es: Ver la lista
+tr: Listeyi gör
+
+es: Listo: en línea sales como %s
+tr: Tamam: çevrimiçi adın %s
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: Yalnızca kodu olan girer. Herkese açmak için X
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: Listede: herkes kodsuz girebilir. Yalnızca kodla olsun diye X
+
+es: Poniéndola en la lista...
+tr: Listeye ekleniyor...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: İnternetin birkaç adresten çıkıyor: bu oda yalnızca kodla çalışır
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: Evinden zaten iki açık oda var: bu yalnızca kodla çalışır
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: Şu an çok fazla açık oda var: biraz sonra dene
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: Açık odalar henüz kullanılamıyor. Kodla oynanabilir
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: Oda listesi yanıt vermiyor. Kodla oynanabilir
+
+es: Pidiendo entrar...
+tr: Giriş isteniyor...
+
+es: Buscando salas...
+tr: Odalar aranıyor...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: Şu an hiç yok. Bir tane oluştur ve birinin girmesini bekle
+
+es: Elige una y entra con X
+tr: Birini seç ve X ile gir
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: Şu an sana uygun yok: ne gerektiğine bak ya da bir tane oluştur
+
+es: %d de %d
+tr: %d / %d
+
+es: De %s
+tr: %s odası
+
+es: con tu otra BIOS, la %s
+tr: diğer BIOS'unla, %s
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: Oyunu ve herkesin mi yoksa yalnızca kodu olanın mı gireceğini seçersin
+
+es: ¿Quién puede entrar?
+tr: Kim girebilir?
+
+es: Solo con código
+tr: Yalnızca kodla
+
+es: Tus amigos: les pasas el código de la sala
+tr: Arkadaşların: onlara odanın kodunu verirsin
+
+es: Abierta para todos
+tr: Herkese açık
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: Açık odalar listesinde görünür ve oyunu olan herkes girebilir. Kod da çalışır
+
+es: Antes de jugar con gente que no conoces
+tr: Tanımadığın kişilerle oynamadan önce
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: PS4'ler doğrudan bağlanır: odadakiler evinin internet adresini görebilir
+
+es: Entendido, seguir
+tr: Anladım, devam
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: PS4 kullanıcı adın görünmez: adın %s
+
+es: Mejor no
+tr: Vazgeç
+
+es: Con un código solo entran tus amigos
+tr: Kodla yalnızca arkadaşların girer
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: O odaya bağlanılamadı: başka birini dene
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: Zorlanıyor: onun PS4'ü seninkini arayacak. Yarım dakika sürebilir
+
+es: Conectando las dos PS4...
+tr: İki PS4 bağlanıyor...
+
+es: En la lista de salas abiertas
+tr: Açık odalar listesinde
+
+es: Quién puede entrar
+tr: Kim girebilir
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: Art arda çok fazla deneme: birkaç dakika bekle
+
+es: Esa sala ya se cerró
+tr: O oda kapandı
+
+es: Puedes entrar
+tr: Girebilirsin
+
+es: Ya empezó
+tr: Başladı
+
+es: Llena
+tr: Dolu
+
+es: No tienes ese juego (%s)
+tr: Bu oyun sende yok (%s)
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: Sendeki kopya başka bölge ya da sürüm: gereken %s
+
+es: Usa otra versión de Forja
+tr: Başka bir Forja sürümü kullanıyor
+
+es: Usa la BIOS %s y tú tienes otra
+tr: %s BIOS'unu kullanıyor, sendeki farklı
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: Oda açık olduğu sürece herkes evinin internet adresini öğrenebilir
+
+es: Juego desconocido (%s)
+tr: Bilinmeyen oyun (%s)
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: Daha önce giren ya da girmek isteyen, kodla geri dönebilir. Herkese açmak için X
+
+es: El código cambió: el de antes ya no sirve
+tr: Kod değişti: eskisi artık geçmiyor
+
+es: ¿Sacar a %s?
+tr: %s çıkarılsın mı?
+
+es: No podrá volver a entrar en esta sala
+tr: Bu odaya bir daha giremez
+
+es: Sacar de la sala
+tr: Odadan çıkar
+
+es: X para sacar a esta persona
+tr: Bu kişiyi çıkarmak için X
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: Bu oyun listede yer alamaz: diski hangi oyun olduğunu söylemiyor
+
+es: Quien creó la sala te sacó.
+tr: Odayı kuran seni çıkardı.
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: Odadan çıktın: oyuna sahip olman gerekiyor.

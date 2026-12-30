@@ -23,6 +23,9 @@ void Gif_Path::ForjaLayout()
 }
 #pragma clang diagnostic pop
 std::atomic<u64> g_forja_xgk_packets{0}, g_forja_xgk_ad{0}, g_forja_xgk_handler{0};
+std::atomic<u32> g_forja_vu1_hot{512 * 1024}; // 581 in the app (main.cpp: vm-vu1-anillo-no, or its KB in vm-vu1-anillo)
+u32 g_forja_vu1_hot_turns = 0;
+std::atomic<int> g_forja_vu1_pide{0}; // 582 in the app (main.cpp: vm-vu1-pide); off: measured on the console, it saves nothing
 
 #if defined(PCSX2_PS4)
 extern std::atomic<u32> g_forja_downloads; // GS/GSState.cpp (481 in the app): the downloads the game has asked for
@@ -226,7 +229,20 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 	u8* bufferPtr = gifPath.buffer; // Backup current buffer ptr
 	Freeze(g_orbis_gif_fake.count[path]); // vk-285-90: was gifPath.mtvu.fakePackets (same size and place)
 	FreezeMem(&gifPath, sizeof(gifPath) - sizeof(gifPath.mtvu));
-	FreezeMem(bufferPtr, gifPath.curSize);
+	if (IsSaving() && gifPath.isMTVU() && gifPath.curOffset == gifPath.curSize)
+	{
+		// 585 in the app: with the GS waited for, those bytes are packets already drawn, that nobody reads again (a loaded state goes on after them),
+		// and they may have vertices in the app's own layout (ForjaVerticesHechos.h). That doesn't go into a saved state: zeros in their place.
+		alignas(16) static u8 nothing[4096] = {};
+		for (u32 left = gifPath.curSize; left != 0;)
+		{
+			const u32 now = std::min<u32>(left, sizeof(nothing));
+			FreezeMem(nothing, now);
+			left -= now;
+		}
+	}
+	else
+		FreezeMem(bufferPtr, gifPath.curSize);
 	gifPath.buffer = bufferPtr;
 	if (!IsSaving())
 	{

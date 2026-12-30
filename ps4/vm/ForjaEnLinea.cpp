@@ -31,6 +31,7 @@ namespace ForjaEnLinea
 {
 	RedMala g_red_mala;
 	uint32_t g_secreto_de_prueba = 0;
+	int g_sin_juego_ms = 25000; // the library looks for it as soon as it comes in
 	Mando (*g_guion)(uint32_t cuadro) = nullptr;
 
 	namespace
@@ -44,6 +45,7 @@ namespace ForjaEnLinea
 		constexpr int kSilencio = 12000; // ms with nothing from a console: it's gone
 		constexpr int kAbrir = 180000; // the most a console can take to open the game
 		constexpr int kRetrasoMax = 15;
+		constexpr int kVecesSinJuego = 2; // that an address can come into an open room without the game
 
 		enum Tipo : uint8_t
 		{
@@ -66,6 +68,11 @@ namespace ForjaEnLinea
 			kTiene = 2,
 			kAbrio = 4,
 			kMenu = 8,
+		};
+		enum BitsAbierta : uint8_t
+		{
+			kEsAbierta = 1,
+			kEstuvoAbierta = 2,
 		};
 
 #pragma pack(push, 1)
@@ -91,7 +98,7 @@ namespace ForjaEnLinea
 		struct CuerpoSala
 		{
 			uint16_t protocolo, compilacion;
-			uint8_t lugar, lugares, fase, multitap, motivo, de_quien, en_partida, nada;
+			uint8_t lugar, lugares, fase, multitap, motivo, de_quien, en_partida, abierta;
 			char bios_nombre[40];
 			Ecos ecos;
 			Juego juego;
@@ -118,6 +125,7 @@ namespace ForjaEnLinea
 			uint32_t id = 0;
 			sockaddr_in dir{};
 			Punto visto{}, saludado{}, mandado{};
+			Punto con_juego{}; // the last time it had the game; when it came in, until then
 			char nombre[20] = {};
 			int ping = -1;
 			uint32_t su_t = 0; // its clock, to give it back
@@ -155,7 +163,7 @@ namespace ForjaEnLinea
 		Estado s_estado = Estado::Cerrado;
 		Motivo s_motivo = Motivo::Ninguno;
 		int s_de_quien = -1;
-		bool s_anfitrion = false, s_en_menu = false, s_tengo = false, s_abri = false;
+		bool s_anfitrion = false, s_en_menu = false, s_tengo = false, s_abri = false, s_abierta = false, s_estuvo_abierta = false;
 		int s_yo = 0, s_lugares = 2, s_multitap = 0;
 		uint16_t s_compilacion = 0;
 		uint32_t s_bios = 0;
@@ -172,6 +180,12 @@ namespace ForjaEnLinea
 		bool s_directo = false; // tests: only that address
 		sockaddr_in s_pincho{};
 		Punto s_pincho_hasta{};
+		struct Fuera // who was taken out of this room
+		{
+			uint32_t id, ip;
+			Motivo motivo;
+		};
+		std::vector<Fuera> s_fuera;
 
 		// This console's address, as seen from outside
 		struct Espejo
@@ -344,6 +358,7 @@ namespace ForjaEnLinea
 			c.motivo = static_cast<uint8_t>(s_motivo);
 			c.de_quien = static_cast<uint8_t>(s_de_quien);
 			c.en_partida = s_en_partida;
+			c.abierta = static_cast<uint8_t>((s_abierta ? kEsAbierta : 0) | (s_estuvo_abierta ? kEstuvoAbierta : 0));
 			c.ecos = DeVuelta(l);
 			c.juego = s_juego;
 			for (int i = 0; i < kLugares; i++)
@@ -370,6 +385,31 @@ namespace ForjaEnLinea
 			c.de_quien = 0xFF;
 			std::memcpy(c.bios_nombre, s_bios_nombre, sizeof(c.bios_nombre));
 			Manda(a, SALA, id, &c, sizeof(c));
+		}
+
+		void Echa(int lugar, Motivo motivo) // before the match: its place is free again
+		{
+			Lugar& l = s_lugar[lugar];
+			Registro("En linea: player %d is taken out (%s)", lugar + 1, motivo == Motivo::TeSacaron ? "by the host" : "without the game");
+			if (s_fuera.size() >= 64)
+				s_fuera.erase(s_fuera.begin());
+			s_fuera.push_back({l.id, l.dir.sin_addr.s_addr, motivo});
+			Rechaza(l.dir, l.id, motivo); // if it gets lost, its next HOLA has the same answer
+			l = {};
+			s_aviso.notify_all();
+		}
+
+		Motivo NoVuelve(uint32_t id, const sockaddr_in& de) // Ninguno: it can come in
+		{
+			int veces = 0;
+			for (const Fuera& f : s_fuera)
+			{
+				const bool suya = f.ip == de.sin_addr.s_addr;
+				if (f.id == id || (suya && f.motivo == Motivo::TeSacaron))
+					return f.motivo;
+				veces += suya;
+			}
+			return veces >= kVecesSinJuego ? Motivo::SinJuego : Motivo::Ninguno;
 		}
 
 		void MandaMandos(int lugar)
@@ -497,6 +537,8 @@ namespace ForjaEnLinea
 					return Rechaza(de, id, Motivo::OtraVersion);
 				if (s_fase != kAbierta)
 					return Rechaza(de, id, Motivo::YaEmpezo);
+				if (const Motivo motivo = NoVuelve(id, de); motivo != Motivo::Ninguno)
+					return Rechaza(de, id, motivo);
 				if (h.bios != s_bios)
 					return Rechaza(de, id, Motivo::OtraBios);
 				for (int i = 1; i < s_lugares && lugar < 0; i++)
@@ -507,6 +549,7 @@ namespace ForjaEnLinea
 				s_lugar[lugar] = {};
 				s_lugar[lugar].esta = true;
 				s_lugar[lugar].id = id;
+				s_lugar[lugar].con_juego = Reloj::now();
 				Registro("En linea: player %d comes in", lugar + 1);
 			}
 			Lugar& l = s_lugar[lugar];
@@ -515,6 +558,8 @@ namespace ForjaEnLinea
 			l.dir = de; // a router can give it another port halfway
 			Escucha(l, h.ecos);
 			l.tiene_juego = h.bits & kTiene;
+			if (l.tiene_juego)
+				l.con_juego = Reloj::now();
 			l.en_menu = h.bits & kMenu;
 			l.abrio = h.bits & kAbrio;
 			Copia(l.nombre, std::string(h.nombre, strnlen(h.nombre, 19)).c_str());
@@ -557,6 +602,8 @@ namespace ForjaEnLinea
 			s_lugares = std::clamp<int>(c.lugares, 2, kLugares);
 			s_multitap = c.multitap & 3;
 			s_en_partida = c.en_partida;
+			s_abierta = c.abierta & kEsAbierta;
+			s_estuvo_abierta |= c.abierta != 0;
 			s_juego = c.juego;
 			s_juego.serie[15] = s_juego.titulo[59] = 0;
 			for (int i = 0; i < kLugares; i++)
@@ -809,6 +856,8 @@ namespace ForjaEnLinea
 						continue;
 					if (Hace(s_lugar[i].visto) > kSilencio)
 						SeFue(i);
+					else if (s_abierta && s_fase == kAbierta && !s_lugar[i].tiene_juego && Hace(s_lugar[i].con_juego) > g_sin_juego_ms)
+						Echa(i, Motivo::SinJuego); // otherwise nobody else comes in, and the match can't begin
 					else if (Hace(s_lugar[i].saludado) >= (s_estado == Estado::Jugando ? 1000 : 250))
 						MandaSala(i);
 				}
@@ -996,6 +1045,17 @@ namespace ForjaEnLinea
 			return false;
 		}
 
+		void PonSecreto(uint32_t secreto)
+		{
+			s_secreto = secreto & 0xFFFFFFF;
+			char texto[16];
+			std::snprintf(texto, sizeof(texto), "FJO1-%07x", s_secreto);
+			s_clave = ForjaLanClave::Stretch(texto);
+			s_abierta = s_estuvo_abierta = false;
+			s_fuera.clear();
+			s_pincho = {};
+		}
+
 		void Comienza(bool anfitrion, uint32_t secreto, const Casa& casa)
 		{
 			Salir();
@@ -1004,10 +1064,7 @@ namespace ForjaEnLinea
 				s_ganchos.mi_ip(ip); // the PS4's network has to be up before the first socket
 			std::lock_guard candado(s_llave);
 			s_anfitrion = anfitrion;
-			s_secreto = secreto & 0xFFFFFFF;
-			char texto[16];
-			std::snprintf(texto, sizeof(texto), "FJO1-%07x", s_secreto);
-			s_clave = ForjaLanClave::Stretch(texto);
+			PonSecreto(secreto);
 			s_compilacion = casa.compilacion;
 			s_bios = casa.bios;
 			std::memcpy(s_bios_nombre, casa.bios_nombre, sizeof(s_bios_nombre));
@@ -1029,7 +1086,6 @@ namespace ForjaEnLinea
 			s_fase = kAbierta;
 			s_acuerdo = {};
 			s_codigo.clear();
-			s_pincho = {};
 			for (Espejo& e : s_espejo)
 				e = {e.nombre, e.puerto};
 			s_puerto_abierto = -1;
@@ -1194,6 +1250,52 @@ namespace ForjaEnLinea
 		return true;
 	}
 
+	void Abierta(bool si)
+	{
+		std::lock_guard candado(s_llave);
+		if (!s_anfitrion)
+			return;
+		if (si && !s_abierta)
+			for (Lugar& l : s_lugar) // who was already in has its time too
+				l.con_juego = Reloj::now();
+		s_abierta = si;
+		s_estuvo_abierta |= si;
+	}
+
+	bool CodigoNuevo()
+	{
+		std::lock_guard candado(s_llave);
+		if (!s_anfitrion || (s_estado != Estado::Sala && s_estado != Estado::Abriendo) ||
+			std::any_of(s_lugar + 1, s_lugar + kLugares, [](const Lugar& l) { return l.esta; }))
+			return false;
+		PonSecreto(Azar());
+		if (!s_codigo.empty())
+			HazCodigo();
+		return true;
+	}
+
+	bool Sacar(int lugar, uint32_t quien)
+	{
+		std::lock_guard candado(s_llave);
+		if (!s_anfitrion || s_estado != Estado::Sala || lugar < 1 || lugar >= kLugares || !s_lugar[lugar].esta || s_lugar[lugar].id != quien)
+			return false;
+		Echa(lugar, Motivo::TeSacaron);
+		return true;
+	}
+
+	void Titulo(const std::string& titulo)
+	{
+		std::lock_guard candado(s_llave);
+		if (s_anfitrion)
+			std::snprintf(s_juego.titulo, sizeof(s_juego.titulo), "%s", titulo.c_str());
+	}
+
+	void MiNombre(const std::string& nombre)
+	{
+		std::lock_guard candado(s_llave);
+		Copia(s_lugar[s_yo].nombre, nombre.c_str());
+	}
+
 	void TengoElJuego(bool si)
 	{
 		std::lock_guard candado(s_llave);
@@ -1288,6 +1390,8 @@ namespace ForjaEnLinea
 		v.en_partida = s_en_partida;
 		std::memcpy(v.su_bios, s_su_bios, sizeof(v.su_bios));
 		v.alcanzable = s_puerto_abierto == 1;
+		v.abierta = s_abierta;
+		v.estuvo_abierta = s_estuvo_abierta;
 		v.dificil = Dificil();
 		v.solo_casa = s_solo_casa;
 		v.retraso = s_retraso;
@@ -1306,6 +1410,7 @@ namespace ForjaEnLinea
 			p.en_menu = i == s_yo ? s_en_menu : l.en_menu;
 			p.ping = l.ping;
 			std::memcpy(p.nombre, l.nombre, sizeof(p.nombre));
+			p.quien = l.id;
 			v.personas += p.esta;
 		}
 		return v;

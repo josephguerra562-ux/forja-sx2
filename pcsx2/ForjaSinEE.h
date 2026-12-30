@@ -28,7 +28,12 @@ namespace ForjaSinEE
 	bool Vetada(); // a difference this session
 	void Rearma(); // a state loaded: its chains are checked first again
 
-	constexpr u32 kBufs = 4; // the copy's three buffers and one more
+	constexpr u32 kBufs = ForjaTramos::Reparto::kBufs, kListas = ForjaTramos::Reparto::kListas; // the copy's three buffers and one more
+	extern std::atomic<int> g_seguidas; // 579 in the app, "Listas seguidas": 0, one chain a buffer, as before (/data/ForjaSX2/vm-vif-seguidas-no). Not without g_chicas: Battlefield 2 stopped
+	// 579 in the app, "Cadenas chicas": the EE walks a chain of up to this many tags (0: none, as before; /data/ForjaSX2/vm-vif-chicas-no). Its list
+	// saves nothing, and made it last as long as its copy took to come: with the frame cap off, Battlefield 2 waits for one of 2 tags with its
+	// interrupts disabled (on the console it's long done by then), and if it wasn't over the game never knew.
+	extern std::atomic<int> g_chicas;
 
 	// main.cpp, each time a game's profile is read (its start, and any row of the menu saved while it runs). juego: its CRC. A difference, the
 	// chains checked and the clock's factor are forgotten only with another game or another mode.
@@ -49,6 +54,7 @@ namespace ForjaSinEE
 		NO_CORTADA, // the last chain didn't reach its end
 		NO_VETO, // a difference this session
 		NO_LADO_A, // mode 3's A, or mode 1's other chains
+		NO_CHICA, // 579: a small chain
 		NO_MOTIVOS,
 	};
 	// EE, dmaVIF1: whether the chain about to start is asked for (1 to check, 2 to use, 0 no: counted).
@@ -56,10 +62,12 @@ namespace ForjaSinEE
 	void NoPuede(u32 motivo);
 	bool Reserva(); // the lists, once
 	void Libera(); // and back, before any chain used them (no memory for the copy's fourth buffer)
-	bool Libre(u32 k); // nobody reads buffer k's lists or copy any more
-	void Encarga(u32 k, u32 seq, int que, const u32* copia); // its request written; the chain is on from here
-	// The copy thread. buf: the job's copy. Returns ForjaCadCopy's states.
-	u32 Copia(u32 k, u32* buf, u32 max_words, u32 max_tags);
+	bool Libre(u32 buf); // nobody reads that buffer's lists or copies any more
+	void PonCopia(u32 buf, u32* copia, u32 words); // the copy's memory in it
+	int Elige(u32 otros); // the list for the chain about to start, or -1: no room. otros: a bit for each buffer the copy's old way has
+	void Encarga(u32 k, u32 seq, int que); // its request written; the chain is on from here
+	// The copy thread: list k's chain. Returns ForjaCadCopy's states.
+	u32 Copia(u32 k, u32 max_tags);
 
 	// EE, vif1Interrupt, before a tag is read (its place in the chain): true: a tramo was taken instead and the next step scheduled.
 	bool Etiqueta(u32 etiqueta);
@@ -73,14 +81,14 @@ namespace ForjaSinEE
 	// doing it doesn't wait for its chains, and the copy could be of half-written data: the way turns off for the session.
 	void Toca();
 
-	// Buffer k's lists and copy, for the VU1's thread (MTVU_FORJA_TRAMO) and the GS's (MTGS::Command::ForjaTramo).
+	// List k and its copy, for the VU1's thread (MTVU_FORJA_TRAMO) and the GS's (MTGS::Command::ForjaTramo).
 	const ForjaTramos::Paso* Pasos(u32 k);
 	const ForjaTramos::EntradaGS* Guion(u32 k);
 	const u32* CopiaDe(u32 k);
 	const u32* AparteDe(u32 k);
 	void Mal(u32 que); // the VU1's thread: a step it doesn't know (never: the way turns off)
 
-	// A chain's end reached by the VU1's thread (MTVU_FORJA_SUELTA; t_ee: when the EE got there, host ticks >> 8) and by the GS's: buffer k is
+	// A chain's end reached by the VU1's thread (MTVU_FORJA_SUELTA; t_ee: when the EE got there, host ticks >> 8) and by the GS's: list k is
 	// free of them. kSinBufer: nothing of the chain was sent from a buffer, only the clock.
 	constexpr u32 kSinBufer = ~0u;
 	void FinVU(u32 k, u32 seq, u32 t_ee);

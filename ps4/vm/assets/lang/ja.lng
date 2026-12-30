@@ -2256,3 +2256,237 @@ tr: エフェクト削減：画面のパス処理（実験的）
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: ゲームが別の画像に描く効果（光、ぼかし、反射）を消します。大事なものが消えたらオフに
+
+es: Círculo
+tr: ○ボタン
+
+es: Cuadrado
+tr: □ボタン
+
+es: Triángulo
+tr: △ボタン
+
+es: Panel táctil
+tr: タッチパッド
+
+es: Cruceta arriba
+tr: 方向キー上
+
+es: Cruceta abajo
+tr: 方向キー下
+
+es: Cruceta izquierda
+tr: 方向キー左
+
+es: Cruceta derecha
+tr: 方向キー右
+
+es: Botones del mando
+tr: コントローラーのボタン
+
+es: En tu mando
+tr: コントローラー
+
+es: En el juego
+tr: ゲーム内
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: ボタンを変えると、元のボタンと入れ替わります。このゲームに保存されます
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: 左/右: 変更     □: すべて元に戻す     ○: 戻る
+
+es: %u cambiados
+tr: %u 個変更
+
+es: los de siempre
+tr: 標準
+
+es: Botones del mando:  %s
+tr: コントローラーのボタン:  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X: このゲームで各ボタンが何をするかを選びます。例: X を ○ にする
+
+es: Brillo:  < %d %% >
+tr: 明るさ:  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: このゲームの画面を明るく、または暗くします。100 % がゲーム本来の明るさです。このゲームに保存されます
+
+es: Salas abiertas
+tr: 公開部屋
+
+es: Tu nombre en línea
+tr: オンラインの名前
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: ほかの人がみんなに公開した部屋：必要なゲーム、あと何人か、入れるかどうかがわかります。X で入れます。コードは不要です
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: 知らない人に見える名前です。公開部屋では PS4 のユーザー名は表示されません。X で変更
+
+es: Ver la lista
+tr: 一覧を見る
+
+es: Listo: en línea sales como %s
+tr: 完了：オンラインでは %s と表示されます
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: コードを持つ人だけが入れます。X でみんなに公開
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: 一覧に出ています：だれでもコードなしで入れます。X でコードのみに戻す
+
+es: Poniéndola en la lista...
+tr: 一覧に追加しています...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: インターネットのアドレスが複数あるため、この部屋はコードでのみ入れます
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: この家からはすでに公開部屋が 2 つあります：この部屋はコードでのみ入れます
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: 今は公開部屋が多すぎます：しばらくしてからお試しください
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: 公開部屋はまだ利用できません。コードがあれば遊べます
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: 部屋の一覧が応答しません。コードがあれば遊べます
+
+es: Pidiendo entrar...
+tr: 入室をお願いしています...
+
+es: Buscando salas...
+tr: 部屋を探しています...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: 今はありません。部屋を作って、だれかが入るのを待ちましょう
+
+es: Elige una y entra con X
+tr: 選んで X で入ります
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: 今は入れる部屋がありません：必要なものを見るか、部屋を作ってください
+
+es: %d de %d
+tr: %d / %d
+
+es: De %s
+tr: %s の部屋
+
+es: con tu otra BIOS, la %s
+tr: あなたの別の BIOS（%s）を使います
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: ゲームと、だれでも入れるかコードを持つ人だけかを選びます
+
+es: ¿Quién puede entrar?
+tr: だれが入れますか？
+
+es: Solo con código
+tr: コードのみ
+
+es: Tus amigos: les pasas el código de la sala
+tr: 友だち：部屋のコードを送ります
+
+es: Abierta para todos
+tr: みんなに公開
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: 公開部屋の一覧に出て、ゲームを持つ人ならだれでも入れます。コードも使えます
+
+es: Antes de jugar con gente que no conoces
+tr: 知らない人と遊ぶ前に
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: PS4 どうしが直接つながります：部屋にいる人には、あなたの家のインターネットのアドレスが見えることがあります
+
+es: Entendido, seguir
+tr: わかりました、続ける
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: PS4 のユーザー名は表示されません：%s と表示されます
+
+es: Mejor no
+tr: やめておく
+
+es: Con un código solo entran tus amigos
+tr: コードなら友だちだけが入れます
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: その部屋に接続できませんでした：別の部屋をお試しください
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: つながりにくいようです：相手の PS4 からあなたの PS4 を呼びます。30 秒ほどかかることがあります
+
+es: Conectando las dos PS4...
+tr: 2 台の PS4 を接続しています...
+
+es: En la lista de salas abiertas
+tr: 公開部屋の一覧に出ています
+
+es: Quién puede entrar
+tr: 入れる人
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: 続けて何度も試しました：数分お待ちください
+
+es: Esa sala ya se cerró
+tr: その部屋はもう閉じました
+
+es: Puedes entrar
+tr: 入れます
+
+es: Ya empezó
+tr: 開始済み
+
+es: Llena
+tr: 満員
+
+es: No tienes ese juego (%s)
+tr: このゲームを持っていません（%s）
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: あなたのものは地域かバージョンが違います：必要なのは %s
+
+es: Usa otra versión de Forja
+tr: 別のバージョンの Forja です
+
+es: Usa la BIOS %s y tú tienes otra
+tr: BIOS は %s で、あなたのものと違います
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: 部屋を公開している間は、だれでもあなたの家のインターネットのアドレスを調べられます
+
+es: Juego desconocido (%s)
+tr: 不明なゲーム（%s）
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: すでに入った人や申し込んだ人は、コードで戻れます。X でみんなに公開
+
+es: El código cambió: el de antes ya no sirve
+tr: コードが変わりました：前のコードはもう使えません
+
+es: ¿Sacar a %s?
+tr: %s を退出させますか？
+
+es: No podrá volver a entrar en esta sala
+tr: この人はこの部屋にもう入れません
+
+es: Sacar de la sala
+tr: 部屋から退出させる
+
+es: X para sacar a esta persona
+tr: X でこの人を退出させる
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: このゲームは一覧に出せません：ディスクにどのゲームか書かれていません
+
+es: Quien creó la sala te sacó.
+tr: 部屋を作った人があなたを退出させました。
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: 部屋から出ました：ゲームを持っている必要があります。

@@ -111,6 +111,10 @@ void ThreadedFileReader::Loop()
 		if (m_quit)
 			return;
 
+#if defined(PCSX2_PS4_VM_BOOT)
+		PS4ThreadAffinity::RepinHelperIfPlanChanged("disc reader"); // 1.15: a game that gets its cores while it runs has the GS on this one's
+#endif
+
 		u64 requestOffset;
 		u32 requestSize;
 

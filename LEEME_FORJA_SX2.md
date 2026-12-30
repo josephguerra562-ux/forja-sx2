@@ -3,7 +3,7 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
-**Lo nuevo de la 1.14:** [CAMBIOS_1.14.md](CAMBIOS_1.14.md). Lo de las anteriores: [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+**Lo nuevo de la 1.15:** [CAMBIOS_1.15.md](CAMBIOS_1.15.md). Lo de las anteriores: [CAMBIOS_1.14.md](CAMBIOS_1.14.md), [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
@@ -60,12 +60,16 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
 - **Tres o cuatro jugadores en la misma PS4 (en prueba, desde la 1.14):** en los juegos que lo permiten, prende todos los controles
   **antes** de abrir el juego, cada uno con su usuario; Forja conecta el multitap sola. Si los prendes después, usa L3+R3 > Partida >
   Reiniciar juego. Ahí mismo, **Jugadores en esta PS4** lo fija a mano.
+- **Cambiar los botones (desde la 1.15):** L3+R3 > Partida > **Botones del mando**. Arriba y Abajo eligen un botón de tu mando, e Izquierda y Derecha
+  lo que hace en el juego: por ejemplo, que X sea Círculo. El botón que hacía eso toma su lugar, así que ninguno se queda sin función. Cuadrado los
+  devuelve todos. Se guarda para cada juego y vale para todos los mandos de esa PS4. No cambia los menús de Forja.
 - **El menú L3+R3 va por secciones** (como el menú rápido de Dolphin): Partida, Imagen, Rendimiento, Extras, En línea, Reportes y Sistema. **L1 y R1** cambian de sección,
   Arriba/Abajo eligen dentro de ella e Izq./Der. cambian el valor:
   - **Partida:** volver al juego, guardar estado, cargar estado, reiniciar el juego y **cambiar disco** (desde la 44, para
     juegos de varios discos: ponlos en roms/ como "Juego (Disco 1).iso", "Juego (Disco 2).iso"; ←/→ elige y X lo cambia
     cuando el juego lo pida).
-  - **Imagen:** resolución interna, relación de aspecto, **nitidez** (desde la 44), generación de cuadros y contador de FPS.
+  - **Imagen:** resolución interna, relación de aspecto, **brillo** (desde la 1.15: 100 % es el del juego y se guarda para cada juego), **nitidez**
+    (desde la 44), generación de cuadros y contador de FPS.
     **Nitidez:** Suave (como antes), Nítida (bilineal nítido, sin costo), CAS y CAS fuerte (el realce de AMD, de la familia
     del FSR que usa Dolphin para PS4; cuesta muy poco) y Píxeles (sin filtro, estilo retro). Se guarda por juego.
   - **Partida** (desde la 58 también; Avance rápido estuvo aquí hasta la 101, lo reemplaza Límite de velocidad):
@@ -561,7 +565,7 @@ Todo se hace **en la biblioteca, antes de abrir el juego** (L1 y R1 cambian de s
 3. Cuando todos dicen **Listo**, quien creó la sala elige **Empezar** y el juego se abre en todas las consolas.
 
 Todos necesitan **la misma versión de Forja, la misma BIOS y la misma copia del juego**. De la versión cuenta el número entre paréntesis que sale
-en la biblioteca: una 1.14 (169) y una 1.14 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
+en la biblioteca: una 1.15 y otra 1.15 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
 
 - **Cuántos entran:** dos, o hasta cuatro en los juegos que admiten más (Crash Nitro Kart, Downhill Domination). Los de tres o
   más salen de una lista y de lo que el juego pide. **Los demás aparecen como de dos, aunque sean de uno solo:** antes de invitar, mira que tu
@@ -578,10 +582,24 @@ en la biblioteca: una 1.14 (169) y una 1.14 con otro número no entran juntas. S
   tres o cuatro, quien la creó deja fuera solo al que falta y los demás siguen juntos.
 - Si a alguien se le va la conexión, lo esperan unos 12 segundos. Después queda fuera y no puede volver a esa partida. Si era quien creó la
   sala, cada uno sigue solo.
-- Los nombres son los usuarios de cada PS4, y el código lleva dentro la dirección de internet de quien crea la sala: dáselo solo a tus amigos.
+- Con código, los nombres son los usuarios de cada PS4, y el código lleva dentro la dirección de internet de quien crea la sala: dáselo solo a tus amigos.
 - Para saber con qué dirección te ven desde fuera, la consola le pregunta a dos servidores públicos (stun.cloudflare.com y stun.l.google.com), al
   crear una sala y al entrar a una. Solo ven tu dirección de internet: no se les manda tu nombre ni tu juego. Los mandos van de consola a consola,
   sin pasar por ningún servidor.
+
+### Salas abiertas: jugar con cualquiera, sin código (en prueba, desde la 1.15)
+
+- **Entrar en una:** pestaña **En línea** > **Salas abiertas**. Cada fila dice el juego, cuántos hay, quién la abrió y si puedes entrar. Si te falta algo
+  (el juego, su región, la BIOS o la versión de Forja), lo dice ahí mismo. X entra.
+- **Abrir una:** **Crear una sala** > elige el juego > **Abierta a todos**. También puedes cambiar una sala con código a abierta, y al revés, desde
+  la misma sala.
+- **Tu nombre en línea:** el que ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas.
+- **Quien abre la sala** puede sacar a alguien, y esa persona no vuelve a entrar en esa sala.
+- **Tu dirección de internet:** las PS4 se conectan directo, así que mientras tu sala está abierta cualquiera puede llegar a saber la dirección de
+  internet de tu casa. Forja te lo avisa antes. Si no quieres eso, usa las salas con código, solo con tus amigos.
+- La lista la guarda un servidor pequeño de Forja: el juego, el nombre en línea y la dirección para conectarse, mientras la sala está abierta. La
+  partida no pasa por ahí.
+- **La BIOS tiene que ser la misma**, aunque el juego sea el mismo. Si guardas varias tuyas en la carpeta `bios`, Forja usa la que pide la sala.
 
 ## 5e. Logros (RetroAchievements) (en prueba, desde la 1.14)
 

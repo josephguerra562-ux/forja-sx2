@@ -342,6 +342,7 @@ void GSHwHack::ForjaClearZ(GSRendererHW& r, const GSOffset& off, const GSVector4
 	if (s_checks < 4)
 	{
 		s_checks++;
+		ForjaSubidas::NeedAll(); // 590 in the app
 		u8* const vm8 = r.m_mem.vm8();
 		const size_t size = static_cast<size_t>(GSLocalMemory::m_vmsize);
 		constexpr u8 pattern = 0xA5;
@@ -728,6 +729,7 @@ bool GSHwHack::GSC_GuitarHero(GSRendererHW& r, int& skip)
 				}
 			}
 			const u64 pages = rect_pages(rc, fbw);
+			ForjaSubidas::NeedAll(); // 590 in the app
 			const u8* const vm = r.m_mem.vm8();
 			slot->fbp = fbp;
 			slot->fbw = fbw;
@@ -1526,8 +1528,8 @@ bool GSHwHack::OI_PointListPalette(GSRendererHW& r, GSTexture* rt, GSTexture* ds
 			if (y < r.m_r.y || y > r.m_r.w)
 				continue;
 			const u32 c = vi.RGBAQ.U32[0];
-			r.m_mem.WritePixel32(x, y, c, FBP, FBW);
 			ForjaClearOnce::Reset(); // 378 in the app
+			r.m_mem.WritePixel32(x, y, c, FBP, FBW);
 		}
 		g_texture_cache->InvalidateVideoMem(r.m_context->offset.fb, r.m_r);
 		return false;

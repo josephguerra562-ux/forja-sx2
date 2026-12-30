@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "GS/ForjaGsFunde.h" // 579 in the app
+
 #include "common/HashCombine.h"
 #include "common/WindowInfo.h"
 #include "GS/GS.h"
@@ -674,6 +676,8 @@ struct HWBlend
 	BlendFactor src, dst;
 };
 
+struct ForjaFundeKept; // 579 in the app (ForjaKeptDraw.h)
+
 struct alignas(16) GSHWDrawConfig
 {
 	enum class Topology: u8
@@ -814,6 +818,10 @@ struct alignas(16) GSHWDrawConfig
 
 				// 183 in the app, "A/B en un dibujo": two textures, each triangle samples its slot's (Texture2/Palette2 and the *2 constants)
 				u32 ab : 1;
+
+				// 579 in the app, "Material y luz en un dibujo": two passes over the same triangles in one (Funde::Kind; the other pass's selector
+				// goes apart). The blend_* here are then the first pass's equation, by the registers: nothing in them reads the target.
+				u32 funde : 3;
 			};
 
 			struct
@@ -845,6 +853,8 @@ struct alignas(16) GSHWDrawConfig
 
 		__fi bool IsFeedbackLoopRT() const
 		{
+			if (funde != 0) // 579 in the app: the target only comes in through the blend
+				return false;
 			const u32 sw_blend_bits = blend_a | blend_b | blend_d;
 			const bool sw_blend_needs_rt = (sw_blend_bits != 0 && ((sw_blend_bits | blend_c) & 1u)) || ((a_masked & blend_c) != 0);
 			const bool afail_needs_rt = afail == PS_AFAIL::ZB_ONLY || afail == PS_AFAIL::RGB_ONLY || afail == PS_AFAIL::RGB_ONLY_SW_Z;
@@ -1145,7 +1155,7 @@ struct alignas(16) GSHWDrawConfig
 		GSVector4 ScaleFactor;
 		float LineCovScale;
 		float AbFog; // 186 in the app, "A/B en un dibujo": which slots have fog (bit 0 A, bit 1 B; only read when PS_AB)
-		float _pad1;
+		float Af2; // 579 in the app: the second pass's FIX (PS_FUNDE)
 		float _pad2;
 
 		// 183 in the app, "A/B en un dibujo": slot B's texture constants (tfx.glsl reads them when PS_AB)
@@ -1263,6 +1273,33 @@ struct alignas(16) GSHWDrawConfig
 		ResolveOnly = 2,
 		ConvertAndResolve = 3,
 		EarlyResolve = 4
+	};
+
+	// 579 in the app, "Material y luz en un dibujo" ([Forja] GSFunde): a run A1 B1 A2 B2 ... of pieces drawn twice, B over A's very triangles, as
+	// one draw whose pixel shader does both passes. The vertices go once: A's, and after each one what B has of its own (S, T, colour, Q).
+	struct Funde
+	{
+		enum Kind : u32
+		{
+			None,
+			Opaque, // both, A doesn't read the target: all in the shader, no blending
+			Blend, // both, A reads the target: two outputs, the second is the target's factor
+			OnlyA, // one pass at a time, for a piece whose triangles may lie on each other
+			OnlyB,
+			KindCount,
+		};
+		static constexpr u32 VertexSize = sizeof(GSVertex) + 16;
+		const GSVertex* verts;
+		const u16* indices;
+		const ForjaFunde::Piece* pieces;
+		const ForjaFunde::Part* parts; // what is drawn, in order (kind: Kind)
+		const ForjaFunde::Levels* levels; // each piece's, or null: all 0
+		u32 npieces, nparts, nverts, nindices;
+		ForjaFundeKept* kept; // where to leave what the short way needs the next time, or nullptr
+		PSSelector ps[KindCount]; // the first pass's half of each kind, and the second's
+		PSSelector ps2[KindCount];
+		BlendState blend[KindCount];
+		DepthStencilSelector depth[KindCount];
 	};
 
 	GSTexture* rt;         ///< Render target
@@ -1391,6 +1428,9 @@ static inline u32 GetVertexAlignment(GSHWDrawConfig::VSExpand expand)
 			return 1;
 	}
 }
+
+struct ForjaKeptDraw; // 579 in the app
+struct ForjaFundeKeptDraw;
 
 class GSDevice : public GSAlignedClass<32>
 {
@@ -1727,6 +1767,13 @@ public:
 	virtual void FilteredDownsampleTexture(GSTexture* sTex, GSTexture* dTex, u32 downsample_factor, const GSVector2i& clamp_min, const GSVector4& dRect) = 0;
 
 	virtual void RenderHW(GSHWDrawConfig& config) = 0;
+
+	// 579 in the app, "Camino recto" (ForjaKeptDraw.h): a repeated draw, config without its constant buffers. False: nothing was done, RenderHW it.
+	virtual bool ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw) { return false; }
+	// 579 in the app, "Material y luz en un dibujo": config has what both passes share, A's texture and B's (tex2, pal2, sampler2 and the *2 constants).
+	virtual bool ForjaCanFunde() { return false; }
+	virtual void ForjaRenderFunde(GSHWDrawConfig& config, const GSHWDrawConfig::Funde& funde) {}
+	virtual bool ForjaRenderFundeKept(const ForjaFundeKeptDraw& draw, const GSHWDrawConfig::Funde& funde) { return false; }
 
 	virtual void ClearSamplerCache() = 0;
 

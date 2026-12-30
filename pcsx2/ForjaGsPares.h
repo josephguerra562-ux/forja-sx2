@@ -56,6 +56,27 @@ enum ForjaAbPassCounter : int
 	ForjaAbPassAlone, // 573: runs of a single piece, drawn from their own buffers
 	ForjaAbPassCount
 };
+// 579 in the app, "Material y luz en un dibujo" ([Forja] GSFunde; GS/ForjaGsFunde.h, GSState::ForjaAbFlush): the runs that went so, their pairs, the
+// draws made for them, the runs prepared the short way; then the ones that couldn't (known already, the captures, the configurations), and the
+// pieces without their pair (in the run's draw too, or on their own).
+enum ForjaFundeCounter : int
+{
+	ForjaFundeRuns,
+	ForjaFundePairs,
+	ForjaFundeParts,
+	ForjaFundeLights,
+	ForjaFundeKnown,
+	ForjaFundeNoCapture,
+	ForjaFundeNoConf,
+	ForjaFundeLeft,
+	ForjaFundeCount
+};
+extern std::atomic<int> g_forja_gs_funde; // 0 off, 1 on (/data/ForjaSX2/vm-gs-funde-no turns it off)
+extern std::atomic<int> g_forja_gs_funde_level; // each piece its own first mipmap level; 0: a sixteenth up for the whole run (its first version)
+extern std::atomic<int> g_forja_gs_ab_light; // 0 as before (/data/ForjaSX2/vm-gs-ab-ligero-no)
+extern u64 g_forja_funde_n[ForjaFundeCount]; // only the thread that draws touches them
+extern u64 g_forja_funde_why[24]; // GSRendererHW::ForjaFundeMake's answers, and from 8 on ForjaFundeCapture's
+
 extern std::atomic<bool> g_forja_gs_ab_regs; // 573: /data/ForjaSX2/vm-gs-firma-no turns both off
 extern std::atomic<bool> g_forja_gs_ab_passes_auto; // 571: [Forja] GSABPorPasadas = 5, ps4/vm/HostVM.cpp turns the next one on when it's needed
 extern std::atomic<bool> g_forja_gs_ab_passes_ceiling; // 571: it just came on by itself: the cycle skip takes a ceiling too (ps4/vm/main.cpp)

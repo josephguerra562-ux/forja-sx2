@@ -1,0 +1,2 @@
+# Forja SX2: la direccion del servidor de las "Salas abiertas" (una sola linea, https). Vacio: las salas con codigo siguen igual.
+https://forja-salas.josephguerra562.workers.dev

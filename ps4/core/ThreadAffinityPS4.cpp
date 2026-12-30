@@ -222,7 +222,9 @@ namespace PS4ThreadAffinity
 			static const char* const roles[] = {"EE", "VU1", "GS", "GSDELANTE", "GRABAR", "IOP", "VIF", "AYUDANTES"};
 			const int denied = result;
 			const int helpers = ResolveCore("AYUDANTES", -1);
-			core = helpers >= 0 && helpers < 6 ? helpers : 5;
+			// 1.15: with a core for each of the drawing's threads there's none left, and with the IOP's the sound breaks: the recorder's.
+			const int shared = ResolveCore("GSDELANTE", -1) >= 0 ? ResolveCore("GRABAR", -1) : helpers;
+			core = shared >= 0 && shared < 6 ? shared : 5;
 			for (int c = 5; c >= 0; c--)
 			{
 				bool named = false;

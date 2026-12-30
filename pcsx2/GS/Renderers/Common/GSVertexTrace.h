@@ -99,6 +99,19 @@ public:
 		u32 accurate_stq;
 		u32 pad;
 	};
+	// 579 in the app, "Traza en la tira" (ForjaLotes.inl, GSState::ForjaRunAdd): the least and the most of a draw's vertices, taken strip by strip
+	// when they have just been written. Smooth triangles with S, T and Q only.
+	struct alignas(16) ForjaRunning
+	{
+		__m128i half_min, half_max, word_min, word_max; // of XYZ, UV and FOG as they are, by 16 bits (X, Y) and by 32 (Z, FOG)
+		__m128i color_min, color_max, nan;
+		__m128 st_min, st_max, q_min, q_max; // of two vertices
+		u32 indices = 0; // how many of the draw's they are: if it has more, they aren't all here
+		u32 vertices = 0;
+		bool Whole(u32 n) const { return indices == n && n != 0 && _mm_testz_si128(nan, nan); }
+	};
+	const ForjaRunning* m_forja_running = nullptr; // the next Update takes these instead of looking at the vertices
+	void ForjaRunDone(const ForjaRunning& a, bool color);
 	bool m_forja_flat = false; // 573: CorrectDepthTrace went through every vertex of the buffer, used or not
 	u32 m_forja_once_draws = 0, m_forja_once_saved = 0; // not yet in g_forja_gs_vt_once_draws and _saved
 	u32 m_forja_used_given = 0; // 574 in the app: m_forja_used_buffer has the next Update's list already, this many

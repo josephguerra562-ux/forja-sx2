@@ -2256,3 +2256,237 @@ tr: 减少特效：屏幕后处理（实验）
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: 去掉游戏在单独图像中绘制的特效（光晕、模糊、反射）。如果缺了重要内容，请关闭
+
+es: Círculo
+tr: 圆圈键
+
+es: Cuadrado
+tr: 方块键
+
+es: Triángulo
+tr: 三角键
+
+es: Panel táctil
+tr: 触摸板
+
+es: Cruceta arriba
+tr: 方向键上
+
+es: Cruceta abajo
+tr: 方向键下
+
+es: Cruceta izquierda
+tr: 方向键左
+
+es: Cruceta derecha
+tr: 方向键右
+
+es: Botones del mando
+tr: 手柄按键
+
+es: En tu mando
+tr: 你的手柄
+
+es: En el juego
+tr: 游戏中
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: 更改一个按键时，原来执行该功能的按键会与它互换。仅为此游戏保存
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: 左/右：更改     方块键：全部恢复     圆圈键：返回
+
+es: %u cambiados
+tr: 已更改 %u 个
+
+es: los de siempre
+tr: 默认
+
+es: Botones del mando:  %s
+tr: 手柄按键：  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X：选择每个按键在此游戏中的功能，例如让 X 变成圆圈键
+
+es: Brillo:  < %d %% >
+tr: 亮度：  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: 调亮或调暗此游戏的画面。100 % 为游戏原本的亮度。仅为此游戏保存
+
+es: Salas abiertas
+tr: 公开房间
+
+es: Tu nombre en línea
+tr: 你的在线名称
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: 别人向所有人开放的房间：需要什么游戏、还差几人、你能不能进。按 X 直接进入，无需代码
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: 陌生人看到的你的名字。公开房间里不会显示你的 PS4 用户名。按 X 更改
+
+es: Ver la lista
+tr: 查看列表
+
+es: Listo: en línea sales como %s
+tr: 好了：在线时你显示为 %s
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: 只有有代码的人能进。按 X 向所有人开放
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: 已在列表中：任何人无需代码都能进。按 X 改为仅限代码
+
+es: Poniéndola en la lista...
+tr: 正在加入列表...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: 你的网络使用多个地址：此房间只能用代码进入
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: 你家已经有两个公开房间：此房间只能用代码进入
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: 现在公开房间太多：请稍后再试
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: 公开房间暂未开放。用代码仍然可以玩
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: 房间列表没有响应。用代码仍然可以玩
+
+es: Pidiendo entrar...
+tr: 正在请求进入...
+
+es: Buscando salas...
+tr: 正在查找房间...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: 现在没有房间。创建一个，等别人进来
+
+es: Elige una y entra con X
+tr: 选一个，按 X 进入
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: 现在没有适合你的：看看他们需要什么，或者创建一个
+
+es: %d de %d
+tr: %d / %d
+
+es: De %s
+tr: 来自 %s
+
+es: con tu otra BIOS, la %s
+tr: 使用你的另一个 BIOS：%s
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: 由你选择游戏，以及任何人都能进还是仅限有代码的人
+
+es: ¿Quién puede entrar?
+tr: 谁可以进入？
+
+es: Solo con código
+tr: 仅限代码
+
+es: Tus amigos: les pasas el código de la sala
+tr: 你的朋友：把房间代码发给他们
+
+es: Abierta para todos
+tr: 向所有人开放
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: 会出现在公开房间列表中，有这个游戏的人都能进。代码同样有效
+
+es: Antes de jugar con gente que no conoces
+tr: 和陌生人一起玩之前
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: PS4 之间直接连接：房间里的人可以看到你家的网络地址
+
+es: Entendido, seguir
+tr: 知道了，继续
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: 不会显示你的 PS4 用户名：你显示为 %s
+
+es: Mejor no
+tr: 还是不了
+
+es: Con un código solo entran tus amigos
+tr: 用代码只有你的朋友能进
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: 无法连接到该房间：换一个试试
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: 连接有困难：对方的 PS4 会呼叫你的。可能需要半分钟
+
+es: Conectando las dos PS4...
+tr: 正在连接两台 PS4...
+
+es: En la lista de salas abiertas
+tr: 已在公开房间列表中
+
+es: Quién puede entrar
+tr: 谁可以进入
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: 连续尝试太多次：请等几分钟
+
+es: Esa sala ya se cerró
+tr: 该房间已经关闭
+
+es: Puedes entrar
+tr: 你可以进入
+
+es: Ya empezó
+tr: 已经开始
+
+es: Llena
+tr: 已满
+
+es: No tienes ese juego (%s)
+tr: 你没有这个游戏（%s）
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: 你的游戏是其他地区或版本：需要 %s
+
+es: Usa otra versión de Forja
+tr: 使用另一个版本的 Forja
+
+es: Usa la BIOS %s y tú tienes otra
+tr: 使用的 BIOS 是 %s，你的不同
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: 只要房间开放，任何人都能查到你家的网络地址
+
+es: Juego desconocido (%s)
+tr: 未知游戏（%s）
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: 已经进来过或申请过的人仍可用代码回来。按 X 向所有人开放
+
+es: El código cambió: el de antes ya no sirve
+tr: 代码已更换：旧代码不再有效
+
+es: ¿Sacar a %s?
+tr: 要移出 %s 吗？
+
+es: No podrá volver a entrar en esta sala
+tr: 此人将无法再进入这个房间
+
+es: Sacar de la sala
+tr: 移出房间
+
+es: X para sacar a esta persona
+tr: 按 X 移出此人
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: 这个游戏不能出现在列表中：光盘没有标明是哪个游戏
+
+es: Quien creó la sala te sacó.
+tr: 创建房间的人把你移出了。
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: 你离开了房间：需要拥有这个游戏。

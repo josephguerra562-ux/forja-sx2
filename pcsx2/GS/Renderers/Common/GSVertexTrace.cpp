@@ -100,7 +100,13 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 		}
 	};
 	const int forja_once = g_forja_gs_vt_once.load(std::memory_order_relaxed);
-	if (const u32 given = std::exchange(m_forja_used_given, 0)) // 574 in the app: the list is made already (ForjaNoteDraw, ForjaWantsUsed)
+	if (const ForjaRunning* const run = std::exchange(m_forja_running, nullptr)) // 579 in the app
+	{
+		ForjaRunDone(*run, color != 0);
+		forja_count_once(run->vertices);
+		forja_done = true;
+	}
+	else if (const u32 given = std::exchange(m_forja_used_given, 0)) // 574 in the app: the list is made already (ForjaNoteDraw, ForjaWantsUsed)
 	{
 		m_fmm[color][fst][tme][iip][primclass](*this, vertex, m_forja_used_buffer, static_cast<int>(given));
 		forja_count_once(given);
@@ -259,6 +265,27 @@ void GSVertexTrace::Update(const void* vertex, const u16* index, int v_count, in
 }
 
 // 378 in the app, "Traza delante". The filter and the LOD are only worked out with a texture: without one they stay as they were.
+// 579 in the app, "Traza en la tira": how FindMinMax ends (GSVertexTraceFMM.cpp), for a textured draw with S, T and Q.
+void GSVertexTrace::ForjaRunDone(const ForjaRunning& a, bool color)
+{
+	const GSDrawingContext* const context = m_state->m_context;
+	const GSVector4 o(context->XYOFFSET);
+	const GSVector4 s(1.0f / 16, 1.0f / 16, 2.0f, 1.0f);
+	const auto place = [&](const __m128i& half, const __m128i& word) {
+		const GSVector4i p(_mm_blend_epi16(_mm_cvtepu16_epi32(half), _mm_shuffle_epi32(word, _MM_SHUFFLE(3, 1, 3, 1)), 0xf0));
+		return ((GSVector4(p) - o) * s).insert32<0, 2>(GSVector4::load(static_cast<float>(static_cast<u32>(p.extract32<2>()))));
+	};
+	m_min.p = place(a.half_min, a.word_min);
+	m_max.p = place(a.half_max, a.word_max);
+	const GSVector4 size(1 << context->TEX0.TW, 1 << context->TEX0.TH, 1, 1);
+	const __m128 q_min = _mm_min_ps(a.q_min, _mm_movehl_ps(a.q_min, a.q_min)), q_max = _mm_max_ps(a.q_max, _mm_movehl_ps(a.q_max, a.q_max));
+	m_min.t = GSVector4(_mm_movelh_ps(_mm_min_ps(a.st_min, _mm_movehl_ps(a.st_min, a.st_min)), q_min)) * size;
+	m_max.t = GSVector4(_mm_movelh_ps(_mm_max_ps(a.st_max, _mm_movehl_ps(a.st_max, a.st_max)), q_max)) * size;
+	nan.value = 0; // (ForjaRunning::Whole)
+	m_min.c = color ? GSVector4i(_mm_cvtepu8_epi32(_mm_srli_si128(a.color_min, 8))) : GSVector4i::zero();
+	m_max.c = color ? GSVector4i(_mm_cvtepu8_epi32(_mm_srli_si128(a.color_max, 8))) : GSVector4i::zero();
+}
+
 void GSVertexTrace::ForjaGive(ForjaResult& r) const
 {
 	r.min = m_min;
@@ -295,7 +322,7 @@ bool GSVertexTrace::ForjaSame(const ForjaResult& r, bool tme) const
 {
 	ForjaResult mine;
 	ForjaGive(mine);
-	const auto same = [](const Vertex& a, const Vertex& b) { return a.c.eq(b.c) && std::memcmp(&a.p, &b.p, 16) == 0 && std::memcmp(&a.t, &b.t, 16) == 0; };
+	const auto same = [](const Vertex& a, const Vertex& b) { return a.c.eq(b.c) && std::memcmp(&a.p, &b.p, 16) == 0 && (std::memcmp(&a.t, &b.t, 16) == 0 || ForjaSameFloats(a.t, b.t)); };
 	return same(mine.min, r.min) && same(mine.max, r.max) && mine.eq == r.eq && mine.nan == r.nan && mine.primclass == r.primclass &&
 		(!tme || mine.filter == r.filter);
 }

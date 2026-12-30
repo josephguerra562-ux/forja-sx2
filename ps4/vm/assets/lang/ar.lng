@@ -2256,3 +2256,237 @@ tr: مؤثرات أقل: معالجات الشاشة (تجريبي)
 
 es: Quita efectos que el juego dibuja en imágenes aparte (brillos, desenfoques, reflejos). Si falta algo importante, apágalo
 tr: يزيل مؤثرات ترسمها اللعبة في صور منفصلة (توهج، تمويه، انعكاسات). إذا اختفى شيء مهم فأطفئه
+
+es: Círculo
+tr: دائرة
+
+es: Cuadrado
+tr: مربع
+
+es: Triángulo
+tr: مثلث
+
+es: Panel táctil
+tr: لوحة اللمس
+
+es: Cruceta arriba
+tr: الأسهم: أعلى
+
+es: Cruceta abajo
+tr: الأسهم: أسفل
+
+es: Cruceta izquierda
+tr: الأسهم: يسار
+
+es: Cruceta derecha
+tr: الأسهم: يمين
+
+es: Botones del mando
+tr: أزرار وحدة التحكم
+
+es: En tu mando
+tr: في وحدة التحكم
+
+es: En el juego
+tr: في اللعبة
+
+es: Al cambiar un botón, el que hacía eso toma su lugar. Se guarda para este juego
+tr: عند تغيير زر، يأخذ الزر الذي كان يفعل ذلك مكانه. يُحفظ لهذه اللعبة
+
+es: Izquierda/Derecha: cambiar     Cuadrado: todos como antes     Círculo: volver
+tr: يسار/يمين: تغيير     مربع: الكل كما كان     دائرة: رجوع
+
+es: %u cambiados
+tr: تم تغيير %u
+
+es: los de siempre
+tr: المعتادة
+
+es: Botones del mando:  %s
+tr: أزرار وحدة التحكم:  %s
+
+es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
+tr: X: اختر ما يفعله كل زر في هذه اللعبة، مثلاً أن يكون X دائرة
+
+es: Brillo:  < %d %% >
+tr: السطوع:  < %d %% >
+
+es: Aclara u oscurece la imagen de este juego. 100 % es la del juego. Se guarda para este juego
+tr: يفتّح صورة هذه اللعبة أو يعتّمها. 100 % هو سطوع اللعبة. يُحفظ لهذه اللعبة
+
+es: Salas abiertas
+tr: الغرف المفتوحة
+
+es: Tu nombre en línea
+tr: اسمك على الإنترنت
+
+es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
+tr: غرف فتحها آخرون للجميع: ما اللعبة المطلوبة وكم ينقص وهل يمكنك الدخول. X للدخول بلا رمز
+
+es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
+tr: هكذا يراك من لا تعرفهم. لا يظهر اسم مستخدم PS4 في الغرف المفتوحة. X لتغييره
+
+es: Ver la lista
+tr: عرض القائمة
+
+es: Listo: en línea sales como %s
+tr: تم: تظهر على الإنترنت باسم %s
+
+es: Solo entra quien tenga el código. X para abrirla a todos
+tr: يدخل فقط من لديه الرمز. X لفتحها للجميع
+
+es: Está en la lista: cualquiera puede entrar sin código. X para que solo sea con código
+tr: هي في القائمة: يمكن لأي شخص الدخول بلا رمز. X لتصبح بالرمز فقط
+
+es: Poniéndola en la lista...
+tr: جارٍ وضعها في القائمة...
+
+es: Tu internet sale por varias direcciones: esta sala solo vale con código
+tr: يخرج اتصالك من عدة عناوين: هذه الغرفة تعمل بالرمز فقط
+
+es: Desde tu casa ya hay dos salas abiertas: esta solo vale con código
+tr: توجد غرفتان مفتوحتان من منزلك: هذه تعمل بالرمز فقط
+
+es: Ahora hay demasiadas salas abiertas: prueba en un rato
+tr: الغرف المفتوحة كثيرة جداً الآن: حاول بعد قليل
+
+es: Las salas abiertas todavía no están disponibles. Con un código sí se puede jugar
+tr: الغرف المفتوحة غير متاحة بعد. يمكن اللعب برمز
+
+es: La lista de salas no contesta. Con un código sí se puede jugar
+tr: قائمة الغرف لا تستجيب. يمكن اللعب برمز
+
+es: Pidiendo entrar...
+tr: جارٍ طلب الدخول...
+
+es: Buscando salas...
+tr: جارٍ البحث عن غرف...
+
+es: Ahora no hay ninguna. Crea una y espera a que alguien entre
+tr: لا توجد غرف الآن. أنشئ واحدة وانتظر دخول أحد
+
+es: Elige una y entra con X
+tr: اختر غرفة وادخل بزر X
+
+es: Ahora no hay ninguna para ti: mira qué piden, o crea una
+tr: لا توجد غرفة تناسبك الآن: انظر ما المطلوب أو أنشئ واحدة
+
+es: %d de %d
+tr: %d من %d
+
+es: De %s
+tr: من %s
+
+es: con tu otra BIOS, la %s
+tr: باستخدام BIOS الآخر لديك، %s
+
+es: Eliges el juego y si entra cualquiera o solo quien tenga el código
+tr: تختار اللعبة وهل يدخل أي شخص أم من لديه الرمز فقط
+
+es: ¿Quién puede entrar?
+tr: من يمكنه الدخول؟
+
+es: Solo con código
+tr: بالرمز فقط
+
+es: Tus amigos: les pasas el código de la sala
+tr: أصدقاؤك: تعطيهم رمز الغرفة
+
+es: Abierta para todos
+tr: مفتوحة للجميع
+
+es: Sale en la lista de salas abiertas y cualquiera con el juego puede entrar. El código sirve igual
+tr: تظهر في قائمة الغرف المفتوحة ويمكن لأي شخص لديه اللعبة الدخول. الرمز يعمل أيضاً
+
+es: Antes de jugar con gente que no conoces
+tr: قبل اللعب مع أشخاص لا تعرفهم
+
+es: Las PS4 se conectan directo: quien esté en la sala puede ver la dirección de internet de tu casa
+tr: تتصل أجهزة PS4 مباشرة: من في الغرفة يمكنه رؤية عنوان الإنترنت لمنزلك
+
+es: Entendido, seguir
+tr: فهمت، متابعة
+
+es: Tu usuario de la PS4 no se muestra: sales como %s
+tr: لا يظهر اسم مستخدم PS4: تظهر باسم %s
+
+es: Mejor no
+tr: الأفضل لا
+
+es: Con un código solo entran tus amigos
+tr: بالرمز يدخل أصدقاؤك فقط
+
+es: No se pudo conectar con esa sala: prueba con otra
+tr: تعذر الاتصال بتلك الغرفة: جرّب غيرها
+
+es: Le está costando: su PS4 va a llamar a la tuya. Puede tardar medio minuto
+tr: الاتصال صعب: جهاز PS4 الآخر سيتصل بجهازك. قد يستغرق نصف دقيقة
+
+es: Conectando las dos PS4...
+tr: جارٍ وصل جهازي PS4...
+
+es: En la lista de salas abiertas
+tr: في قائمة الغرف المفتوحة
+
+es: Quién puede entrar
+tr: من يمكنه الدخول
+
+es: Demasiados intentos seguidos: espera unos minutos
+tr: محاولات كثيرة متتالية: انتظر بضع دقائق
+
+es: Esa sala ya se cerró
+tr: أُغلقت تلك الغرفة
+
+es: Puedes entrar
+tr: يمكنك الدخول
+
+es: Ya empezó
+tr: بدأت بالفعل
+
+es: Llena
+tr: ممتلئة
+
+es: No tienes ese juego (%s)
+tr: ليست لديك هذه اللعبة (%s)
+
+es: Tu copia es de otra región o versión: piden la %s
+tr: نسختك من منطقة أو إصدار آخر: المطلوب %s
+
+es: Usa otra versión de Forja
+tr: تستخدم نسخة أخرى من Forja
+
+es: Usa la BIOS %s y tú tienes otra
+tr: تستخدم BIOS %s ولديك غيره
+
+es: Mientras la sala esté abierta, cualquiera puede averiguar la dirección de internet de tu casa
+tr: ما دامت الغرفة مفتوحة، يمكن لأي شخص معرفة عنوان الإنترنت لمنزلك
+
+es: Juego desconocido (%s)
+tr: لعبة غير معروفة (%s)
+
+es: Quien ya entró, o pidió entrar, puede volver con el código. X para abrirla a todos
+tr: من دخل أو طلب الدخول يمكنه العودة بالرمز. X لفتحها للجميع
+
+es: El código cambió: el de antes ya no sirve
+tr: تغيّر الرمز: القديم لم يعد صالحًا
+
+es: ¿Sacar a %s?
+tr: إخراج %s؟
+
+es: No podrá volver a entrar en esta sala
+tr: لن يستطيع دخول هذه الغرفة مرة أخرى
+
+es: Sacar de la sala
+tr: إخراج من الغرفة
+
+es: X para sacar a esta persona
+tr: X لإخراج هذا الشخص
+
+es: Este juego no puede salir en la lista: su disco no dice cuál es
+tr: لا يمكن أن تظهر هذه اللعبة في القائمة: قرصها لا يذكر أي لعبة هي
+
+es: Quien creó la sala te sacó.
+tr: أخرجك من أنشأ الغرفة.
+
+es: Saliste de la sala: hace falta tener el juego.
+tr: خرجت من الغرفة: يجب أن تكون لديك اللعبة.

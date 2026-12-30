@@ -27,7 +27,7 @@ namespace PS4CoverHttp
 	class Session
 	{
 	public:
-		explicit Session(const char* user_agent);
+		explicit Session(const char* user_agent, unsigned wait_s = 0); // wait_s: the most for each step, instead of 6 to 15 s
 		~Session();
 		Session(const Session&) = delete;
 		Session& operator=(const Session&) = delete;
@@ -37,6 +37,7 @@ namespace PS4CoverHttp
 
 	private:
 		std::string m_agent, m_origin;
+		unsigned m_wait_s = 0;
 		int m_template = -1, m_connection = -1;
 	};
 }

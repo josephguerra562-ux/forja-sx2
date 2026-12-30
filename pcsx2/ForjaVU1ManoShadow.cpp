@@ -21,6 +21,7 @@
 
 #include "ForjaVU1ManoShadow.h"
 #include "ForjaVU1ManoShadowComun.h"
+#include "Gif_Unit.h"
 
 #include <atomic>
 #include <chrono>
@@ -44,10 +45,10 @@ namespace ForjaShadow
 		return h ^ (h >> 29);
 	}
 
-	void NoteKick(KickLog& log, const u8* mem, u32 addr) // the packet as the GIF walks it (as in ForjaVU1Mano.cpp)
+	static void Note(KickLog& log, const u8* mem, u32 a, u32 addr) // the packet as the GIF walks it (as in ForjaVU1Mano.cpp)
 	{
-		u32 a = addr & 0x3ff, total = 0;
-		u64 h = Mix(0x2545f4914f6cdd1dull, a), quiet = h;
+		u32 total = 0;
+		u64 h = Mix(0x2545f4914f6cdd1dull, addr & 0x3ff), quiet = h;
 		for (;;)
 		{
 			u64 tag[2];
@@ -90,7 +91,48 @@ namespace ForjaShadow
 		log.quiet = Mix(log.quiet, quiet);
 		log.n++;
 	}
+	void NoteKick(KickLog& log, const u8* mem, u32 addr) { Note(log, mem, addr & 0x3ff, addr); }
+	void NoteDirect(KickLog& log, const u8* packet, u32 addr) { Note(log, packet, 0, addr); }
+
+	// 580 in the app, "VU1 directo" (the header says what for).
+	std::atomic<int> g_directo{2}; // main.cpp: vm-vu1-directo-no, 0; vm-vu1-directo-sin-pedir, 1
+	std::atomic<int> g_columnas{1}; // main.cpp: vm-vu1-columnas-no
+	std::atomic<u64> g_directo_bytes{0}, g_directo_packets{0}; // the VU thread writes them, and main.cpp's log reads them
+	// 585 in the app, "Vertices ya hechos" (ForjaVerticesHechos.h). Only what is really sent: a comparison looks at the usual packets.
+	bool Kicker::Made(u32 pieces) const
+	{
+		if (!live || log || !ForjaHechos::g_on.load(std::memory_order_relaxed))
+			return false;
+		ForjaHechos::g_pieces.store(ForjaHechos::g_pieces.load(std::memory_order_relaxed) + pieces, std::memory_order_relaxed);
+		return true;
+	}
+	alignas(64) static u8 s_direct[0x8000]; // the comparisons' place
+	u8* Kicker::Reserve(u32 bytes) const
+	{
+		const int mode = g_directo.load(std::memory_order_relaxed);
+		if (mode == 0 || bytes + kSpare > 0x4000)
+			return nullptr;
+		if (!live)
+			return s_direct;
+		// What mVU_XGKICK_ asks before it takes its short way.
+		if (g_forja_vu1_kick_hook || !THREAD_VU1 || CHECK_XGKICKHACK || !g_forja_xgkick_one.load(std::memory_order_relaxed)) [[unlikely]]
+			return nullptr;
+		return gifUnit.gifPath[GIF_PATH_1].ForjaReserveMTVU(bytes + kSpare);
+	}
+	void Kicker::Commit(u32 bytes, u32 packets) const
+	{
+		if (!live) [[unlikely]]
+			return;
+		gifUnit.gifPath[GIF_PATH_1].ForjaCommitMTVU(bytes);
+		g_forja_xgk_packets.store(g_forja_xgk_packets.load(std::memory_order_relaxed) + packets, std::memory_order_relaxed);
+		g_directo_packets.store(g_directo_packets.load(std::memory_order_relaxed) + packets, std::memory_order_relaxed);
+		g_directo_bytes.store(g_directo_bytes.load(std::memory_order_relaxed) + bytes, std::memory_order_relaxed);
+	}
 } // namespace ForjaShadow
+std::atomic<int> ForjaHechos::g_on{1}; // main.cpp: vm-vu1-vertices-no
+std::atomic<int> ForjaHechos::g_pairs{1}; // vm-vu1-parejas-no
+std::atomic<int> ForjaHechos::g_known{1}; // vm-vu1-sabidas-no: 0; vm-vu1-sabidas-vu1: 2
+std::atomic<u64> ForjaHechos::g_pieces{0};
 
 namespace
 {

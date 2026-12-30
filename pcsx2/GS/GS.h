@@ -70,7 +70,9 @@ void GSgifTransfer(const u8* mem, u32 size);
 void GSgifTransfer1(u8* mem, u32 addr);
 void GSgifTransfer2(u8* mem, u32 size);
 void GSgifTransfer3(u8* mem, u32 size);
-void GSvsync(u32 field, bool registers_written);
+class GSState;
+void GSForjaDisplays(GSState& state); // 580 in the app: what a refresh does first, for "Refresco aparte" (GS/ForjaGsDosHilos.h) too
+void GSvsync(u32 field, bool registers_written, bool forja_flushed = false);
 int GSfreeze(FreezeAction mode, freezeData* data);
 std::string GSGetBaseSnapshotFilename();
 std::string GSGetBaseVideoFilename();
