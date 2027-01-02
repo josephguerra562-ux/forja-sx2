@@ -3,7 +3,7 @@
 Lista de lo que cambió desde la 1.15. La guía de uso está en [LEEME_FORJA_SX2.md](LEEME_FORJA_SX2.md); lo de la versión anterior, en
 [CAMBIOS_1.15.md](CAMBIOS_1.15.md).
 
-**Cómo leer los números.** Los de las tablas están medidos en una PC, con el emulador entero sin pantalla. El 1 de enero de 2027 se probó además en una PS4 Pro, con y sin Modo Boost (punto 7).
+**Cómo leer los números.** Los de las tablas están medidos en una PC, con el emulador entero sin pantalla. El 1 y el 2 de enero de 2027 se probó además en una PS4 Pro, con y sin Modo Boost (punto 7).
 **Falta una PS4 normal o Slim.**
 
 ## 1. Menos trabajo para la consola
@@ -23,7 +23,7 @@ El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlef
 
 ## 2. Menos tirones la primera vez
 
-- 2.875 efectos ya vienen traducidos en el paquete, y hay listas de efectos para 50 juegos (antes 14). Un efecto conocido cuesta menos de la mitad.
+- 2.875 efectos ya vienen traducidos en el paquete, y hay listas de efectos para 50 ediciones de juegos (antes 14). Un efecto conocido cuesta menos de la mitad.
 - El primer efecto de cada juego dejaba la imagen quieta más de medio segundo en una PS4 normal o Slim. Esa preparación se hace ahora aparte, mientras el juego abre. En la PC pasa de 263 a 3 ms; en una PS4 Pro sin Boost son 505 ms que ya no paran el juego.
 - **Un efecto dañado en el disco ya no cierra el juego.** Si el archivo quedó a medias, Forja lo descarta y lo hace otra vez. Es lo que cerraba Resident Evil 4 en la PS4 Slim de un jugador, y él confirmó que ya no se cierra.
 
@@ -37,7 +37,7 @@ El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlef
 
 ## 3. Opciones nuevas (L3+R3)
 
-- **Paquetes de texturas** (Imagen): usa los de PCSX2, por juego. Vienen apagados. Si no caben, el juego sigue con las suyas.
+- **Paquetes de texturas** (Imagen): usa los de PCSX2, por juego. Vienen apagados. Si no caben, el juego sigue con las suyas. Falta probarlos en una PS4.
 - **Volver a tus ajustes.** «Ajustes recomendados» y «Restablecer» quitan los que tenías para ese juego. Si te iba mejor antes, Cuadrado en «Ajustes recomendados» los trae de vuelta.
   Y «Ajustes recomendados» ya no vuelve a encender lo que Forja había apagado porque cerraba ese juego en tu consola.
 - **Con el disco lleno ya no se pierden los ajustes.** Forja decía que los había guardado y el archivo quedaba vacío.
@@ -51,6 +51,7 @@ El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlef
 - **Filtro de pantalla** (Imagen): los de PCSX2 y uno propio, **Tele suave**, que imita un televisor viejo sin oscurecer la imagen. En una PS4 Pro, el Tubo de tele pide 3,7 milésimas por cuadro
   y los demás medidos casi nada; con todos, Need for Speed Most Wanted sigue a 50 FPS.
 - **Trucos:** los que cambian el código del juego ya hacen efecto, como los de Resident Evil 4, y salen los de tu edición del juego. Hay que bajarlos otra vez.
+  Si escribiste trucos sin nombre en tu propio archivo, ahora se encienden con la fila **Todos los que no tienen nombre**; antes se encendían solos con cualquier otro.
 - **Aviso al pasar de 130 %** en la velocidad del CPU de la PS2.
 
 ## 4. En línea
@@ -69,7 +70,8 @@ El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlef
 
 Las dos PS4 necesitan la 1.16: con la 1.15 no se puede entrar, y el código de cinco letras le sale como «Ese código no es de una sala».
 
-El código corto y los avisos usan el servidor de salas nuevo, que ya está puesto. Si no responde, sale el código largo y no hay avisos; lo demás funciona.
+El código corto y los avisos usan el servidor de salas nuevo, que ya está puesto. Mientras la sala está abierta guarda también el código largo, que lleva dentro la dirección de internet
+de quien la crea: da cualquiera de los dos solo a tus amigos. Si no responde, sale el código largo y no hay avisos; lo demás funciona.
 
 ## 5. Reportes
 
@@ -82,9 +84,9 @@ Si la última sesión de ese juego terminó mal, el reporte trae también el fin
 - La copia de un DVD de PS2 de verdad: la nueva solo se probó con una unidad simulada en la PC.
 - Batman Begins, Spyro: A Hero's Tail y Jak X (pantalla negra al empezar) tienen un intento de arreglo sin confirmar.
 - The Matrix: Path of Neo, The X-Files, The Simpsons Game y Naruto Ultimate Ninja 5 siguen sin causa probada.
-- El juego en línea entre dos PS4 con esta versión, y los logros con una cuenta de verdad.
+- El juego en línea entre dos PS4 con esta versión, la voz entre dos personas, los paquetes de texturas, cómo se siente la vibración y los logros con una cuenta de verdad.
 
-## 7. Medido en una PS4 Pro (1 de enero de 2027)
+## 7. Medido en una PS4 Pro (1 y 2 de enero de 2027)
 
 Sin Modo Boost, que es lo más parecido a una PS4 normal. A más velocidad que 100 % no se llega: lo que baja es el trabajo.
 
@@ -97,7 +99,11 @@ Sin Modo Boost, que es lo más parecido a una PS4 normal. A más velocidad que 1
 | Shadow of the Colossus, sobre el coloso | 22 FPS | 30 FPS |
 | Shadow of the Colossus, en otros dos lugares | 25 y 30 FPS | 44 a 48, y hasta 60 FPS donde cabe |
 
+Con Modo Boost (compilación 253, el mismo código; una corrida de cada juego, todos al 100 % de velocidad pasado el arranque): Shadow of the Colossus 60 FPS, 58 sobre el coloso y 50 en el juego a
+50 Hz; Battlefield 2 en lo pesado, 59 a 60; GTA San Andreas, Resident Evil 4 y Tales of the Abyss, 60; Bully, 55; God of War II, Need for Speed, Guitar Hero III, Downhill, Mortal Kombat Armageddon y el
+menú de Crash Nitro Kart, 50; Dragon Ball, 30; Black, 25, su tope. Casi todos ya llegaban a su tope en la 1.15.
+
 - **Need for Speed Most Wanted ya no se congela** tras un parón del hilo que copia su lista de dibujo. Pasaba también en la 1.15.
-- **Battlefield 2 sin Boost:** el hilo aparte del sonido y el disco le quitaba tiempo; ahora se apaga solo si cuesta más de lo que ahorra, a los pocos segundos, y Forja lo recuerda para las partidas siguientes.
+- **Battlefield 2 sin Boost:** el hilo aparte del sonido y el disco le quitaba tiempo; ahora se apaga solo si cuesta más de lo que ahorra, a los pocos segundos, y Forja lo recuerda para las cinco partidas siguientes.
 - El primer efecto de cada juego ya no detiene la imagen: 505 ms sin Boost, en otro hilo.
 - Los trucos de Resident Evil 4 funcionan (munición infinita). En línea se probó contra una PC: entrar, la sala desde el juego, el menú sin cortar la partida y volver tras caerse.

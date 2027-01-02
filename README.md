@@ -24,13 +24,13 @@ This is an independent project, not affiliated with Sony or the PCSX2 team. Cred
 
 ## Compatibility
 
-Measured on a single PS4 Pro with Boost Mode on, at 2x internal resolution unless stated otherwise; a base PS4 or a Slim is slower and has not been measured. The recommended settings ship
+Measured on a single PS4 Pro with Boost Mode on, at 2x internal resolution unless stated otherwise; a base PS4 or a Slim is slower and has not been measured (what a PS4 Pro does without Boost Mode is in [CAMBIOS_1.16.md](CAMBIOS_1.16.md), point 7). The recommended settings ship
 in each game's factory profile (`resources/perfiles/`); whatever you change in the L3+R3 menu overrides them.
 
 | Status | Game | Region | How it runs (1.16) |
 |---|---|---|---|
 | Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 60 FPS at 100 % in a 60 Hz game, 50 FPS at 100 % if you choose 50 Hz when the game starts. Set to 3x, it lowers itself to 2x. Short stretches at 30 FPS while moving, and it takes a while to settle after each start. |
-| Playable | Battlefield 2: Modern Combat | USA (SLUS-21026) | 54-57 FPS at 98-100 % in the heavy fight measured (30 in 1.14), 60 FPS at 100 % looking at the sky. |
+| Playable | Battlefield 2: Modern Combat | USA (SLUS-21026) | 59-60 FPS at 100 % in the heavy fight measured, a few seconds after it starts. |
 | Playable | Bully | USA (SLUS-21269) | 60 FPS at 100 % at the school's gate, 46-55 FPS at 100 % in the heavy places, with a few short dips. |
 | Playable | GTA San Andreas | USA (SLUS-20946) | 59-60 FPS at 100 % at night, in the car, at 1x. |
 | Playable | Dragon Ball Z Budokai Tenkaichi 4 (fan mod) | NTSC-U (SLUS-21978) | 30 FPS at 100 % in fights. |

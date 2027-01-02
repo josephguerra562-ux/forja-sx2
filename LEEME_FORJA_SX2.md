@@ -84,7 +84,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
     juegos de varios discos: ponlos en roms/ como "Juego (Disco 1).iso", "Juego (Disco 2).iso"; ←/→ elige y X lo cambia
     cuando el juego lo pida).
   - **Imagen:** resolución interna, relación de aspecto, **brillo** (desde la 1.15: 100 % es el del juego y se guarda para cada juego), **nitidez**
-    (desde la 44), generación de cuadros y contador de FPS.
+    (desde la 44), generación de cuadros, contador de FPS y, desde la 1.16, **Filtro de pantalla** (los de PCSX2 y Tele suave).
     **Nitidez:** Suave (como antes), Nítida (bilineal nítido, sin costo), CAS y CAS fuerte (el realce de AMD, de la familia
     del FSR que usa Dolphin para PS4; cuesta muy poco) y Píxeles (sin filtro, estilo retro). Se guarda por juego.
   - **Partida** (desde la 58 también; Avance rápido estuvo aquí hasta la 101, lo reemplaza Límite de velocidad):
@@ -576,8 +576,8 @@ DVD hay que copiarlo antes a la PS4 (sección 3c).
 **Está en prueba:** se comprobó con una PS4 Pro y una PC que hace de las otras consolas. Falta probarlo entre PS4 distintas y entre casas
 distintas: si lo pruebas, cuéntanos en el Discord cómo te fue.
 
-Todo se hace **en la biblioteca, antes de abrir el juego** (L1 y R1 cambian de sección). La sección En línea del menú L3+R3 es otra cosa: la de
-5b y 5c.
+Se hace en la biblioteca (L1 y R1 cambian de sección) o, desde la 1.16, con el juego ya abierto: L3+R3 > En línea > **Jugar en línea este juego**.
+Las filas de Internet y Sala LAN de esa sección son otra cosa: las de 5b y 5c.
 
 1. **Quien invita:** en la biblioteca, pestaña **En línea** > **Crear una sala** > elige el juego. Sale un código de cinco letras y números: pásaselo a tus amigos. Si el servidor de Forja no contesta, sale el largo de 16, que sirve igual.
 2. **Los demás:** en la biblioteca, pestaña **En línea** > **Entrar con un código**. Aparecen en la sala con su nombre.
@@ -610,10 +610,11 @@ en la biblioteca: una 1.16 y otra 1.16 con otro número no entran juntas. Si alg
   quién entra. Al elegir **Empezar**, el juego empieza desde el principio para todos, o **Desde donde vas**: Forja les pasa tu partida a los demás, y puede tardar un minuto.
   Lo que no hayas guardado en la memory card solo sigue si eliges **Desde donde vas**.
 - **Avisos de salas nuevas (desde la 1.16):** cuando alguien abre una sala abierta a todos de un juego que tienes, sale un aviso en la biblioteca o mientras juegas. Con Forja
-  cerrado no llega nada. Se apaga en Ajustes del emulador > **Avisos de salas nuevas**.
+  cerrado no llega nada. Se apaga en la biblioteca, pestaña **En línea** > **Avisos de salas nuevas**.
 - **Hablar en la sala (desde la 1.16):** con un micrófono conectado al mando o a la PS4. Viene apagado: se prende en la fila **Micrófono** de la sala o de L3+R3 > En línea. Desde ahí
   también se deja de oír a alguien. La voz va de consola a consola y no se guarda.
-- Con código, los nombres son los usuarios de cada PS4, y el código lleva dentro la dirección de internet de quien crea la sala: dáselo solo a tus amigos.
+- Con código, los nombres son los usuarios de cada PS4. El código de cinco letras lo guarda el servidor de Forja mientras la sala está abierta, junto con el largo, que lleva
+  dentro la dirección de internet de quien crea la sala. Con cualquiera de los dos se llega a esa dirección: dáselos solo a tus amigos.
 - Para saber con qué dirección te ven desde fuera, la consola le pregunta a dos servidores públicos (stun.cloudflare.com y stun.l.google.com), al
   crear una sala y al entrar a una. Solo ven tu dirección de internet: no se les manda tu nombre ni tu juego. Los mandos van de consola a consola,
   sin pasar por ningún servidor.
