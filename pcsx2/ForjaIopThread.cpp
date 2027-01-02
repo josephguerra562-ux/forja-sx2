@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 // Forja SX2 (336 in the app), "IOP en paralelo". ForjaIopThread.h says what it is.
 
+#include "PerformanceMetrics.h"
 #include "ForjaIopThread.h"
 #include "ForjaIopProtocolo.h"
 
@@ -11,6 +12,7 @@
 #include "IopHw.h"
 #include "R3000A.h"
 #include "R5900.h"
+#include "ForjaParejo.h"
 #include "ForjaVifThread.h"
 #include "VMManager.h"
 
@@ -46,6 +48,9 @@ namespace ForjaIop
 	static std::atomic<u32> s_sin_sif{0}; // 542
 	static std::atomic<u32> s_sin_preguntas{0}; // 543: the same without a DMA of the EE to the IOP: its pads may go on alone (Bully, 2026-12-23)
 	std::atomic<bool> g_hace_falta{false}, g_dejar_marca{false}; // 542
+	std::atomic<bool> g_mirar_coste{true}; // 722
+	std::atomic<int> g_coste_recordado{-1}, g_coste_decidido{-1}; // 725
+	std::atomic<bool> g_coste_usado{false}; // 725
 	static u64 s_sif_hasta = 0; // 542: SifEnviado, the EE's
 	static bool s_iop_reiniciado = false, s_avalancha = false; // 542: ditto
 	static bool s_hubo_sif = false;
@@ -172,6 +177,25 @@ namespace ForjaIop
 		}
 		const char* s_veto = nullptr; // why it stays off for this game
 		bool s_sin_nucleo = false; // 542: ...because the plan has no core for it: another plan may
+		int s_cuesta = 0; // 722 in the app: windows in a row where the thread cost the EE more than it saved
+		bool s_no_compensa = false; // ditto: mode 6 leaves it off for this session
+		double s_uso = 0.0, s_uso_segundos = 0.0; // ditto: the EE's use in this window, by its seconds
+		// 725 in the app: the 722 took its two windows, ~10 s of each game of Battlefield 2 at 39 frames a second instead of 47. In the first two windows
+		// with the thread on it looks second by second too: three in a row with the EE waiting longer than the IOP works, and the 722's margin in the three
+		// together. Not the first one, with the thread just arrived. Without Boost that game waits 1.6-1.7 times what the IOP works, GTA San Andreas
+		// 0.2 and Need for Speed 0.35-0.5 (seven rounds of 2027-01-01). Afterwards, only the 722: a load or a menu of 3 s in the middle is no reason.
+		struct Segundo
+		{
+			double ocupa, cuesta, uso;
+		};
+		Segundo s_seg[3] = {}; // the last three, in turns
+		int s_seg_ventanas = 0, s_seg_n = 0, s_seg_seguidos = 0; // windows closed since the thread went on; seconds of this one; costly ones in a row
+		u64 s_seg_ticks = 0, s_seg_ocupa = 0, s_seg_espera = 0; // the window's counters when the last second ended
+		double s_seg_uso = 0.0, s_seg_uso_segundos = 0.0; // ditto
+		bool s_seg_visto = false; // looked at already, in this game and on this core
+		char s_seg_texto[168] = {}; // each second's wait/work, for the log
+		int s_seg_texto_n = 0;
+		bool s_recordado_dicho = false; // g_coste_recordado kept it off in this session
 		double s_lineas_hasta = 0.0; // 542: the EE's: no thread until this second of the game, as s_tarjeta_hasta
 		bool s_hilo_creado = false;
 
@@ -308,7 +332,11 @@ namespace ForjaIop
 			else
 			{
 				if (!s_hilo_creado || s_nucleo.load(std::memory_order_relaxed) != -1)
+				{
+					if (s_nucleo_pedido != nucleo)
+						s_seg_visto = false; // 725
 					s_nucleo_pedido = nucleo;
+				}
 				if (!CrearHilo())
 					s_veto = "the thread did not start";
 				else if (s_nucleo.load(std::memory_order_relaxed) == -1)
@@ -328,6 +356,8 @@ namespace ForjaIop
 			s_t = {};
 			s_c = {};
 			s_largas = 0;
+			s_cuesta = 0; // 722: two windows in a row of this stretch
+			s_seg_ventanas = s_seg_seguidos = s_seg_texto_n = 0; // 725
 			const u32 tope = g_tope.load(std::memory_order_relaxed);
 			Mundo::kTope = tope ? tope : kAtrasoTope;
 			g_activo = kEnHilo;
@@ -348,6 +378,49 @@ namespace ForjaIop
 					n += std::snprintf(out + n, max - n, "%s%s=%.0f/%.2f", i ? " " : "", kSitios[i],
 						static_cast<double>(juntas[i]) / intervalo, static_cast<double>(ticks[i]) * pct);
 			return n;
+		}
+
+		void NoCompensa(double cuesta, double ocupa, double uso, const char* quien)
+		{
+			s_no_compensa = true;
+			g_coste_decidido.store(PS4ThreadAffinity::IopPlace(), std::memory_order_relaxed); // 725: main.cpp writes it down
+			ProbeLog("IOP parallel (336): it costs more than it saves (%s): the EE waits %.1f %% for an IOP that works %.1f %% (EE %.0f %%): back in the EE's thread\n",
+				quien, cuesta, ocupa, uso);
+		}
+
+		// 725 in the app: a second of the window ended.
+		void MirarSegundo(double segundos, u64 ticks)
+		{
+			const int n = static_cast<int>(segundos - s_registro);
+			if (n <= s_seg_n || ticks <= s_seg_ticks)
+				return;
+			u64 espera = 0;
+			for (const u64 t : s_c.espera_ticks)
+				espera += t;
+			const double pct = 100.0 / static_cast<double>(ticks - s_seg_ticks), pasados = s_uso_segundos - s_seg_uso_segundos;
+			const Segundo s = {static_cast<double>(s_t.ticks - s_seg_ocupa) * pct, static_cast<double>(espera - s_seg_espera) * pct,
+				pasados > 0.0 ? (s_uso - s_seg_uso) / pasados : 0.0};
+			const bool primero = s_seg_ventanas == 0 && s_seg_n == 0;
+			s_seg_n = n;
+			s_seg_ticks = ticks;
+			s_seg_ocupa = s_t.ticks;
+			s_seg_espera = espera;
+			s_seg_uso = s_uso;
+			s_seg_uso_segundos = s_uso_segundos;
+			if (s_seg_texto_n < static_cast<int>(sizeof(s_seg_texto)) - 16)
+				s_seg_texto_n += std::snprintf(s_seg_texto + s_seg_texto_n, sizeof(s_seg_texto) - s_seg_texto_n, " %.1f/%.1f", std::min(s.cuesta, 100.0), std::min(s.ocupa, 100.0));
+			if (primero)
+				return;
+			s_seg_seguidos = s.cuesta > s.ocupa ? s_seg_seguidos + 1 : 0;
+			s_seg[s_seg_seguidos % 3] = s;
+			if (s_seg_seguidos < 3)
+				return;
+			const double ocupa = (s_seg[0].ocupa + s_seg[1].ocupa + s_seg[2].ocupa) / 3.0, cuesta = (s_seg[0].cuesta + s_seg[1].cuesta + s_seg[2].cuesta) / 3.0;
+			const double uso = (s_seg[0].uso + s_seg[1].uso + s_seg[2].uso) / 3.0;
+			if (uso < 70.0 || cuesta <= ocupa * 1.25 + 1.0)
+				return;
+			NoCompensa(cuesta, ocupa, uso, "725");
+			ProbeLog("IOP parallel (336): wait/work of each second since it went on (725):%s\n", s_seg_texto);
 		}
 
 		void RegistrarHilo(double intervalo, u64 ticks)
@@ -393,6 +466,18 @@ namespace ForjaIop
 				s_errores_ciclos.load(std::memory_order_relaxed), s_cruces, s_ajenos.load(std::memory_order_relaxed),
 				s_dma_cambiada.load(std::memory_order_relaxed), s_dma_parada.load(std::memory_order_relaxed), s_dma_doble.load(std::memory_order_relaxed),
 				g_sif0_retenidas.load(std::memory_order_relaxed), g_sif0_soltadas.load(std::memory_order_relaxed));
+			// 722 in the app: the thread saves the EE the IOP's work and costs it the waits for the IOP. It shares its core with the chain copy (366), and it
+			// yields it while it has nothing: in Battlefield 2 without Boost the copy holds that core half of the time, the EE waited 14 % for an IOP that
+			// works 9, and went from 47 frames a second to 36-42. GTA, Bully and Need for Speed wait 2-7 % for 9-14. Only in mode 6, which came by itself,
+			// and only with the EE short of time: with time to spare it waits at the cap for what the limiter would have slept (Dragon Ball at 35 %: 12 for 9).
+			if (intervalo >= kRegistro)
+			{
+				const double ocupa = static_cast<double>(s_t.ticks) * pct, cuesta = static_cast<double>(espera) * pct;
+				const double uso = s_uso_segundos > 0.0 ? s_uso / s_uso_segundos : 0.0;
+				s_cuesta = uso >= 70.0 && cuesta > ocupa * 1.25 + 1.0 ? s_cuesta + 1 : 0;
+				if (s_cuesta >= 2 && !s_no_compensa && g_modo.load(std::memory_order_relaxed) == 6 && g_mirar_coste.load(std::memory_order_relaxed))
+					NoCompensa(cuesta, ocupa, uso, "722");
+			}
 		}
 
 		// ---- Mode 1: the same crossings, with the IOP in this thread, and the thread simulated ----
@@ -765,6 +850,9 @@ namespace ForjaIop
 			s_ultimo = 0.0;
 			s_tarjeta_hasta = s_lineas_hasta = 0.0;
 			s_hubo_sif = false;
+			s_cuesta = 0;
+			s_no_compensa = false;
+			s_seg_visto = s_recordado_dicho = false; // 725
 			s_sin_sif.store(0, std::memory_order_relaxed);
 			s_sin_preguntas.store(0, std::memory_order_relaxed);
 			s_sin_nucleo = false;
@@ -826,10 +914,15 @@ namespace ForjaIop
 		if (!corriendo)
 		{
 			s_registro = 0.0; // a pause is not measured: the line starts again after it
+			s_cuesta = s_seg_seguidos = 0;
 			return;
 		}
 		if (EnHilo())
+		{
 			g_us_en_hilo.fetch_add(static_cast<u64>(paso * 1e6), std::memory_order_relaxed);
+			s_uso += static_cast<double>(PerformanceMetrics::GetCPUThreadUsage()) * paso;
+			s_uso_segundos += paso;
+		}
 		const int modo = g_modo.load(std::memory_order_relaxed);
 		static int s_modo_visto = 0;
 		if (modo != s_modo_visto) // the key changed: another try
@@ -838,6 +931,8 @@ namespace ForjaIop
 			s_veto = nullptr;
 			s_cruces = 0;
 			s_avalancha = false;
+			s_cuesta = 0;
+			s_no_compensa = s_seg_visto = false;
 		}
 		// 539 in the app: the game uses a memory card.
 		static u32 s_tarjeta_vista = 0;
@@ -873,6 +968,11 @@ namespace ForjaIop
 		// 543 in the app: another cores plan with the thread going (the L3+R3 menu): out now and in at the next look, on its new core or with s_sin_nucleo.
 		// It stayed on the core of the plan before: the VU1's or the GS's in the new one, or waiting behind the recorder until the veto for long waits.
 		const bool otro_reparto = EnHilo() && PS4ThreadAffinity::IopCore() != s_nucleo_pedido;
+		if (s_no_compensa && PS4ThreadAffinity::IopCore() >= 0 && PS4ThreadAffinity::IopCore() != s_nucleo_pedido) // 722: on another core it may be worth it
+		{
+			s_cuesta = 0;
+			s_no_compensa = false;
+		}
 		const bool ps2 = PSXCLK == 36864000 && !(psxHu32(HW_ICFG) & (1 << 3));
 		if (EnHilo())
 		{
@@ -896,7 +996,20 @@ namespace ForjaIop
 		u8 quiere = 0;
 		if (ps2 && !s_veto && !otro_reparto && segundos >= kArranque && s_corrido >= kTrasEstado && segundos >= s_tarjeta_hasta && segundos >= s_lineas_hasta)
 		{
-			const bool hilo = modo == 2 || (modo == 6 && g_hace_falta.load(std::memory_order_relaxed)) || modo == 4 || modo == 5 || (modo == 3 && g_lado_pedido.load(std::memory_order_relaxed) != 0);
+			bool falta = modo == 6 && g_hace_falta.load(std::memory_order_relaxed) && !s_no_compensa;
+			// 725 in the app: the last sessions found that here it costs more than it saves. Only on that core, and not for ever: main.cpp counts them.
+			if (const int recordado = g_coste_recordado.load(std::memory_order_relaxed);
+				falta && recordado >= 0 && !EnHilo() && g_mirar_coste.load(std::memory_order_relaxed) && recordado == PS4ThreadAffinity::IopPlace())
+			{
+				falta = false;
+				g_coste_usado.store(true, std::memory_order_relaxed); // each time: the game's next disc has its own file, and its own count
+				if (!s_recordado_dicho)
+				{
+					s_recordado_dicho = true;
+					ProbeLog("IOP parallel (336): in this game it cost more than it saved the last time (725): at %.1f s it stays in the EE's thread\n", segundos);
+				}
+			}
+			const bool hilo = modo == 2 || falta || modo == 4 || modo == 5 || (modo == 3 && g_lado_pedido.load(std::memory_order_relaxed) != 0);
 			quiere = modo == 1 ? kMidiendo : hilo ? kEnHilo : 0;
 		}
 		if (quiere != g_activo)
@@ -923,12 +1036,23 @@ namespace ForjaIop
 		if (!g_activo)
 			return;
 		const u64 ticks = Ahora();
+		// 725 in the app. Never in "Parejo", where each console would decide by its own times.
+		if (s_registro > 0.0 && modo == 6 && EnHilo() && !s_seg_visto && !s_no_compensa && !ForjaParejo::On() && g_mirar_coste.load(std::memory_order_relaxed))
+			MirarSegundo(segundos, ticks);
 		if (s_registro <= 0.0 || segundos - s_registro >= kRegistro)
 		{
 			if (s_registro > 0.0)
 			{
 				if (EnHilo())
+				{
 					RegistrarHilo(segundos - s_registro, ticks - s_registro_ticks);
+					if (++s_seg_ventanas >= 2 && !s_seg_visto) // 725
+					{
+						s_seg_visto = true;
+						if (s_seg_texto_n)
+							ProbeLog("IOP parallel (336): wait/work of each second since it went on (725):%s\n", s_seg_texto);
+					}
+				}
 				else
 					RegistrarMedida(segundos - s_registro, ticks - s_registro_ticks);
 			}
@@ -938,8 +1062,13 @@ namespace ForjaIop
 			s_t = {};
 			s_c = {};
 			s_largas = 0;
+			s_uso = s_uso_segundos = 0.0;
 			s_registro = segundos;
 			s_registro_ticks = ticks;
+			s_seg_n = 0; // 725
+			s_seg_ticks = ticks;
+			s_seg_ocupa = s_seg_espera = 0;
+			s_seg_uso = s_seg_uso_segundos = 0.0;
 		}
 	}
 

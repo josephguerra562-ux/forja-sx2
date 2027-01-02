@@ -58,6 +58,12 @@ namespace
 					s_buffer = buffer;
 				s_completed.notify_all();
 			}
+			if (success && !s_request && !s_stop) // 703 in the app: what comes after it, while the game asks for nothing
+			{
+				lock.unlock();
+				s_reader->ReadAhead();
+				lock.lock();
+			}
 		}
 		return nullptr;
 	}
@@ -105,7 +111,7 @@ namespace
 			s_reader.reset();
 			return false;
 		}
-		ProbeLog("Physical disc: boot preflight OK LBA=16, single-sector reads\n");
+		ProbeLog("Physical disc: boot preflight OK LBA=16, reads of up to 64 KiB (703 in the app)\n");
 		s_stop = false;
 		s_tray_open = false;
 		pthread_attr_t attr;

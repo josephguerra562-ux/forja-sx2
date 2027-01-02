@@ -292,8 +292,41 @@ tr: you have changes: X clears them
 es: ya está de fábrica
 tr: already factory
 
+es: Crear acceso directo
+tr: Create shortcut
+
+es: Creando el acceso directo...
+tr: Creating the shortcut...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: Wait: the other shortcut is still being created.
+
+es: No se pudo crear el acceso directo: %s
+tr: Could not create the shortcut: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: Open Forja SX2: the game starts by itself.
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: This shortcut is damaged. Delete it and create it again in Forja SX2.
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: Shortcut created: the PS4 is installing it and it will show up on the home screen.
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: Shortcut ready in /data/pkg. Close Forja and install it with GoldHEN, like an update.
+
+es: Abriendo %s...
+tr: Opening %s...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s is no longer on the PS4. If you deleted it, delete its shortcut too.
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: For games with several languages. If it doesn't change, the game has only one or asks in its own menu
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: Over 130 % is for mods and homebrew: the PS4 works much harder and the game may run slower
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: How low the PS2's CPU may go in this game's heavy scenes
@@ -514,8 +547,8 @@ tr: Ready
 es: No tiene el juego
 tr: Doesn't have the game
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: The game opens on every console. It is played without a memory card
+es: El juego se abre en todas las consolas
+tr: The game opens on every console
 
 es: Conexión buena: %d ms
 tr: Good connection: %d ms
@@ -694,14 +727,44 @@ tr: PS2 DVD
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: Copying the disc to the PS4. You can stay in the library.
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □ cancels the copy. Don't take the disc out until it ends.
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: Disc detected. X to play · □ to copy it to the PS4.
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: Insert a DVD and press Triangle to refresh.
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: Don't take the disc out until it ends. If it's cut short, the copy goes on from where it was.
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: Insert a PS2 DVD: it's detected by itself.
+
+es: No hay disco
+tr: No disc
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: The drive is getting the disc ready: it can take half a minute.
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X: play from the disc · □: continue the copy from %u %%
+
+es: Terminando la copia...
+tr: Finishing the copy...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: The copy starts by itself once the drive reads the disc.
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: Not enough space: this disc takes %.1f GB and the PS4 has %.1f GB free.
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: The disc was taken out. Insert it again and press □: the copy goes on from %u %%.
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: The drive can't read any more of this disc. Clean it and press □: the copy goes on from %u %%.
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: Copying %s: going back over what wouldn't read, %u sectors left · □ to finish now
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: Copying %s: %u %% · the disc is scratched here: skipped for now, tried again at the end · □ to cancel
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: Once copied, the disc opens its copy: faster and without drive noise.
@@ -796,14 +859,8 @@ tr:  Downloading cover...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: This game went back to its factory settings.
 
-es: Cancelando la copia...
-tr: Cancelling the copy...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: This disc is already copied to the PS4. X to play the copy.
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: Press Triangle to read the disc, then □ to copy it.
 
 es: Quitado de favoritos.
 tr: Removed from favorites.
@@ -1093,6 +1150,9 @@ tr: Shape of the picture on screen. Saved for this game
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: Show or hide FPS, speed and timings
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: Over 130 % is for mods and homebrew: the PS4 works much harder and the game may run slower. If it does, go back to 100 %
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: Lower % = more FPS on the PS4 (the game may drop frames). Saved for this game
 
@@ -1297,6 +1357,36 @@ tr: Memory
 es: De memoria, parte %u de %u
 tr: Memory, part %u of %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: Cheats downloaded:  %u, but for another version of the game
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: Download cheats:  none for your version of this game
+
+es: Bajar otra vez los trucos de este juego
+tr: Download this game's cheats again
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: The ones there are were made for another country's version: in yours they usually do nothing and may freeze the game. If you find the code for yours, write it in the row below.
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: There are only cheats for another country's version, and they don't work in yours. If you find the code for yours, write it in the row below.
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: The ones you downloaded before may be for another version of the game and do nothing. X: Forja now looks for the ones for yours.
+
+es: Todos los que no tienen nombre
+tr: All the ones without a name
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: Made for another country's version: in yours it may do nothing or freeze the game
+
+es: De otra versión
+tr: For another version
+
+es: De otra versión, parte %u de %u
+tr: For another version, part %u of %u
+
 es: Filtro VU1:  sin datos todavía
 tr: VU1 filter:  no data yet
 
@@ -1378,17 +1468,29 @@ tr: : not drawn. X brings it back; Square brings all back
 es: . X lo apaga: mira qué deja de verse
 tr: . X turns it off: see what disappears
 
-es: Sí, precargadas
-tr: Yes, preloaded
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: Texture packs are only for PS2 games
 
-es: Texturas HD:  < %s >
-tr: HD textures:  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: No pack for this game. Copy it by FTP to /data/ForjaSX2/textures/%s/replacements and open this menu again
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: Pack found (textures/%s/replacements). Preloading avoids stutter but uses more memory
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: The folder of %s is there, but none of its %u images can be used: they must be from a pack for PCSX2, PNG or DDS, with their original names
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: No pack: copy it by FTP to /data/ForjaSX2/textures/%s/replacements
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: %u images found in textures/%s. X to use them. They take memory and may cost FPS
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: The pack does not fully fit in the PS4's memory: %u images stayed as in the original game. Try a lighter one
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: %u images found, %u already in use. Each one comes in the first time the game uses it
+
+es: Paquete de texturas:  < %s >
+tr: Texture pack:  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: The texture pack does not fully fit in memory: some stay as in the original game
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: Recommended settings:  searching GitHub...
@@ -1462,6 +1564,30 @@ tr: Texture filter:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: Smooth evens out pixelation, but it can look blurry. Normal is as on the PS2. Saved for this game
 
+es: Líneas finas
+tr: Thin lines
+
+es: Rejilla
+tr: Mask
+
+es: Tubo de tele
+tr: TV tube
+
+es: Bordes limpios
+tr: Clean edges
+
+es: Filtro de pantalla:  < %s >
+tr: Screen filter:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: Like the TVs of the past, with their pattern of colors. It asks the most of the PS4: if the game slows down, try Thin lines
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: Enlarges the picture with AMD's method (FSR): cleaner edges. It asks a little of the PS4. Saved for this game
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: Makes the picture look like an old TV's. It's a bit darker: make up for it with Brightness. Saved for this game
+
 es: Público por software:  este juego no lo usa
 tr: Software crowd:  not used by this game
 
@@ -1503,6 +1629,21 @@ tr: Players on this PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: To play with 3 or 4 here, in the games that allow it: each one signs in with their controller and user, or as a guest. Auto turns it on if 3 controllers are on when the game opens. Restart the game so it sees the change
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: Expanded memory (128 MB):  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: The PS4 has no free memory for this now and the game goes on with its 32 MB. Close Forja, open it again and retry
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: It counts once you restart the game. Memory card saves stay; save states made before the change will not open
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: On. Save states made this way only open with it on
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: Only for mods that ask for it: the PS2 goes from 32 to 128 MB. It does nothing for a normal game and uses about 400 MB more of the PS4
 
 es: %u de %u  ·  %u puntos
 tr: %u of %u  ·  %u points
@@ -1858,14 +1999,191 @@ tr: There's no memory card: what you play now isn't saved.
 es: Esperando a %s... Círculo para salir
 tr: Waiting for %s... Circle to leave
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: Waiting for %s. L3+R3: go on without them
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s joined your room. L3+R3 to start
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s opened the menu. L3+R3: leave the room and go on alone
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s joined: your room is full. L3+R3 to start
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: Waiting for %s. L3+R3: leave the room and go on alone
+es: %s salió de tu sala
+tr: %s left your room
+
+es: Jugar en línea este juego
+tr: Play this game online
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X: create a room or join a friend's, each of you on your own PS4. You can keep playing until they arrive
+
+es: Tu sala en línea:  %d de %d
+tr: Your online room:  %d of %d
+
+es: X: ver quién está y empezar
+tr: X: see who is in it and start
+
+es: Esa sala ya no está en la lista
+tr: That room is no longer in the list
+
+es: Este juego es para un solo jugador
+tr: This game is for one player only
+
+es: Crear una sala con código
+tr: Create a room with a code
+
+es: Crear una sala abierta para todos
+tr: Create a room open to everyone
+
+es: Entrar en la sala de un amigo
+tr: Join a friend's room
+
+es: Escribes su código. Este juego se cierra
+tr: You type their code. This game closes
+
+es: ¿Empezar la partida?
+tr: Start the match?
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: The game closes and starts from the beginning for everyone. Anything you didn't save is lost
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: This game closes. Anything you didn't save is lost
+
+es: Escribir el código
+tr: Type the code
+
+es: Se juega sin memory card
+tr: It is played without a memory card
+
+es: El que te pasó quien creó la sala
+tr: The one you got from whoever made the room
+
+es: Cerrar la sala
+tr: Close the room
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: Those already in it leave, and you stay in your game
+
+es: Seguir jugando mientras llegan
+tr: Keep playing until they arrive
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: The room stays open. A notice tells you who joins
+
+es: EL JUEGO SIGUE
+tr: THE GAME GOES ON
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: Online there are no states, cheats, CPU or restart: they would change the game on your PS4 only
+
+es: Seguir sin %s
+tr: Go on without %s
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X: that person leaves the room and the others keep playing
+
+es: Dejar la sala y seguir solo
+tr: Leave the room and go on alone
+
+es: X otra vez para salir de la sala
+tr: X again to leave the room
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s is opening the match... Circle to leave
+
+es: Seguir la partida
+tr: Go on with the match
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: You were disconnected from that match. X: the game opens and you come in right where the others are
+
+es: Volver a la partida
+tr: Back to the match
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X: makes the room again and everybody goes on from where you left it, with your memory card. Give them the code
+
+es: Círculo para salir
+tr: Circle to leave
+
+es: Círculo para seguir sin esperar
+tr: Circle to go on without waiting
+
+es: El juego de esa partida no está en la biblioteca
+tr: That match's game isn't in the library
+
+es: Esa partida ya terminó
+tr: That match is over
+
+es: Guardando la partida en línea...
+tr: Saving the online match...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: The room doesn't answer. If your friends are still playing, try again in a moment
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: To go back with them: L3+R3 > Back to the match
+
+es: Poniendo la partida igual en todas las consolas
+tr: Making the match the same in every console
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: You can close the menu: the game goes on, and as soon as they answer you're back with them
+
+es: Seguir
+tr: Go on
+
+es: Todos la cargan y siguen desde ahí
+tr: Everybody loads it and goes on from there
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X: you come into the room again, right where the others are
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X: you go on playing, and that person can come back at any time
+
+es: %s está volviendo a la partida: %d %%
+tr: %s is coming back to the match: %d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: %s was disconnected, and can come back in
+
+es: %s volvió a la partida
+tr: %s is back in the match
+
+es: Con %s
+tr: With %s
+
+es: Donde la dejaron el %s
+tr: Where you left it on %s
+
+es: Seguir la partida del %s con %s
+tr: Go on with the match of %s with %s
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: Your match with %s was cut. To go back: Online > Back to the match
+
+es: Volviendo a la partida: %d %%
+tr: Going back to the match: %d %%
+
+es: %s y %s
+tr: %s and %s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: Forja closed while the game was saving: your memory card has the save before it, and the last one is kept apart, in Import a save
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: The room was opened again: go out to the library and choose Online > Back to the match
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s opened the menu. The match goes on when they close it
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: Waiting for %s. If they don't come back, the menu (L3+R3) lets you go on without waiting
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: Your room's match could not be opened. Create it again
+
+es: Abriendo la partida en línea...
+tr: Opening the online match...
 
 es: Prueba automática: paso %d de %d
 tr: Automatic test: step %d of %d
@@ -1911,6 +2229,33 @@ tr: Where it shows:  < not chosen >
 
 es: Dónde se ve:  < %s >
 tr: Where it shows:  < %s >
+
+es: No responde
+tr: It doesn't respond
+
+es: Se mueve solo
+tr: It moves on its own
+
+es: Los botones están cambiados
+tr: The buttons are swapped
+
+es: Responde tarde
+tr: It responds late
+
+es: No vibra
+tr: It doesn't vibrate
+
+es: El segundo mando no funciona
+tr: The second controller doesn't work
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: What the controller does:  < not chosen >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: Left/Right: what you notice with the controller. The meters can't see it: it goes with the report
+
+es: Qué le pasa al mando:  < %s >
+tr: What the controller does:  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: Left/Right: in which part of the screen or at what moment the fault shows. Only you can see it: it goes with the report
@@ -2013,9 +2358,6 @@ tr: Could not create the copy in /data/ForjaSX2/roms (error %d).
 
 es: Copia cancelada. No quedó nada a medias.
 tr: Copy cancelled. Nothing was left half done.
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: The disc was taken out or the drive stopped reading it: the partial copy was deleted.
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: No space on the PS4: %llu GB free are needed. The partial copy was deleted.
@@ -2308,6 +2650,27 @@ tr: Controller buttons:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: choose what each button does in this game, for example X as Circle
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: Swap d-pad and left stick:  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: Yes: the d-pad moves like the left stick and the stick acts as the d-pad. Saved for this game. For all games: library > Emulator settings
+
+es: Vibración:  < %s >
+tr: Vibration:  < %s >
+
+es: Vibración:  < %d %% >
+tr: Vibration:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: The controller vibrates when the game asks for it. If it doesn't, check the game's options and the PS4's controller settings. Saved for this game
+
+es: Vibración del mando
+tr: Controller vibration
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: In every game, how strongly the controller vibrates when the game asks for it. For one game only: L3+R3 while playing
+
 es: Brillo:  < %d %% >
 tr: Brightness:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: Open rooms
 es: Tu nombre en línea
 tr: Your online name
 
+es: Cruceta y palanca cambiadas
+tr: Swap d-pad and left stick
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: Rooms that others opened to everyone: which game they need, how many are missing and whether you can join. X joins, no code needed
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: How people you don't know see you. Your PS4 user name is not shown in open rooms. X to change it
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: In every game, the d-pad moves like the left stick and the stick acts as the d-pad. For one game only: L3+R3 while playing
 
 es: Ver la lista
 tr: See the list
@@ -2490,3 +2859,423 @@ tr: Whoever made the room removed you.
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: You left the room: you need to have the game.
+
+es: Tu contraseña (se ve al escribir)
+tr: Your password (it shows as you type)
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: Type your RetroAchievements user name, not your email
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: The PS4's date is wrong. Fix it in Settings > Date and Time, and try again
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: Too many tries. Wait a minute and try again
+
+es: Ver la contraseña al escribirla
+tr: Show the password while typing
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: With No you see dots. Set it to Yes to check capitals and symbols
+
+es: Sin memory card
+tr: No memory card
+
+es: La tuya
+tr: Yours
+
+es: La de %s
+tr: %s's
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: Your memory card couldn't be used: you play without it. X to try again
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: You play with their saves. Yours isn't touched
+
+es: Nadie carga ni guarda partidas
+tr: Nobody loads or saves games
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: Everyone plays with your saves, and what you all save stays on it. X to play without a memory card
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: Nobody loads or saves games. X to use yours
+
+es: El juego se abre en cuanto todos la tengan
+tr: The game opens as soon as everyone has it
+
+es: Pasando tu memory card a las otras consolas...
+tr: Sending your memory card to the other consoles...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: Receiving %s's memory card: %d %%
+
+es: Memory cards de jugar en línea
+tr: Memory cards from online play
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: The ones from rooms you joined: you can move a save to yours
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: The memory card didn't end up the same on every console. Create another room and try again.
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: What you save still goes to your memory card.
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: What you save stays in a separate copy: you'll find it in Import a save.
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: What you saved online isn't on your memory card yet: free up space on the PS4 and open Forja again
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: Your memory card changed during the match: what you saved online was kept separately, in Import a save
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: You made the room: if you leave, it ends for everyone.
+
+es: Los demás siguen sin ti.
+tr: The others go on without you.
+
+es: Todos juegan con tu memory card
+tr: Everyone plays with your memory card
+
+es: No queda nadie en la sala
+tr: There's nobody left in the room
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: Sending your game to the others: %d %%. Circle to leave
+
+es: Avisos de salas nuevas
+tr: New room notices
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: Tells you when someone opens a room for a game you have, in the library or while playing. Nothing arrives with Forja closed
+
+es: %s abrió una sala de %s
+tr: %s opened a room for %s
+
+es: Abrieron %d salas de juegos que tienes
+tr: %d rooms were opened for games you have
+
+es: L3+R3 para ver la lista
+tr: L3+R3 to see the list
+
+es: Entra en En línea > Salas abiertas
+tr: Go to Online > Open rooms
+
+es: Salas abiertas para ti:  %d
+tr: Open rooms for you:  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X: see them in the library and join
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: The game closes and anything not saved is lost. X again to go to the list
+
+es: Buscando la sala...
+tr: Looking for the room...
+
+es: No se encontró la sala
+tr: Room not found
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: That code doesn't exist or the room already closed. Check the letters
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: The short code couldn't be looked up. Ask your friend for the long one, shown in their room
+
+es: Pidiendo el código...
+tr: Getting the code...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: No short code right now: give them this one, it works the same
+
+es: Código largo
+tr: Long code
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: Works the same: give them this one if the short one doesn't work
+
+es: Entrar en la sala de %s
+tr: Join %s's room
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: The game closes and what isn't saved is lost. X again to join
+
+es: Volver a oír su voz
+tr: Hear their voice again
+
+es: No oír su voz
+tr: Don't hear their voice
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: They stay in the room. It only changes what you hear
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: Anyone can come in now: your microphone was turned off
+
+es: X para sacar o silenciar a esta persona
+tr: X to remove or mute this person
+
+es: X para volver a oír su voz
+tr: X to hear their voice again
+
+es: X para no oír su voz
+tr: X to stop hearing their voice
+
+es: Silenciado
+tr: Muted
+
+es: Hablando
+tr: Talking
+
+es: Micrófono
+tr: Microphone
+
+es: Volumen de las voces
+tr: Voice volume
+
+es: Sin micrófono
+tr: No microphone
+
+es: Con micrófono
+tr: Microphone on
+
+es: No se pudo
+tr: It didn't work
+
+es: Sí, pero no hay ninguno
+tr: Yes, but none is connected
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: Off: in an open room, people you don't know would hear you
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: Turn it on to talk with the room. Better with headphones
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: The PS4 doesn't allow the microphone (%08X). You can still hear the others
+
+es: Conecta al mando unos audífonos con micrófono
+tr: Plug headphones with a microphone into the controller
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: Your voice pauses for a moment: the internet or the PS4 can't keep up
+
+es: PRENDIDO: te oye gente que no conoces
+tr: ON: people you don't know can hear you
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: ON: the room can hear you. With headphones there's no echo
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: How loud you hear the others. The game's sound doesn't change
+
+es: Recibiendo la partida de %s: %d %%
+tr: Receiving %s's game: %d %%
+
+es: La partida empieza
+tr: The match starts
+
+es: Desde donde vas
+tr: Where you are now
+
+es: Desde el principio
+tr: From the beginning
+
+es: Desde donde va %s
+tr: Where %s is now
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: In a room open to everyone it always starts from the beginning
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: Everyone goes on with your game right where it is now. X to start from the beginning
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: The game starts from zero on every console. X to go on from where you are
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: Your PS4 is going to load their game: go on only if you know who gave you the code
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: The game closes and opens on every console right where you are. Your game has to reach them first: it may take a minute
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: With the expanded memory (128 MB) you can't go on from where you are: choose from the beginning
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: The game couldn't go on from where it was. Create another room and start from the beginning.
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: Not at this exact moment: play on for a second and try again
+
+es: BIOS para jugar
+tr: BIOS for playing
+
+es: BIOS de tus salas
+tr: BIOS of your rooms
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: The PS2 that the games open with. Your saved games work with any of them
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: The one used by the rooms you create: everybody who comes in needs that same one. In somebody else's room, Forja picks the one it asks for
+
+es: La de jugar
+tr: The one for playing
+
+es: Preguntar
+tr: Ask
+
+es: ¿Con qué BIOS juegan?
+tr: Which BIOS will you play with?
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: Everybody who comes in needs that same one. To stop asking: Online, BIOS of your rooms
+
+es: Tiempo de la PS2
+tr: PS2 time
+
+es: ¡Mejor marca!
+tr: New record!
+
+es: Final
+tr: Finish
+
+es: Tramo %u de %u
+tr: Split %u of %u
+
+es: Tramo %u
+tr: Split %u
+
+es: Mejor marca
+tr: Best run
+
+es: Suma de mejores tramos
+tr: Sum of best splits
+
+es: Velocidad
+tr: Speed
+
+es: Abre el juego de nuevo para empezar limpio
+tr: Open the game again for a clean start
+
+es: Se cargó un estado
+tr: A save state was loaded
+
+es: Trucos o parches
+tr: Cheats or patches
+
+es: CPU distinta de la PS2
+tr: CPU not as in a PS2
+
+es: Cuadros saltados o generados
+tr: Frames skipped or generated
+
+es: Ritmo distinto de la PS2
+tr: Pace not as in a PS2
+
+es: El juego se reinició
+tr: The game was restarted
+
+es: Bajó de velocidad
+tr: It slowed down
+
+es: MODO SPEEDRUN
+tr: SPEEDRUN MODE
+
+es: CRONÓMETRO
+tr: TIMER
+
+es: Intento %u
+tr: Attempt %u
+
+es: Cronómetro:  < %s >
+tr: Timer:  < %s >
+
+es: Modo speedrun
+tr: Speedrun mode
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: A timer over the game, with splits and your best run. Saved for this game
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: Measures real time and the PS2's. The game keeps your settings
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: The game runs as on a PS2: no cheats, no loading states, nothing sped up. Close the game and open it again for a clean start
+
+es: Botones del cronómetro:  < %s >
+tr: Timer buttons:  < %s >
+
+es: L3 y figuras
+tr: L3 and face buttons
+
+es: R3 y cruceta
+tr: R3 and D-pad
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: Holding L3: Cross starts and splits, Triangle finishes, Square undoes and Circle for a second resets
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: Holding R3: right starts and splits, up finishes, left undoes and down for a second resets
+
+es: ¿Borrar la mejor marca?
+tr: Erase the best run?
+
+es: Mejor marca:  %s
+tr: Best run:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: Cross again erases it, with its splits. It can't be recovered
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: Attempts: %u. Cross erases it to start from zero
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: In speedrun mode this can't be changed. It is under Timer
+
+es: Tele suave
+tr: Soft TV
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: Like an old TV, without darkening the picture and at almost no cost. Saved for this game
+
+es: Lugar del cronómetro:  < %s >
+tr: Timer position:  < %s >
+
+es: Arriba a la derecha
+tr: Top right
+
+es: Arriba a la izquierda
+tr: Top left
+
+es: Abajo a la derecha
+tr: Bottom right
+
+es: Abajo a la izquierda
+tr: Bottom left
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: Put it where it doesn't cover what you need to see in the game
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: Reset the timer before changing this
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: The best time couldn't be saved. Free up space on the PS4
+
+es: Mejor marca (con avisos)
+tr: Best time (with warnings)
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: It had warnings: a clean run replaces it even if it takes longer. X deletes it
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: Square: go back to the settings you had before, if they worked better. X: get the recommended ones from GitHub again
+
+es: Vuelven los ajustes que tenías antes
+tr: The settings you had before are back

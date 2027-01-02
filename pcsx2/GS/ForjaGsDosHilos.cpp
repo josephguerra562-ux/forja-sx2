@@ -384,6 +384,7 @@ namespace ForjaGsDos
 	template <typename Enough>
 	static void FrontWait(const Enough& enough, u32 look_ns)
 	{
+		ForjaGsPhase::FrontScope part(ForjaGsPhase::FrontRoom); // 716
 		s_count.room_waits++;
 		const Common::Timer::Value start = Common::Timer::GetCurrentValue();
 		u32 looked = 0;
@@ -759,6 +760,7 @@ void GSState::ForjaVerticesNext(u32 count, u64 from, u64& at, u64& end)
 // FlushPrim, before the draw: everything the renderer reads to draw it.
 void GSState::ForjaNoteDraw()
 {
+	ForjaGsPhase::FrontScope part(ForjaGsPhase::FrontDraw); // 716
 	ForjaSendOwedClut();
 	const bool in_place = m_forja_in_place;
 	const u32 nv = std::max(m_vertex->tail, m_vertex->next);
@@ -1018,6 +1020,7 @@ void GSState::ForjaNoteTransferPacket(u32 op, const u8* mem, u32 len)
 	p->hash = 0;
 	if (copy)
 	{
+		ForjaGsPhase::FrontScope part(ForjaGsPhase::FrontUpload); // 716
 		if (apart)
 			p->hash = ForjaSubidas::Hash<true, true>(apart, mem, len);
 		else if (hash)
@@ -1328,6 +1331,7 @@ void GSState::ForjaRunDraw(const void* packet)
 	}
 	else
 	{
+		ForjaGsPhase::CopyScope copying; // 716
 		std::memcpy(m_vertex->buff, vertices, p->nv * sizeof(GSVertex));
 		std::memcpy(m_index->buff, indices, p->ni * sizeof(u16));
 	}
@@ -1771,6 +1775,10 @@ namespace ForjaGsDos
 		s_cons.asked = to;
 	}
 
+	static constexpr ForjaGsPhase::Step kStepOf[16] = {ForjaGsPhase::StepPacket, ForjaGsPhase::StepDraw, ForjaGsPhase::StepClut, ForjaGsPhase::StepPacket,
+		ForjaGsPhase::StepPacket, ForjaGsPhase::StepPacket, ForjaGsPhase::StepMove}; // by Op
+	static_assert(OpDraw == 1 && OpClut == 2 && OpMove == 6);
+
 	// Everything published so far; false if there was nothing.
 	static bool Consume()
 	{
@@ -1798,6 +1806,7 @@ namespace ForjaGsDos
 						_mm_prefetch(reinterpret_cast<const char*>(next + i), _MM_HINT_T1);
 				}
 			}
+			ForjaGsPhase::StepIs(kStepOf[h.op & 15]); // 716: a table, not an if, so that this function keeps its usage profile
 			switch (h.op)
 			{
 				case OpWrap:
@@ -1895,7 +1904,9 @@ namespace ForjaGsDos
 			s_threads->start.Wait();
 			g_front_at.store(0, std::memory_order_relaxed);
 			s_threads->host.place_front();
+			ForjaGsPhase::front.phase.store(ForjaGsPhase::FrontTags, std::memory_order_relaxed); // 716
 			const bool closed = s_threads->host.read_ring();
+			ForjaGsPhase::front.phase.store(ForjaGsPhase::FrontWork, std::memory_order_relaxed);
 			s_threads->front_left.on.store(closed ? 2 : 1);
 			WakeBack();
 		}

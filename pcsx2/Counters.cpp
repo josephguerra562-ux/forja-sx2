@@ -22,7 +22,9 @@
 #include "VMManager.h"
 #include "VUmicro.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "ForjaPunto.h" // 671 in the app
 #include "MTVU.h" // vk-285-90
+#include "ps4/core/ForjaPantalla.h" // 643 in the app
 
 static const uint EECNT_FUTURE_TARGET = 0x10000000;
 
@@ -561,22 +563,33 @@ static __fi void DoFMVSwitch()
 }
 
 extern void ForjaFreshVsync() __attribute__((weak)); // 559 in the app (x86/ix86-32/iR5900.cpp)
+extern void ForjaGifRescate(); // Gif.cpp (620 in the app)
+extern void ForjaVsyncCiclo(u64 ciclo, u32 por_vsync); // VMManager.cpp (707 in the app)
 static __fi void VSyncStart(u64 sCycle)
 {
 	ForjaIop::Juntar(ForjaIop::kVsync); // 336 in the app: IOP patches, controllers, memory cards, the CD's vsync
 	if (ForjaFreshVsync)
 		ForjaFreshVsync();
+	ForjaGifRescate(); // 620 in the app
 	// End-of-frame tasks.
 	DoFMVSwitch();
 	vu1Thread.OrbisVsyncRefresh(); // PS5 port (vk-285-90): live MTVU settings, once a frame
 	OrbisEEVsyncClock(); // PS5 port (vk-285-100): the EE core's clock every 300 vsyncs ([cpuclk])
 	VMManager::Internal::VSyncOnCPUThread();
 
+	// 643 in the app, "Pantalla al día": the frame is done, and its picture goes to the TV now instead of at the end of the limiter's wait, which has
+	// nothing more to add to it. The game sees no difference: the EE stands still from one to the other.
+	const bool forja_screen = ForjaPantalla::pedida.load(std::memory_order_relaxed);
+	if (forja_screen)
+		gsPostVsyncStart();
+
 	// Don't bother throttling if we're going to pause.
 	if (!VMManager::Internal::IsExecutionInterrupted())
 		VMManager::Internal::Throttle();
+	ForjaVsyncCiclo(sCycle, vSyncInfo.Render + vSyncInfo.Blank); // 707 in the app
 
-	gsPostVsyncStart(); // MUST be after framelimit; doing so before causes funk with frame times!
+	if (!forja_screen)
+		gsPostVsyncStart(); // MUST be after framelimit; doing so before causes funk with frame times!
 
 	// Poll input after MTGS frame push, just in case it has to stall to catch up.
 	VMManager::Internal::PollInputOnCPUThread();
@@ -1227,6 +1240,16 @@ bool SaveStateBase::rcntFreeze()
 	Freeze(gsVideoMode);
 	Freeze(gsIsInterlaced);
 
+	if (IsLoading() && ForjaPunto::g_cargando) // 671 in the app: the divisors, and the clocks that are caught up line by line
+	{
+		for (int i = 0; i < 4; i++)
+			m_error |= counters[i].rate == 0 || counters[i].rate > 0x100000;
+		for (const SyncCounter& c : {hsyncCounter, vsyncCounter})
+			m_error |= c.deltaCycles < 0 || c.deltaCycles > 40'000'000 || !ForjaPunto::Cerca(c.startCycle, cpuRegs.cycle);
+		m_error |= !ForjaPunto::Cerca(nextStartCounter, cpuRegs.cycle) || !ForjaPunto::Cerca(cpuRegs.nextEventCycle, cpuRegs.cycle);
+		if (m_error)
+			return false;
+	}
 	if (IsLoading())
 		cpuRcntSet();
 

@@ -233,6 +233,20 @@ struct alignas(64) OrbisGifFakeCounts
 };
 extern OrbisGifFakeCounts g_orbis_gif_fake;
 
+// 606 in the app, "GIF quieto": a program's packet (GIF_TRANS_MTVU) while a texture goes in by PATH3 in slices (IMT) and the rest of it isn't
+// here yet. Execute looks at that texture's tag twice and changes the active path three times to end where it was, with the packet sent (Need
+// for Speed Most Wanted: 64 % of the programs). Once Execute has left things so, the next packets are just sent; if it left the packet waiting
+// for its turn (a DIRECT halfway, no slices), they are just counted. Until something moves: new data for a path, another Execute, GIF_STAT, a
+// reset or a loaded state. EE thread. vm-gif-quieto-no turns it off.
+struct ForjaGifQuieto
+{
+	std::atomic<u32> on{0}; // from the game's start (main.cpp)
+	u32 is = 0; // what Execute left, if nothing has moved since: 1, a program's packet waiting; 2, sent between two slices of PATH3
+	u32 stat = 0; // GIF_STAT then
+	u32 n = 0; // packets without Execute
+};
+extern ForjaGifQuieto g_forja_gif_quieto;
+
 struct Gif_Path_MTVU
 {
 	u32 fakePackets; // PS5 port (vk-285-90): unused, see g_orbis_gif_fake (kept for the layout)
@@ -408,6 +422,8 @@ struct Gif_Path
 	{
 		if (!idx) // 581 in the app
 			ForjaBackMTVU();
+		else
+			g_forja_gif_quieto.is = 0; // 606 in the app
 		if (curSize + size > buffSize)
 		{ // Move gsPack to front of buffer
 			GUNIT_LOG("CopyGSPacketData: Realigning packet!");
@@ -723,6 +739,7 @@ struct Gif_Unit
 	{
 		GUNIT_WARN(Color_Red, "Gif Unit Reset!!! [soft=%d]", softReset);
 		ResetRegs();
+		g_forja_gif_quieto.is = 0; // 606 in the app
 		gsSIGNAL.Reset();
 		gsFINISH.Reset();
 		gifPath[0].Reset(softReset);
@@ -921,8 +938,33 @@ struct Gif_Unit
 					return 0;
 				orbis_mtvu_slow++;
 				g_orbis_gif_fake.count[GIF_PATH_1]++; // vk-285-90: was path1.mtvu.fakePackets
+				ForjaGifQuieto& q = g_forja_gif_quieto; // 606 in the app
+				if (q.is && q.stat == stat._u32 && !gsSIGNAL.queued)
+				{
+					q.n++;
+					gifPath[GIF_PATH_3].dmaRewind = 0; // as Execute
+					if (q.is == 2)
+					{
+						g_orbis_gif_fake.count[GIF_PATH_1]--;
+						Gif_AddGSPacketMTVU(gifPath[GIF_PATH_1].mtvu.fakePacket, GIF_PATH_1);
+						if (!stat.P2Q) // !checkPaths(1, 1, 0, true): PATH1 and PATH2 are done, and P1Q is clear
+							Gif_FinishIRQ();
+					}
+					return 0;
+				}
 				if (CanDoGif())
+				{
 					Execute(false, true);
+					if (q.on.load(std::memory_order_relaxed) && stat.APATH >= 2 && !gsSIGNAL.queued)
+					{
+						const Gif_Path& p3 = gifPath[GIF_PATH_3];
+						q.stat = stat._u32;
+						if (g_orbis_gif_fake.count[GIF_PATH_1] != 0)
+							q.is = 1;
+						else if (stat.APATH == 3 && CanDoP3Slice() && !p3.gsPack.size && !p3.gifTag.isValid && !stat.P1Q && gifPath[GIF_PATH_2].isDone())
+							q.is = 2;
+					}
+				}
 				return 0;
 			}
 		}
@@ -1030,6 +1072,7 @@ struct Gif_Unit
 			DevCon.Error("Gif Unit - Signal or PSE Set or Dir = GS to EE");
 			return 0;
 		}
+		g_forja_gif_quieto.is = 0; // 606 in the app
 		bool didPath3 = false;
 		bool path3Check = isPath3;
 		int curPath = stat.APATH > 0 ? stat.APATH - 1 : 0; //Init to zero if no path is already set.

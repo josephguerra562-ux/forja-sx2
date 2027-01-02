@@ -18,6 +18,11 @@
 #include "GS/GSLocalMemory.h"
 #include "GS/Renderers/HW/GSTextureReplacements.h"
 #include "VMManager.h"
+#ifdef PCSX2_PS4
+#include "GS/Renderers/HW/ForjaTexturas.h" // 625 in the app
+#include "common/Threading.h"
+#include "ps4/core/ThreadAffinityPS4.h"
+#endif
 
 #include <cinttypes>
 #include <condition_variable>
@@ -143,6 +148,16 @@ namespace GSTextureReplacements
 	/// List of textures that we have asynchronously loaded and can now be injected back into the TC.
 	/// Second element is whether the texture should be created with mipmaps.
 	static std::vector<std::pair<TextureName, bool>> s_async_loaded_textures;
+
+#ifdef PCSX2_PS4
+	// 625 in the app (ForjaTexturas.h). Under the cache's mutex: the bytes of the copies in memory, and what waits for them to go.
+	static u64 s_forja_copies = 0;
+	static std::vector<std::pair<TextureName, bool>> s_forja_waiting;
+	static std::vector<TextureName> s_forja_bad; // the ones that can't be read: not tried again while the pack is on
+	static u64 ForjaBytes(const ReplacementTexture& rtex);
+	static void ForjaDropCopy(std::unordered_map<TextureName, ReplacementTexture>::iterator it);
+	static bool ForjaGpuFull();
+#endif
 
 	/// Loader/dumper thread.
 	static std::thread s_worker_thread;
@@ -334,6 +349,53 @@ std::optional<TextureName> GSTextureReplacements::ParseReplacementName(const std
 	return std::nullopt;
 }
 
+#ifdef PCSX2_PS4
+extern u64 ForjaBiggestFreeDirect() __attribute__((weak)); // ps4/core/MemoryMapPS4.cpp: the biggest free piece of the console's memory
+
+u64 GSTextureReplacements::ForjaBytes(const ReplacementTexture& rtex)
+{
+	u64 bytes = rtex.data.size();
+	for (const ReplacementTexture::MipData& mip : rtex.mips)
+		bytes += mip.data.size();
+	return bytes;
+}
+
+// The GPU has it: its copy goes. If the game lets it go and uses it again, it is read from its file again.
+void GSTextureReplacements::ForjaDropCopy(std::unordered_map<TextureName, ReplacementTexture>::iterator it)
+{
+	s_forja_copies -= std::min(s_forja_copies, ForjaBytes(it->second));
+	s_replacement_texture_cache.erase(it);
+}
+
+// GS thread: no more of them fit on the GPU without taking the game's own memory.
+bool GSTextureReplacements::ForjaGpuFull()
+{
+	const u64 used = g_texture_cache ? g_texture_cache->GetHashCacheReplacementMemoryUsage() : 0;
+	ForjaTexturas::g_state.gpu_bytes.store(used, std::memory_order_relaxed);
+	return used >= ForjaTexturas::kGpu || (ForjaBiggestFreeDirect && ForjaBiggestFreeDirect() < ForjaTexturas::kKeepFree);
+}
+
+ForjaTexturas::Count ForjaTexturas::CountPack(const std::string& pack)
+{
+	Count count;
+	FileSystem::FindResultsArray files;
+	if (pack.empty() ||
+		!FileSystem::FindFiles(pack.c_str(), "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES | FILESYSTEM_FIND_RECURSIVE, &files))
+	{
+		return count;
+	}
+	for (const FILESYSTEM_FIND_DATA& fd : files)
+	{
+		const std::string name(Path::GetFileName(fd.FileName));
+		if (!GSTextureReplacements::GetLoader(name) || IsDump(fd.FileName, pack))
+			continue;
+		count.files++;
+		count.usable += GSTextureReplacements::ParseReplacementName(name).has_value() ? 1 : 0;
+	}
+	return count;
+}
+#endif
+
 #ifdef ORBIS_VULKAN
 // vk-285-113: a game's texture pack outside /data/PCSX2/textures: on a USB drive, or where the PS5SX2/TexturesDir
 // setting says (main-boot.cpp, orbis-shims/OrbisTextureRoots.h). Found again at each ReloadReplacementMap; empty: the
@@ -479,6 +541,12 @@ void GSTextureReplacements::ReloadReplacementMap()
 #ifdef ORBIS_VULKAN
 		s_orbis_cache_bytes = 0;
 #endif
+#ifdef PCSX2_PS4
+		s_forja_copies = 0; // 625 in the app
+		s_forja_waiting.clear();
+		s_forja_bad.clear();
+		ForjaTexturas::g_state.Clear();
+#endif
 	}
 
 	// can't replace bios textures.
@@ -500,6 +568,13 @@ void GSTextureReplacements::ReloadReplacementMap()
 			OrbisDeferredPrintf("[texrep] %s: the texture pack is in %s (%s)\n", s_current_serial.c_str(), s_orbis_game_dir.c_str(), how.c_str());
 	}
 #endif
+#ifdef PCSX2_PS4
+	const std::string replacement_dir(ForjaTexturas::PackFolder(EmuFolders::Textures, s_current_serial)); // 625 in the app: in any case
+	if (replacement_dir.empty())
+		return;
+
+	FileSystem::FindResultsArray files;
+#else
 	const std::string texture_dir = GetGameTextureDirectory();
 	const std::string replacement_dir(Path::Combine(texture_dir, TEXTURE_REPLACEMENT_SUBDIRECTORY_NAME));
 
@@ -524,6 +599,7 @@ void GSTextureReplacements::ReloadReplacementMap()
 			            wrong_case_path, *right_case_path),
 			Host::OSD_WARNING_DURATION);
 	}
+#endif
 
 #ifdef ORBIS_VULKAN
 	s_orbis_texrep.by_tex0.clear();
@@ -568,6 +644,10 @@ void GSTextureReplacements::ReloadReplacementMap()
 #ifdef ORBIS_VULKAN
 		s_orbis_texrep.by_tex0.emplace(name->TEX0Hash, name.value());
 #endif
+#ifdef PCSX2_PS4
+		if (ForjaTexturas::IsDump(fd.FileName, replacement_dir)) // 625 in the app
+			continue;
+#endif
 
 		DbgCon.WriteLn("Found %ux%u replacement '%.*s'", name->Width(), name->Height(), static_cast<int>(filename.size()), filename.data());
 		s_replacement_texture_filenames.emplace(name.value(), std::move(fd.FileName));
@@ -585,6 +665,12 @@ void GSTextureReplacements::ReloadReplacementMap()
 		std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - orbis_t0).count(),
 		GSConfig.LoadTextureReplacementsAsync ? 1 : 0, GSConfig.PrecacheTextureReplacements ? 1 : 0,
 		GSConfig.GPUPaletteConversion ? 1 : 0, static_cast<int>(GSConfig.TexturePreloading));
+#endif
+
+#ifdef PCSX2_PS4
+	ForjaTexturas::g_state.found.store(static_cast<u32>(s_replacement_texture_filenames.size()), std::memory_order_relaxed); // 625 in the app
+	Console.WriteLn("Texture pack (625): %zu of %zu files in %s; biggest free piece of memory %llu MB", s_replacement_texture_filenames.size(), files.size(),
+		replacement_dir.c_str(), static_cast<unsigned long long>(ForjaBiggestFreeDirect ? ForjaBiggestFreeDirect() / ForjaTexturas::MB : 0));
 #endif
 
 	if (!s_replacement_texture_filenames.empty())
@@ -701,9 +787,25 @@ GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache:
 		{
 			// replacement is cached, can immediately upload to host GPU
 			*alpha_minmax = it->second.alpha_minmax;
+#ifdef PCSX2_PS4
+			GSTexture* const forja_tex = ForjaGpuFull() ? nullptr : CreateReplacementTexture(it->second, mipmap); // 625 in the app
+			(forja_tex ? ForjaTexturas::g_state.shown : ForjaTexturas::g_state.no_room).fetch_add(1, std::memory_order_relaxed);
+			s_pending_async_load_textures.erase(name);
+			ForjaDropCopy(it);
+			return forja_tex;
+#else
 			return CreateReplacementTexture(it->second, mipmap);
+#endif
 		}
 	}
+
+#ifdef PCSX2_PS4
+	if (ForjaGpuFull()) // 625 in the app: this one stays as the game has it
+	{
+		ForjaTexturas::g_state.no_room.fetch_add(1, std::memory_order_relaxed);
+		return nullptr;
+	}
+#endif
 
 	// load asynchronously?
 	if (GSConfig.LoadTextureReplacementsAsync)
@@ -739,6 +841,12 @@ GSTexture* GSTextureReplacements::LookupReplacementTexture(const GSTextureCache:
 			s_replacement_texture_cache.erase(cit);
 		}
 		return orbis_tex;
+#elif defined(PCSX2_PS4)
+		// 625 in the app: straight to the GPU, no copy kept
+		*alpha_minmax = replacement->alpha_minmax;
+		GSTexture* const forja_tex = CreateReplacementTexture(replacement.value(), mipmap);
+		(forja_tex ? ForjaTexturas::g_state.shown : ForjaTexturas::g_state.no_room).fetch_add(1, std::memory_order_relaxed);
+		return forja_tex;
 #else
 		const ReplacementTexture& rtex = s_replacement_texture_cache.emplace(name, std::move(replacement.value())).first->second;
 
@@ -836,6 +944,42 @@ std::optional<GSTextureReplacements::ReplacementTexture> GSTextureReplacements::
 #ifdef ORBIS_VULKAN
 	const auto orbis_t0 = std::chrono::steady_clock::now();
 #endif
+#ifdef PCSX2_PS4
+	// 625 in the app: what it needs, before asking for it; and a memory that isn't there leaves this one out, not the app.
+	{
+		u8 head[32] = {};
+		u32 width = 0, height = 0;
+		u64 bytes = 0;
+		if (auto fp = FileSystem::OpenManagedCFile(filename.c_str(), "rb"))
+		{
+			const size_t got = std::fread(head, 1, sizeof(head), fp.get());
+			bytes = ForjaTexturas::BytesNeeded(head, got, static_cast<u64>(std::max<s64>(FileSystem::FSize64(fp.get()), 0)), &width, &height);
+		}
+		if (width > ForjaTexturas::kMostSide || height > ForjaTexturas::kMostSide || bytes > ForjaTexturas::kOne)
+		{
+			if (ForjaTexturas::g_state.too_big.fetch_add(1, std::memory_order_relaxed) < 10)
+				Console.Warning("Texture pack (625): %s left out, %ux%u is too big", filename.c_str(), width, height);
+			return std::nullopt;
+		}
+	}
+	bool read = false;
+	try
+	{
+		read = loader(filename.c_str(), &rtex, only_base_image);
+	}
+	catch (const std::exception& e)
+	{
+		if (ForjaTexturas::g_state.no_room.fetch_add(1, std::memory_order_relaxed) < 10)
+			Console.Warning("Texture pack (625): no memory for %s (%s)", filename.c_str(), e.what());
+		return std::nullopt;
+	}
+	if (!read)
+	{
+		if (ForjaTexturas::g_state.failed.fetch_add(1, std::memory_order_relaxed) < 20)
+			Console.Warning("Texture pack (625): %s could not be read", filename.c_str());
+		return std::nullopt;
+	}
+#else
 	if (!loader(filename.c_str(), &rtex, only_base_image))
 	{
 		Console.Warning("Failed to load replacement texture %s", filename.c_str());
@@ -845,6 +989,7 @@ std::optional<GSTextureReplacements::ReplacementTexture> GSTextureReplacements::
 #endif
 		return std::nullopt;
 	}
+#endif
 #ifdef ORBIS_VULKAN
 	s_orbis_texrep.load_us.fetch_add(static_cast<u64>(
 		std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - orbis_t0).count()));
@@ -878,6 +1023,19 @@ void GSTextureReplacements::QueueAsyncReplacementTextureLoad(const TextureName& 
 
 	s_pending_async_load_textures.emplace(name, cache_only);
 	QueueWorkerThreadItem([name, filename, mipmap]() {
+#ifdef PCSX2_PS4
+		// 625 in the app: with the copies' share full (a new scene, or the menu open and nobody taking them), this one waits for its turn
+		// (ProcessAsyncLoadedTextures): reading them all at once would leave the app without memory.
+		{
+			std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+			if (s_forja_copies >= ForjaTexturas::kCopies)
+			{
+				if (s_pending_async_load_textures.find(name) != s_pending_async_load_textures.end())
+					s_forja_waiting.emplace_back(name, mipmap);
+				return;
+			}
+		}
+#endif
 		// actually load the file, this is what will take the time
 		std::optional<ReplacementTexture> replacement(LoadReplacementTexture(name, filename, !mipmap));
 
@@ -900,6 +1058,9 @@ void GSTextureReplacements::QueueAsyncReplacementTextureLoad(const TextureName& 
 #ifdef ORBIS_VULKAN
 			s_orbis_cache_bytes += OrbisReplacementBytes(replacement.value());
 #endif
+#ifdef PCSX2_PS4
+			s_forja_copies += ForjaBytes(replacement.value()); // 625 in the app
+#endif
 			s_replacement_texture_cache.emplace(name, std::move(replacement.value()));
 			s_async_loaded_textures.emplace_back(name, mipmap);
 		}
@@ -907,6 +1068,9 @@ void GSTextureReplacements::QueueAsyncReplacementTextureLoad(const TextureName& 
 		{
 			// loading failed, so clear it from the pending list
 			s_pending_async_load_textures.erase(name);
+#ifdef PCSX2_PS4
+			s_forja_bad.push_back(name); // 625 in the app
+#endif
 		}
 	}, !cache_only);
 }
@@ -918,6 +1082,9 @@ void GSTextureReplacements::PrecacheReplacementTextures()
 	// ORBIS_CACHE_BUDGET); replacements load when the game first uses them.
 	OrbisDeferredPrintf("[texrep] preloading every replacement is off on the PS5; they load as the game uses them\n");
 	return;
+#endif
+#ifdef PCSX2_PS4
+	return; // 625 in the app: a whole pack doesn't fit; each one is read when the game uses it
 #endif
 	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
 
@@ -947,6 +1114,12 @@ void GSTextureReplacements::ClearReplacementTextures()
 	s_async_loaded_textures.clear();
 #ifdef ORBIS_VULKAN
 	s_orbis_cache_bytes = 0;
+#endif
+#ifdef PCSX2_PS4
+	s_forja_copies = 0; // 625 in the app
+	s_forja_waiting.clear();
+	s_forja_bad.clear();
+	ForjaTexturas::g_state.Clear();
 #endif
 }
 
@@ -1003,6 +1176,44 @@ void GSTextureReplacements::ProcessAsyncLoadedTextures()
 {
 	// this holds the lock while doing the upload, but it should be reasonably quick
 	std::unique_lock<std::mutex> lock(s_replacement_texture_cache_mutex);
+#ifdef PCSX2_PS4
+	// 625 in the app: a few in each frame, each one's copy gone once the GPU has it, and then the ones that waited are asked for again.
+	for (const TextureName& name : s_forja_bad)
+		s_replacement_texture_filenames.erase(name);
+	s_forja_bad.clear();
+	if (s_async_loaded_textures.empty() && s_forja_waiting.empty())
+		return;
+	u64 given = 0;
+	size_t taken = 0;
+	for (; taken < s_async_loaded_textures.size() && given < ForjaTexturas::kPerFrame; taken++)
+	{
+		const auto [name, mipmap] = s_async_loaded_textures[taken];
+		s_pending_async_load_textures.erase(name);
+		const auto it = s_replacement_texture_cache.find(name);
+		if (it == s_replacement_texture_cache.end())
+			continue;
+		given += ForjaBytes(it->second);
+		GSTexture* const tex = ForjaGpuFull() ? nullptr : CreateReplacementTexture(it->second, mipmap);
+		(tex ? ForjaTexturas::g_state.shown : ForjaTexturas::g_state.no_room).fetch_add(1, std::memory_order_relaxed);
+		if (tex)
+			g_texture_cache->InjectHashCacheTexture(HashCacheKeyFromTextureName(name), tex, it->second.alpha_minmax);
+		ForjaDropCopy(it);
+	}
+	s_async_loaded_textures.erase(s_async_loaded_textures.begin(), s_async_loaded_textures.begin() + static_cast<std::ptrdiff_t>(taken));
+	if (!s_forja_waiting.empty() && s_forja_copies < ForjaTexturas::kCopies / 2)
+	{
+		const auto waiting = std::move(s_forja_waiting);
+		s_forja_waiting.clear();
+		for (const auto& [name, mipmap] : waiting)
+		{
+			s_pending_async_load_textures.erase(name);
+			const auto fnit = s_replacement_texture_filenames.find(name);
+			if (fnit != s_replacement_texture_filenames.end())
+				QueueAsyncReplacementTextureLoad(name, fnit->second, mipmap, false);
+		}
+	}
+	return;
+#endif
 	for (const auto& [name, mipmap] : s_async_loaded_textures)
 	{
 		// no longer pending!
@@ -1196,6 +1407,10 @@ void GSTextureReplacements::QueueWorkerThreadItem(std::function<void()> fn, bool
 
 void GSTextureReplacements::WorkerThreadEntryPoint()
 {
+#ifdef PCSX2_PS4
+	Threading::SetNameOfCurrentThread("Texture pack"); // 625 in the app: behind everything the game needs
+	PS4ThreadAffinity::PinCurrentThreadToSpareTime("texture pack");
+#endif
 	std::unique_lock<std::mutex> lock(s_worker_thread_mutex);
 	while (s_worker_thread_running)
 	{

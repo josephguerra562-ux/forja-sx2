@@ -1045,6 +1045,13 @@ void cdvdReset()
 		input_tm.tm_mon = 2;
 		input_tm.tm_year = 120;
 		input_tm.tm_isdst = 0;
+#if !defined(_WIN32)
+		if (ForjaParejo::On() && ForjaParejo::g_fecha > 0) // 654 in the app: the host's, in every console
+		{
+			const std::time_t fecha = static_cast<std::time_t>(ForjaParejo::g_fecha) + GMT9_OFFSET_SECONDS;
+			gmtime_r(&fecha, &input_tm);
+		}
+#endif
 
 #if defined(_WIN32)
 		const std::time_t resulting_time = _mkgmtime(&input_tm) - GMT9_OFFSET_SECONDS + bios_settings_offset_seconds;

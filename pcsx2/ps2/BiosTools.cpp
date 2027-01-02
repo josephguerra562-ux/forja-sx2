@@ -493,11 +493,11 @@ static std::string ForjaBiosUsual()
 	return path.empty() || !FileSystem::FileExists(path.c_str()) ? FindBiosImage() : path;
 }
 
-bool ForjaBiosLook(u32& sum, std::string& name)
+bool ForjaBiosLook(u32& sum, std::string& name, const std::string& file)
 {
 	ForjaBios bios;
 	std::vector<u8> rom;
-	if (!ForjaBiosRead(ForjaBiosUsual(), bios, rom))
+	if (!ForjaBiosRead(file.empty() ? ForjaBiosUsual() : file, bios, rom))
 		return false;
 	sum = bios.sum;
 	name = std::move(bios.name);

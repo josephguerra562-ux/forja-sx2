@@ -47,6 +47,13 @@ namespace ForjaVkRec
 		~DirectScope() { g_direct--; }
 	};
 	void QueueImageBarrier(VkCommandBuffer cmd, VkPipelineStageFlags src_stages, VkPipelineStageFlags dst_stages, const VkImageMemoryBarrier& barrier);
+	// 616 in the app, "Copias a la cola": the images' copies, clears and uploads into the draws' command buffer go through the queue too, with
+	// "Grabador completo". vm-gs-copias-cola-no: the GS thread waits for the queue to empty and makes them itself, as before.
+	extern std::atomic<bool> g_copies;
+	inline bool Copies() { return More() && g_copies.load(std::memory_order_relaxed); }
+	void QueueCopyImage(VkCommandBuffer cmd, VkImage src, VkImageLayout src_layout, VkImage dst, VkImageLayout dst_layout, const VkImageCopy& region);
+	void QueueUploadImage(VkCommandBuffer cmd, VkBuffer src, VkImage dst, VkImageLayout dst_layout, const VkBufferImageCopy& region);
+	void QueueClearImage(VkCommandBuffer cmd, VkImage image, VkImageLayout layout, const VkClearValue& value, const VkImageSubresourceRange& range);
 	void FrameBoundary();
 	void Shutdown();
 	void DeviceCreated();
@@ -85,6 +92,7 @@ public:
 	__fi VkDevice GetDevice() const { return m_device; }
 	__fi VmaAllocator GetAllocator() const { return m_allocator; }
 	__fi u32 GetGraphicsQueueFamilyIndex() const { return m_graphics_queue_family_index; }
+	__fi bool ForjaIsRadv() const { return m_device_driver_properties.driverID == VK_DRIVER_ID_MESA_RADV; } // 617 in the app
 	__fi u32 GetPresentQueueFamilyIndex() const { return m_present_queue_family_index; }
 	__fi const VkPhysicalDeviceProperties& GetDeviceProperties() const { return m_device_properties; }
 	__fi const OptionalExtensions& GetOptionalExtensions() const { return m_optional_extensions; }
@@ -261,6 +269,7 @@ private:
 	{
 		// [0] - Init (upload) command buffer, [1] - draw command buffer
 		VkCommandPool command_pool = VK_NULL_HANDLE;
+		VkCommandPool init_command_pool = VK_NULL_HANDLE; // 615 in the app: [0]'s own (a pool is one thread's at a time)
 		std::array<VkCommandBuffer, 2> command_buffers{VK_NULL_HANDLE, VK_NULL_HANDLE};
 		VkFence fence = VK_NULL_HANDLE;
 		u64 fence_counter = 0;
@@ -671,9 +680,10 @@ public:
 	// Forja SX2 (compilation 127): "Efectos listos al arrancar". Called at every vsync (ps4/core/GSRendererPS4.cpp, through
 	// ForjaEffectsAheadTick): keeps each game's list of effects (TFX pipelines) in /data/ForjaSX2/cache/efectos/<serial>.bin and,
 	// with the row on, makes the list's effects at the game's start, ~4 ms a vsync, before the game asks for them. Save: the list
-	// now (also when the device goes, from Destroy).
+	// now (also when the device goes, from Destroy). 724 in the app: on a helper thread in the middle of a game; `last`, the game's or
+	// the device's end: here, after the one under way.
 	void ForjaEffectsTick();
-	void ForjaEffectsSave();
+	void ForjaEffectsSave(bool last);
 	void ForjaEffectsDeviceGone(); // compilation 138: Destroy, so the next device makes its effects ahead again
 	// Compilation 138: the effects in the order the game first used them in this game (GetTFXPipeline), the list's order when saved.
 	std::vector<PipelineSelector> m_forja_fx_order;
@@ -938,7 +948,8 @@ private:
 	// 579 in the app, "Juegos de texturas" (ForjaVkSets.h): the set bound where the textures are pushed, VK_NULL_HANDLE when they were pushed.
 	VkDescriptorSet m_forja_tex_set = VK_NULL_HANDLE;
 	void ForjaCreateTextureSets();
-	VkDescriptorSet ForjaTextureSet(GSTextureVK* tex, VkSampler sampler, GSTextureVK* pal, GSTextureVK* tex2, VkSampler sampler2, GSTextureVK* pal2);
+	VkDescriptorSet ForjaTextureSet(GSTextureVK* tex, VkSampler sampler, GSTextureVK* pal, GSTextureVK* tex2, VkSampler sampler2, GSTextureVK* pal2,
+		GSTextureVK* target = nullptr);
 	bool ForjaBindTextureSet(VkCommandBuffer cmdbuf);
 	// 579, "Camino recto" (ForjaVkDirecto.inl). The uniform offsets bound now, whoever bound them.
 	std::array<u32, NUM_TFX_DYNAMIC_OFFSETS> m_forja_bound_uniforms{};

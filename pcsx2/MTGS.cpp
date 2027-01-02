@@ -533,7 +533,11 @@ MTGS::RingEnd MTGS::RingLoop(bool resume)
 	// ForjaGsPhase is the GS thread's.
 	struct NoPhase
 	{
-		explicit NoPhase(ForjaGsPhase::Phase) {}
+		ForjaGsPhase::FrontScope part; // 716: the front has its own
+		explicit NoPhase(ForjaGsPhase::Phase phase)
+			: part(phase == ForjaGsPhase::WaitVU ? ForjaGsPhase::FrontVU : ForjaGsPhase::FrontWork)
+		{
+		}
 	};
 	// And with the key on, how long each wait for the VU1 was (ForjaGsDosHilos.h, g_vu_look_ns).
 	struct RingPhase : std::conditional_t<kFront, NoPhase, ForjaGsPhase::Scope>
@@ -1116,7 +1120,10 @@ void MTGS::WaitGS(bool syncRegs, bool weakWait, bool isMTVU)
 	// Both m_ReadPos and m_WritePos can be relaxed as we only want to test if the queue is empty but
 	// we don't want to access the content of the queue
 
-	SetEvent();
+	if (isMTVU)
+		s_sem_event.NotifyOfWork(); // 699 in the app: the count is the EE's; cleared from here, it lost what the EE was adding, and ForjaWake with it
+	else
+		SetEvent();
 	if (weakWait && isMTVU)
 	{
 		// On weakWait we will stop waiting on the MTGS thread if the
@@ -1233,6 +1240,12 @@ void MTGS::SetEvent()
 {
 	s_sem_event.NotifyOfWork();
 	s_CopyDataTally = 0;
+}
+
+void MTGS::ForjaWakeForVu() // 699 in the app (MTGS.h)
+{
+	if (IsOpen())
+		s_sem_event.NotifyOfWork(); // the count stays as it is: the VIF's thread comes here too
 }
 
 void MTGS::ForjaWake() // 196 in the app (MTGS.h)

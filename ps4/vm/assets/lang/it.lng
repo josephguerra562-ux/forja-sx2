@@ -292,8 +292,41 @@ tr: hai modifiche: X le cancella
 es: ya está de fábrica
 tr: già di fabbrica
 
+es: Crear acceso directo
+tr: Crea collegamento
+
+es: Creando el acceso directo...
+tr: Creazione del collegamento...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: Aspetta: l'altro collegamento è ancora in creazione.
+
+es: No se pudo crear el acceso directo: %s
+tr: Impossibile creare il collegamento: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: Apri Forja SX2: il gioco parte da solo.
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: Questo collegamento è danneggiato. Eliminalo e ricrealo in Forja SX2.
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: Collegamento creato: la PS4 lo sta installando e apparirà nella schermata iniziale.
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: Collegamento pronto in /data/pkg. Chiudi Forja e installalo con GoldHEN, come un aggiornamento.
+
+es: Abriendo %s...
+tr: Apertura di %s...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s non è più sulla PS4. Se lo hai eliminato, elimina anche il suo collegamento.
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: Per i giochi con più lingue. Se non cambia, il gioco ne ha una sola o la chiede nel suo menu
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: Oltre il 130 % è per mod e programmi amatoriali: la PS4 lavora molto di più e il gioco può andare più lento
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Fin dove può scendere la CPU della PS2 nelle scene pesanti di questo gioco
@@ -514,8 +547,8 @@ tr: Pronto
 es: No tiene el juego
 tr: Non ha il gioco
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: Il gioco si apre su tutte le console. Si gioca senza memory card
+es: El juego se abre en todas las consolas
+tr: Il gioco si apre su tutte le console
 
 es: Conexión buena: %d ms
 tr: Connessione buona: %d ms
@@ -694,14 +727,44 @@ tr: DVD PS2
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: Copia del disco sulla PS4. Puoi restare nella libreria.
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □ annulla la copia. Non togliere il disco finché non finisce.
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: Disco rilevato. X per giocare · □ per copiarlo sulla PS4.
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: Inserisci un DVD e premi Triangolo per aggiornare.
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: Non togliere il disco finché non finisce. Se si interrompe, la copia riprende da dove era.
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: Inserisci un DVD PS2: viene rilevato da solo.
+
+es: No hay disco
+tr: Nessun disco
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: L'unità prepara il disco: può volerci mezzo minuto.
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X: gioca dal disco · □: riprendi la copia dal %u %%
+
+es: Terminando la copia...
+tr: Fine della copia...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: La copia inizia da sola quando l'unità legge il disco.
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: Non c'è spazio: questo disco occupa %.1f GB e la PS4 ha %.1f GB liberi.
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: Il disco è stato tolto. Inseriscilo di nuovo e premi □: la copia riprende dal %u %%.
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: L'unità non riesce più a leggere questo disco. Puliscilo e premi □: la copia riprende dal %u %%.
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: Copia di %s: riprovo ciò che non si è letto, restano %u settori · □ per finire subito
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: Copia di %s: %u %% · qui il disco è graffiato: lo salto e ci torno alla fine · □ per annullare
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: Una volta copiato, il disco apre la sua copia: più veloce e senza rumore dell'unità.
@@ -796,14 +859,8 @@ tr:  Scaricamento copertina...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: Questo gioco è tornato alle impostazioni di fabbrica.
 
-es: Cancelando la copia...
-tr: Annullamento della copia...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: Questo disco è già copiato sulla PS4. X per giocare la copia.
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: Premi Triangolo per leggere il disco e poi □ per copiarlo.
 
 es: Quitado de favoritos.
 tr: Rimosso dai preferiti.
@@ -1093,6 +1150,9 @@ tr: Forma dell'immagine sullo schermo. Si salva per questo gioco
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: Mostra o nascondi FPS, velocità e tempi
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: Oltre il 130 % è per mod e programmi amatoriali: la PS4 lavora molto di più e il gioco può andare più lento. Se succede, torna al 100 %
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: Meno % = più FPS sulla PS4 (il gioco può perdere fotogrammi). Si salva per questo gioco
 
@@ -1297,6 +1357,36 @@ tr: Di memoria
 es: De memoria, parte %u de %u
 tr: Di memoria, parte %u di %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: Trucchi scaricati:  %u, ma sono di un'altra versione del gioco
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: Scarica trucchi:  nessuno per la tua versione di questo gioco
+
+es: Bajar otra vez los trucos de este juego
+tr: Scarica di nuovo i trucchi di questo gioco
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: Quelli che ci sono sono per la versione di un altro paese: nella tua di solito non fanno nulla e possono bloccare il gioco. Se trovi il codice per la tua, scrivilo nella riga sotto.
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: Ci sono solo per la versione di un altro paese, e nella tua non funzionano. Se trovi il codice per la tua, scrivilo nella riga sotto.
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: Quelli scaricati prima possono essere di un'altra versione del gioco e non fare nulla. X: Forja cerca ora quelli della tua.
+
+es: Todos los que no tienen nombre
+tr: Tutti quelli senza nome
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: È della versione di un altro paese: nella tua può non fare nulla o bloccare il gioco
+
+es: De otra versión
+tr: Di un'altra versione
+
+es: De otra versión, parte %u de %u
+tr: Di un'altra versione, parte %u di %u
+
 es: Filtro VU1:  sin datos todavía
 tr: Filtro VU1:  ancora nessun dato
 
@@ -1378,17 +1468,29 @@ tr: : non si disegna. X lo ripristina; Quadrato li ripristina tutti
 es: . X lo apaga: mira qué deja de verse
 tr: . X lo spegne: guarda cosa sparisce
 
-es: Sí, precargadas
-tr: Sì, precaricate
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: I pacchetti di texture sono solo per i giochi PS2
 
-es: Texturas HD:  < %s >
-tr: Texture HD:  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: Nessun pacchetto per questo gioco. Copialo via FTP in /data/ForjaSX2/textures/%s/replacements e riapri questo menu
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: Pacchetto trovato (textures/%s/replacements). Precaricare evita gli scatti ma usa più memoria
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: La cartella di %s c'è, ma nessuna delle sue %u immagini va bene: devono essere di un pacchetto per PCSX2, PNG o DDS, con il nome originale
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: Nessun pacchetto: copialo via FTP in /data/ForjaSX2/textures/%s/replacements
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: %u immagini trovate in textures/%s. X per usarle. Occupano memoria e possono costare FPS
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: Il pacchetto non entra tutto nella memoria della PS4: %u immagini sono rimaste come nel gioco originale. Provane uno più leggero
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: %u immagini trovate, %u già in uso. Ognuna entra quando il gioco la usa per la prima volta
+
+es: Paquete de texturas:  < %s >
+tr: Pacchetto di texture:  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: Il pacchetto di texture non entra tutto in memoria: alcune restano come nel gioco originale
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: Impostazioni consigliate:  ricerca su GitHub...
@@ -1462,6 +1564,30 @@ tr: Filtro texture:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: Morbido attenua i pixel, ma può apparire sfocato. Normale è come su PS2. Salvato per questo gioco
 
+es: Líneas finas
+tr: Linee sottili
+
+es: Rejilla
+tr: Griglia
+
+es: Tubo de tele
+tr: Tubo TV
+
+es: Bordes limpios
+tr: Bordi puliti
+
+es: Filtro de pantalla:  < %s >
+tr: Filtro schermo:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: Come una TV di una volta, con la sua trama di colori. È quello che chiede di più alla PS4: se il gioco rallenta, prova Linee sottili
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: Ingrandisce l'immagine con il metodo di AMD (FSR): contorni più puliti. Chiede un po' alla PS4. Si salva per questo gioco
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: Per vedere l'immagine come su una vecchia TV. Scurisce un po': compensa con la Luminosità. Si salva per questo gioco
+
 es: Público por software:  este juego no lo usa
 tr: Pubblico via software:  questo gioco non lo usa
 
@@ -1503,6 +1629,21 @@ tr: Giocatori su questa PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: Per giocare in 3 o 4 qui, nei giochi che lo permettono: ognuno entra con il suo controller e il suo utente, o come ospite. Auto lo attiva se ci sono 3 controller accesi all'apertura del gioco. Riavvia il gioco perché veda il cambiamento
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: Memoria estesa (128 MB):  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: La PS4 ora non ha memoria libera per questo e il gioco continua con i suoi 32 MB. Chiudi Forja, riaprila e riprova
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: Vale quando riavvii il gioco. I salvataggi della memory card restano; gli stati salvati prima del cambio non si apriranno
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: Attiva. Gli stati salvati così si aprono solo con questa attiva
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: Solo per le mod che la chiedono: la PS2 passa da 32 a 128 MB. A un gioco normale non serve e usa circa 400 MB in più della PS4
 
 es: %u de %u  ·  %u puntos
 tr: %u di %u  ·  %u punti
@@ -1858,14 +1999,191 @@ tr: Non c'è memory card: quello che giochi ora non viene salvato.
 es: Esperando a %s... Círculo para salir
 tr: In attesa di %s... Cerchio per uscire
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: In attesa di %s. L3+R3: continua senza questa persona
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s è entrato nella tua stanza. L3+R3 per iniziare
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s ha aperto il menu. L3+R3: lascia la stanza e continua da solo
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s è entrato: la tua stanza è al completo. L3+R3 per iniziare
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: In attesa di %s. L3+R3: lascia la stanza e continua da solo
+es: %s salió de tu sala
+tr: %s è uscito dalla tua stanza
+
+es: Jugar en línea este juego
+tr: Gioca online a questo gioco
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X: crea una stanza o entra in quella di un amico, ognuno sulla sua PS4. Puoi continuare a giocare mentre arrivano
+
+es: Tu sala en línea:  %d de %d
+tr: La tua stanza online:  %d di %d
+
+es: X: ver quién está y empezar
+tr: X: vedi chi c'è e inizia
+
+es: Esa sala ya no está en la lista
+tr: Quella stanza non è più nella lista
+
+es: Este juego es para un solo jugador
+tr: Questo gioco è per un solo giocatore
+
+es: Crear una sala con código
+tr: Crea una stanza con codice
+
+es: Crear una sala abierta para todos
+tr: Crea una stanza aperta a tutti
+
+es: Entrar en la sala de un amigo
+tr: Entra nella stanza di un amico
+
+es: Escribes su código. Este juego se cierra
+tr: Scrivi il suo codice. Questo gioco si chiude
+
+es: ¿Empezar la partida?
+tr: Iniziare la partita?
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: Il gioco si chiude e inizia da capo per tutti. Quello che non hai salvato si perde
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: Questo gioco si chiude. Quello che non hai salvato si perde
+
+es: Escribir el código
+tr: Scrivi il codice
+
+es: Se juega sin memory card
+tr: Si gioca senza memory card
+
+es: El que te pasó quien creó la sala
+tr: Quello che ti ha dato chi ha creato la stanza
+
+es: Cerrar la sala
+tr: Chiudi la stanza
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: Chi è già entrato esce, e tu resti nel tuo gioco
+
+es: Seguir jugando mientras llegan
+tr: Continua a giocare mentre arrivano
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: La stanza resta aperta. Un avviso ti dice chi entra
+
+es: EL JUEGO SIGUE
+tr: IL GIOCO CONTINUA
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: Online non ci sono stati, trucchi, CPU né riavvio: cambierebbero il gioco solo sulla tua PS4
+
+es: Seguir sin %s
+tr: Continua senza %s
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X: quella persona esce dalla stanza e gli altri continuano a giocare
+
+es: Dejar la sala y seguir solo
+tr: Lascia la stanza e continua da solo
+
+es: X otra vez para salir de la sala
+tr: Ancora X per uscire dalla stanza
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s sta aprendo la partita... Cerchio per uscire
+
+es: Seguir la partida
+tr: Continua la partita
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: Ti sei disconnesso da quella partita. X: il gioco si apre ed entri proprio dove sono gli altri
+
+es: Volver a la partida
+tr: Torna nella partita
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X: crea di nuovo la stanza e tutti continuano da dove eravate rimasti, con la tua memory card. Passa loro il codice
+
+es: Círculo para salir
+tr: Cerchio per uscire
+
+es: Círculo para seguir sin esperar
+tr: Cerchio per continuare senza aspettare
+
+es: El juego de esa partida no está en la biblioteca
+tr: Il gioco di quella partita non è nella libreria
+
+es: Esa partida ya terminó
+tr: Quella partita è già finita
+
+es: Guardando la partida en línea...
+tr: Salvataggio della partita online...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: La stanza non risponde. Se i tuoi amici stanno ancora giocando, riprova tra un momento
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: Per tornare con loro: L3+R3 > Torna nella partita
+
+es: Poniendo la partida igual en todas las consolas
+tr: La partita viene resa uguale su tutte le console
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: Puoi chiudere il menu: il gioco continua e appena rispondono torni con loro
+
+es: Seguir
+tr: Continua
+
+es: Todos la cargan y siguen desde ahí
+tr: Tutti la caricano e continuano da lì
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X: rientri nella stanza, proprio dove sono gli altri
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X: continui a giocare e quella persona può tornare quando vuole
+
+es: %s está volviendo a la partida: %d %%
+tr: %s sta tornando nella partita: %d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: %s si è disconnesso. Può rientrare
+
+es: %s volvió a la partida
+tr: %s è tornato nella partita
+
+es: Con %s
+tr: Con %s
+
+es: Donde la dejaron el %s
+tr: Dove eravate rimasti il %s
+
+es: Seguir la partida del %s con %s
+tr: Continua la partita del %s con %s
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: La tua partita con %s si è interrotta. Per tornare: Online > Torna nella partita
+
+es: Volviendo a la partida: %d %%
+tr: Ritorno nella partita: %d %%
+
+es: %s y %s
+tr: %s e %s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: Forja si è chiuso mentre il gioco salvava: nella tua memory card c'è il salvataggio precedente e l'ultimo è a parte, in Importa un salvataggio
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: La stanza è stata riaperta: esci nella libreria ed entra in Online > Torna nella partita
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s ha aperto il menu. La partita riprende quando lo chiude
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: In attesa di %s. Se non torna, nel menu (L3+R3) puoi continuare senza aspettare
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: Impossibile aprire la partita della tua stanza. Creala di nuovo
+
+es: Abriendo la partida en línea...
+tr: Apertura della partita online...
 
 es: Prueba automática: paso %d de %d
 tr: Test automatico: passo %d di %d
@@ -1911,6 +2229,33 @@ tr: Dove si vede:  < non scelto >
 
 es: Dónde se ve:  < %s >
 tr: Dove si vede:  < %s >
+
+es: No responde
+tr: Non risponde
+
+es: Se mueve solo
+tr: Si muove da solo
+
+es: Los botones están cambiados
+tr: I pulsanti sono scambiati
+
+es: Responde tarde
+tr: Risponde in ritardo
+
+es: No vibra
+tr: Non vibra
+
+es: El segundo mando no funciona
+tr: Il secondo controller non funziona
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: Cosa fa il controller:  < non scelto >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: Sinistra/Destra: cosa noti nel controller. I misuratori non lo vedono: va con la segnalazione
+
+es: Qué le pasa al mando:  < %s >
+tr: Cosa fa il controller:  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: Sinistra/Destra: in quale parte dello schermo o in quale momento si vede il problema. Lo vedi solo tu: va con la segnalazione
@@ -2013,9 +2358,6 @@ tr: Impossibile creare la copia in /data/ForjaSX2/roms (errore %d).
 
 es: Copia cancelada. No quedó nada a medias.
 tr: Copia annullata. Non è rimasto nulla a metà.
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: Il disco è stato tolto o l'unità ha smesso di leggerlo: la copia a metà è stata eliminata.
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: Spazio esaurito sulla PS4: servono %llu GB liberi. La copia a metà è stata eliminata.
@@ -2308,6 +2650,27 @@ tr: Tasti del controller:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: scegli cosa fa ogni tasto in questo gioco, per esempio X come Cerchio
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: Scambia croce e levetta:  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: Sì: la croce muove come la levetta sinistra e la levetta fa da croce. Si salva per questo gioco. Per tutti: libreria > Opzioni emulatore
+
+es: Vibración:  < %s >
+tr: Vibrazione:  < %s >
+
+es: Vibración:  < %d %% >
+tr: Vibrazione:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: Il controller vibra quando il gioco lo chiede. Se non vibra, controlla le opzioni del gioco e le impostazioni dei controller della PS4. Salvato per questo gioco
+
+es: Vibración del mando
+tr: Vibrazione del controller
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: In tutti i giochi, con quanta forza vibra il controller quando il gioco lo chiede. Per uno solo: L3+R3 mentre giochi
+
 es: Brillo:  < %d %% >
 tr: Luminosità:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: Stanze aperte
 es: Tu nombre en línea
 tr: Il tuo nome online
 
+es: Cruceta y palanca cambiadas
+tr: Scambia croce e levetta
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: Le stanze che altri hanno aperto a tutti: che gioco chiedono, quanti mancano e se puoi entrare. Con X entri, senza codice
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: Come ti vede chi non conosci. Il tuo utente PS4 non compare nelle stanze aperte. X per cambiarlo
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: In tutti i giochi la croce muove come la levetta sinistra e la levetta fa da croce. Solo per uno: L3+R3 mentre giochi
 
 es: Ver la lista
 tr: Vedi la lista
@@ -2490,3 +2859,423 @@ tr: Chi ha creato la stanza ti ha tolto.
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: Sei uscito dalla stanza: serve avere il gioco.
+
+es: Tu contraseña (se ve al escribir)
+tr: La tua password (si vede mentre scrivi)
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: Scrivi il tuo nome utente RetroAchievements, non la tua e-mail
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: La data della PS4 è sbagliata. Correggila in Impostazioni > Data e ora e riprova
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: Troppi tentativi. Aspetta un minuto e riprova
+
+es: Ver la contraseña al escribirla
+tr: Mostra la password mentre la scrivi
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: Con No vedi dei punti. Metti Sì per controllare maiuscole e simboli
+
+es: Sin memory card
+tr: Senza memory card
+
+es: La tuya
+tr: La tua
+
+es: La de %s
+tr: Quella di %s
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: Non è stato possibile usare la tua memory card: si gioca senza. X per riprovare
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: Si gioca con i suoi salvataggi. La tua non viene toccata
+
+es: Nadie carga ni guarda partidas
+tr: Nessuno carica né salva partite
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: Tutti giocano con i tuoi salvataggi e quello che salvate resta lì. X per giocare senza memory card
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: Nessuno carica né salva partite. X per usare la tua
+
+es: El juego se abre en cuanto todos la tengan
+tr: Il gioco si apre appena tutti ce l'hanno
+
+es: Pasando tu memory card a las otras consolas...
+tr: Invio della tua memory card alle altre console...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: Ricezione della memory card di %s: %d %%
+
+es: Memory cards de jugar en línea
+tr: Memory card del gioco online
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: Quelle delle stanze in cui sei entrato: puoi passare un salvataggio alla tua
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: La memory card non è uguale su tutte le console. Create un'altra stanza e riprovate.
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: Quello che salvi continua ad andare sulla tua memory card.
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: Quello che salvi resta in una copia a parte: la trovi in Importa un salvataggio.
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: Quello che avete salvato online non è ancora sulla tua memory card: libera spazio sulla PS4 e riapri Forja
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: La tua memory card è cambiata durante la partita: quello che avete salvato online è rimasto a parte, in Importa un salvataggio
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: Hai creato tu la stanza: se esci, finisce per tutti.
+
+es: Los demás siguen sin ti.
+tr: Gli altri continuano senza di te.
+
+es: Todos juegan con tu memory card
+tr: Tutti giocano con la tua memory card
+
+es: No queda nadie en la sala
+tr: Non è rimasto nessuno nella stanza
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: Invio della tua partita agli altri: %d %%. Cerchio per uscire
+
+es: Avisos de salas nuevas
+tr: Avvisi di nuove stanze
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: Ti avvisa quando qualcuno apre una stanza di un gioco che hai, nella libreria o mentre giochi. Con Forja chiuso non arriva nulla
+
+es: %s abrió una sala de %s
+tr: %s ha aperto una stanza di %s
+
+es: Abrieron %d salas de juegos que tienes
+tr: Aperte %d stanze di giochi che hai
+
+es: L3+R3 para ver la lista
+tr: L3+R3 per vedere la lista
+
+es: Entra en En línea > Salas abiertas
+tr: Vai in Online > Stanze aperte
+
+es: Salas abiertas para ti:  %d
+tr: Stanze aperte per te:  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X: vederle nella libreria ed entrare
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: Il gioco si chiude e ciò che non hai salvato va perso. X di nuovo per andare alla lista
+
+es: Buscando la sala...
+tr: Cerco la stanza...
+
+es: No se encontró la sala
+tr: Stanza non trovata
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: Quel codice non esiste o la stanza è già chiusa. Controlla le lettere
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: Non è stato possibile cercare il codice corto. Chiedi al tuo amico quello lungo, che vede nella stanza
+
+es: Pidiendo el código...
+tr: Richiesta del codice...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: Ora non c'è un codice corto: dai questo, funziona lo stesso
+
+es: Código largo
+tr: Codice lungo
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: Funziona lo stesso: dai questo se il corto non va
+
+es: Entrar en la sala de %s
+tr: Entra nella stanza di %s
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: Il gioco si chiude e quello che non hai salvato si perde. X di nuovo per entrare
+
+es: Volver a oír su voz
+tr: Riascolta la sua voce
+
+es: No oír su voz
+tr: Non sentire la sua voce
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: Resta nella stanza. Cambia solo quello che senti tu
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: Ora può entrare chiunque: il tuo microfono è stato spento
+
+es: X para sacar o silenciar a esta persona
+tr: X per far uscire o silenziare questa persona
+
+es: X para volver a oír su voz
+tr: X per risentire la sua voce
+
+es: X para no oír su voz
+tr: X per non sentire la sua voce
+
+es: Silenciado
+tr: Silenziato
+
+es: Hablando
+tr: Sta parlando
+
+es: Micrófono
+tr: Microfono
+
+es: Volumen de las voces
+tr: Volume delle voci
+
+es: Sin micrófono
+tr: Senza microfono
+
+es: Con micrófono
+tr: Con microfono
+
+es: No se pudo
+tr: Non riuscito
+
+es: Sí, pero no hay ninguno
+tr: Sì, ma non ce n'è nessuno
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: Spento: in una stanza aperta ti sentirebbe gente che non conosci
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: Accendilo per parlare con la stanza. Meglio con le cuffie
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: La PS4 non permette di usare il microfono (%08X). Puoi sentire gli altri
+
+es: Conecta al mando unos audífonos con micrófono
+tr: Collega al controller delle cuffie con microfono
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: La tua voce si ferma un momento: internet o la PS4 non ce la fanno
+
+es: PRENDIDO: te oye gente que no conoces
+tr: ACCESO: ti sente gente che non conosci
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: ACCESO: la stanza ti sente. Con le cuffie non c'è eco
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: Quanto forte senti gli altri. L'audio del gioco non cambia
+
+es: Recibiendo la partida de %s: %d %%
+tr: Ricezione della partita di %s: %d %%
+
+es: La partida empieza
+tr: La partita inizia
+
+es: Desde donde vas
+tr: Da dove sei ora
+
+es: Desde el principio
+tr: Dall'inizio
+
+es: Desde donde va %s
+tr: Da dove è %s
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: In una stanza aperta a tutti si parte sempre dall'inizio
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: Tutti continuano la tua partita da dove è ora. X per iniziare dall'inizio
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: Il gioco parte da zero su tutte le console. X per continuare da dove sei
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: La tua PS4 caricherà la sua partita: continua solo se conosci chi ti ha dato il codice
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: Il gioco si chiude e si apre su tutte le console da dove sei. Prima bisogna inviare la tua partita: può volerci un minuto
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: Con la memoria estesa (128 MB) non si può continuare da dove sei: scegli dall'inizio
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: Non è stato possibile continuare la partita da dove era. Create un'altra stanza e iniziate dall'inizio.
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: In questo preciso momento non si può: continua a giocare un secondo e riprova
+
+es: BIOS para jugar
+tr: BIOS per giocare
+
+es: BIOS de tus salas
+tr: BIOS delle tue stanze
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: La PS2 con cui si aprono i giochi. I tuoi salvataggi vanno bene con tutti
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: Quello delle stanze che crei: chi entra deve avere lo stesso. Nella stanza di un altro, Forja mette da solo quello richiesto
+
+es: La de jugar
+tr: Quello per giocare
+
+es: Preguntar
+tr: Chiedere
+
+es: ¿Con qué BIOS juegan?
+tr: Con quale BIOS giocate?
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: Chi entra deve avere lo stesso. Per non chiederlo più: Online, BIOS delle tue stanze
+
+es: Tiempo de la PS2
+tr: Tempo della PS2
+
+es: ¡Mejor marca!
+tr: Nuovo record!
+
+es: Final
+tr: Arrivo
+
+es: Tramo %u de %u
+tr: Tratto %u di %u
+
+es: Tramo %u
+tr: Tratto %u
+
+es: Mejor marca
+tr: Miglior tempo
+
+es: Suma de mejores tramos
+tr: Somma dei migliori
+
+es: Velocidad
+tr: Velocità
+
+es: Abre el juego de nuevo para empezar limpio
+tr: Riapri il gioco per partire puliti
+
+es: Se cargó un estado
+tr: È stato caricato uno stato
+
+es: Trucos o parches
+tr: Trucchi o patch
+
+es: CPU distinta de la PS2
+tr: CPU diversa dalla PS2
+
+es: Cuadros saltados o generados
+tr: Fotogrammi saltati o generati
+
+es: Ritmo distinto de la PS2
+tr: Ritmo diverso dalla PS2
+
+es: El juego se reinició
+tr: Il gioco è stato riavviato
+
+es: Bajó de velocidad
+tr: Ha rallentato
+
+es: MODO SPEEDRUN
+tr: MODALITÀ SPEEDRUN
+
+es: CRONÓMETRO
+tr: CRONOMETRO
+
+es: Intento %u
+tr: Tentativo %u
+
+es: Cronómetro:  < %s >
+tr: Cronometro:  < %s >
+
+es: Modo speedrun
+tr: Modalità speedrun
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: Un cronometro sopra il gioco, con tratti e il tuo miglior tempo. Salvato per questo gioco
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: Misura il tempo reale e quello della PS2. Il gioco mantiene le tue impostazioni
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: Il gioco va come su una PS2: senza trucchi, senza caricare stati e senza accelerare nulla. Chiudi il gioco e riaprilo per partire puliti
+
+es: Botones del cronómetro:  < %s >
+tr: Tasti del cronometro:  < %s >
+
+es: L3 y figuras
+tr: L3 e simboli
+
+es: R3 y cruceta
+tr: R3 e croce
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: Tenendo L3: Croce avvia e segna un tratto, Triangolo termina, Quadrato annulla e Cerchio per un secondo azzera
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: Tenendo R3: destra avvia e segna un tratto, su termina, sinistra annulla e giù per un secondo azzera
+
+es: ¿Borrar la mejor marca?
+tr: Cancellare il miglior tempo?
+
+es: Mejor marca:  %s
+tr: Miglior tempo:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: Ancora Croce lo cancella, con i suoi tratti. Non si può recuperare
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: Tentativi: %u. Croce lo cancella per ripartire da zero
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: In modalità speedrun questo non si cambia. È in Cronometro
+
+es: Tele suave
+tr: TV morbida
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: Come una vecchia TV, senza scurire l'immagine e quasi senza costo. Salvato per questo gioco
+
+es: Lugar del cronómetro:  < %s >
+tr: Posizione del cronometro:  < %s >
+
+es: Arriba a la derecha
+tr: In alto a destra
+
+es: Arriba a la izquierda
+tr: In alto a sinistra
+
+es: Abajo a la derecha
+tr: In basso a destra
+
+es: Abajo a la izquierda
+tr: In basso a sinistra
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: Mettilo dove non copre quello che ti serve vedere del gioco
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: Azzera il cronometro prima di cambiare questo
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: Impossibile salvare il miglior tempo. Libera spazio sulla PS4
+
+es: Mejor marca (con avisos)
+tr: Miglior tempo (con avvisi)
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: Ha avuto avvisi: una partita pulita lo sostituisce anche se dura di più. X lo cancella
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: Quadrato: torna alle impostazioni che avevi prima, se andava meglio. X: prendi di nuovo da GitHub quelle consigliate
+
+es: Vuelven los ajustes que tenías antes
+tr: Sono tornate le impostazioni che avevi prima

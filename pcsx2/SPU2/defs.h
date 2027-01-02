@@ -81,9 +81,16 @@ extern void ForjaSPU2Submit(StereoOut32 in0, StereoOut32 in1, u16 outpos, u32 cy
 // Mixes whatever is queued, here on the EE thread, so the SPU2 can be read or changed (spu2.cpp).
 extern void ForjaSPU2Sync();
 // ForjaSPU2Sync(), then the stopped voices replayed in batches (Mixer.cpp): before anything reads or writes the SPU2.
-extern void ForjaSPU2CatchUp();
+extern void ForjaSPU2CatchUp(int causa = 0); // who asks, for the log: ForjaCausa (spu2.cpp)
+extern bool ForjaSPU2Teclas(); // 711 in the app: the keys on and off wait for the mix in its queue (spu2.cpp)
+extern bool ForjaSPU2InputApart(); // 711 in the app: the input may come in with samples still queued
+extern bool ForjaSPU2LecturaLibre(u32 desde, u32 palabras); // 714 in the app: this DMA read needs no mix
+extern bool ForjaSPU2NotasValen();
+extern void ForjaSPU2NotasYa(bool valian); // 714 in the app: where the voices are, noted after a DMA's catch-up
 // The sample being mixed: its OutPos and Cycles (MixVoice, MixCore and the reverb use these, not the EE thread's).
 extern u16 g_forja_mix_outpos;
+// 712 in the app: the IRQs of the sample being mixed. 0: none armed. 1: armed, and this sample can't reach it (spu2.cpp, the horizon). 2: armed.
+extern int g_forja_mix_irq;
 extern u32 g_forja_mix_cycles;
 
 static __forceinline s16 SignExtend16(u16 v)

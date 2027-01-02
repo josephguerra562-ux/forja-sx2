@@ -187,6 +187,35 @@ def efectos():
             print(f"   {lista.name}: es de otro tfx.glsl ({codigo:#018x}; el del paquete da {h:#018x}): hay que volver a bajarla de la PS4"
                   " o no tocar tfx.glsl")
             ok = False
+        else:
+            # un efecto de dos pasadas (579) son dos puestos seguidos: la primera (funde 1-6) y, detrás, la segunda (7)
+            datos = lista.read_bytes()[24:]
+            funde = [(_st.unpack_from("<Q", datos, 32 * i + 8)[0] >> 34) & 7 for i in range(min(cuenta, len(datos) // 32))]
+            sueltas = [i for i, f in enumerate(funde) if (f in range(1, 7) and funde[i + 1:i + 2] != [7]) or (f == 7 and (i == 0 or funde[i - 1] in (0, 7)))]
+            if len(datos) != 32 * cuenta or sueltas:
+                print(f"   {lista.name}: " + (f"parejas rotas en los puestos {sueltas}: se sumó de 32 en 32 bytes (efectos_de_reportes.py lo hace por piezas)"
+                                              if sueltas else "el tamaño no cuadra con la cuenta"))
+                ok = False
+    # 639: los efectos ya traducidos son de este mismo texto (con otro no se rompe nada, pero dejan de servir sin avisar)
+    paquete = VM / "assets" / "efectos" / "traducidos.fjsp"
+    if paquete.exists():
+        cab = paquete.read_bytes()[:32]
+        magia, version, codigo, cuenta, _, _, propios = _st.unpack("<IIQIIII", cab.ljust(32, b"\0"))
+        if magia != 0x50534A46 or version != 1 or codigo != h or not cuenta:
+            print(f"   {paquete.name}: no es de este tfx.glsl ({codigo:#018x}; el del paquete da {h:#018x}): hay que rehacerlo (hacer_paquete.sh)")
+            ok = False
+        else:
+            print(f"   {cuenta} efectos ya traducidos, del mismo tfx.glsl")
+        # 729: y los propios de la app (convertir, mostrar, entrelazar...), en el orden de hacer_paquete.cpp
+        p = 2166136261
+        for n in ("vulkan/convert.glsl", "vulkan/present.glsl", "vulkan/interlace.glsl", "vulkan/merge.glsl", "vulkan/shadeboost.glsl",
+                  "vulkan/imgui.glsl", "vulkan/cas.glsl", "common/fxaa.fx", "common/ffx_a.h", "common/ffx_cas.h"):
+            for b in (ROOT / "bin" / "resources" / "shaders" / n).read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"):
+                p = ((p ^ b) * 16777619) & 0xFFFFFFFF
+        if p != propios:
+            print(f"   {paquete.name}: los efectos propios de la app son de otros textos ({propios:#010x}; los del paquete dan {p:#010x}):"
+                  " hay que rehacerlo (hacer_paquete.sh)")
+            ok = False
     if listas and ok:
         print(f"   {len(listas)} listas del mismo tfx.glsl ({h:#018x})")
     return ok

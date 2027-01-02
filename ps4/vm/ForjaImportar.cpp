@@ -194,9 +194,8 @@ namespace ForjaImportar
 	{
 		backup.clear();
 		mkdir(CardsFolder, 0777);
-		const std::string path = std::string(CardsFolder) + "/" + card;
 		Bytes before, after;
-		if (!ReadWhole(path, ForjaPartidas::MaxFuente, before))
+		if (!ReadWhole(std::string(CardsFolder) + "/" + card, ForjaPartidas::MaxFuente, before))
 			return Fallo::NoSeLee;
 		// The PS2's dates are Japan's.
 		const std::time_t now = std::time(nullptr), japan = now + 9 * 60 * 60;
@@ -212,6 +211,18 @@ namespace ForjaImportar
 			ProbeLog("Import save: %s into %s refused, result %d\n", save.carpeta.c_str(), card.c_str(), static_cast<int>(result));
 			return result;
 		}
+		if (const Fallo put = Replace(card, before, after, from, backup); put != Fallo::Ninguno)
+			return put;
+		ProbeLog("Import save: %s (%zu files, %zu bytes) is in %s%s; the card of before: %s\n", save.carpeta.c_str(), save.archivos.size(),
+			save.Tamano(), card.c_str(), replace ? ", replaced" : "", backup.empty() ? "there was none" : backup.c_str());
+		return Fallo::Ninguno;
+	}
+
+	Fallo Replace(const std::string& card, const Bytes& before, const Bytes& after, const std::string& from, std::string& backup)
+	{
+		backup.clear();
+		const std::string path = std::string(CardsFolder) + "/" + card;
+		const std::time_t now = std::time(nullptr);
 		// The card as it was, first; then the new one whole under another name, and it takes the card's in one step: switched off at any
 		// moment, the player has either the card of before or the new one.
 		const std::string prefix = card + ".antes-de-importar-";
@@ -262,8 +273,6 @@ namespace ForjaImportar
 		});
 		for (size_t i = 0; i + (BackupsKept - 1) < kept.size(); i++)
 			unlink((std::string(CardsFolder) + "/" + kept[i].second).c_str());
-		ProbeLog("Import save: %s (%zu files, %zu bytes) is in %s%s; the card of before: %s\n", save.carpeta.c_str(), save.archivos.size(),
-			save.Tamano(), card.c_str(), replace ? ", replaced" : "", backup.empty() ? "there was none" : backup.c_str());
 		return Fallo::Ninguno;
 	}
 } // namespace ForjaImportar

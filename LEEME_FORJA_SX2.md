@@ -3,7 +3,7 @@
 **Comunidad:** únete al [Discord de Forja SX2](https://discord.gg/YVCQF5XFFd): novedades, ayuda para instalar, juegos probados y el foro
 **reportar-errores** para avisar de un problema.
 
-**Lo nuevo de la 1.15:** [CAMBIOS_1.15.md](CAMBIOS_1.15.md). Lo de las anteriores: [CAMBIOS_1.14.md](CAMBIOS_1.14.md), [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+**Lo nuevo de la 1.16:** [CAMBIOS_1.16.md](CAMBIOS_1.16.md). Lo de las anteriores: [CAMBIOS_1.15.md](CAMBIOS_1.15.md), [CAMBIOS_1.14.md](CAMBIOS_1.14.md), [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) y [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 ## 1. Instalar (una sola vez)
 1. Copia `IV0000-FRJA00002_00-FORJASX2EMULADOR.pkg` a una USB en exFAT.
@@ -63,6 +63,21 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
 - **Cambiar los botones (desde la 1.15):** L3+R3 > Partida > **Botones del mando**. Arriba y Abajo eligen un botón de tu mando, e Izquierda y Derecha
   lo que hace en el juego: por ejemplo, que X sea Círculo. El botón que hacía eso toma su lugar, así que ninguno se queda sin función. Cuadrado los
   devuelve todos. Se guarda para cada juego y vale para todos los mandos de esa PS4. No cambia los menús de Forja.
+- **Cruceta y palanca izquierda (desde la 1.16):** L3+R3 > Partida. La cruceta hace de palanca izquierda y al revés, en ese juego o en todos.
+- **Vibración del mando (desde la 1.16):** L3+R3 > Partida, en No, 50, 100 o 150 %, para ese juego; para todos, en Ajustes del emulador. De fábrica, 100 %. El mando vibra
+  solo cuando el juego lo pide: si no vibra, mira que la vibración esté prendida en las opciones del juego y en los ajustes de mandos de la PS4. `vm-vibracion-no` la apaga.
+- **Cronómetro de speedrun (desde la 1.16):** L3+R3 > Partida > **Cronómetro**, en No, Sí o Modo speedrun, para ese juego. Sale arriba a la derecha; si ahí
+    tapa algo del juego, **Lugar del cronómetro** lo lleva a otra esquina.
+  - **Botones:** con **R3 apretado**, derecha empieza y marca un tramo, arriba termina, izquierda deshace el último tramo (o el final, y sigue corriendo) y abajo un segundo
+    reinicia. En un juego de varios discos sigue corriendo al cambiarlos. En **Botones del cronómetro** se cambian por **L3** con X, triángulo, cuadrado y círculo. Esos botones no le llegan al juego mientras R3 o L3 estén apretados; R3 o L3, sí.
+  - **Dos tiempos:** el grande es el **tiempo real**: no se detiene con el menú, con las cargas ni si el juego va lento. El **tiempo de la PS2** cuenta los refrescos del juego: lo
+    que tardaría a velocidad completa. No es el reloj del propio juego ni descuenta las cargas.
+  - **Tu mejor marca** se guarda al terminar, con sus tramos, en la carpeta `crono/`. La del Modo speedrun va aparte, y una partida con un estado cargado o con trucos nunca reemplaza a una limpia. Verde es que vas por delante, rojo por detrás y dorado tu mejor tramo. X dos veces en **Mejor marca** la borra.
+  - **Modo speedrun:** el juego va como en una PS2: CPU al 100 %, el disco a su velocidad, sin trucos ni parches, sin saltar ni crear cuadros y sin cargar estados. En un juego pesado puede
+    ir más lento que con tus ajustes. Ciérralo y ábrelo de nuevo después de ponerlo. En pantalla quedan la versión, la consola, los FPS, la velocidad con la más baja, y en rojo lo que
+    quitaría validez.
+  - **Antes de enviar una partida** pregunta a los moderadores de ese juego: cada tabla tiene sus reglas, algunas no aceptan emuladores y casi todas miden con el video.
+- **Paquetes de texturas (desde la 1.16):** L3+R3 > Imagen. Usa los paquetes de PCSX2 en ese juego; la fila dice en qué carpeta van y cuántas texturas sirven. Viene apagado, y si no caben en la memoria el juego sigue con las suyas.
 - **El menú L3+R3 va por secciones** (como el menú rápido de Dolphin): Partida, Imagen, Rendimiento, Extras, En línea, Reportes y Sistema. **L1 y R1** cambian de sección,
   Arriba/Abajo eligen dentro de ella e Izq./Der. cambian el valor:
   - **Partida:** volver al juego, guardar estado, cargar estado, reiniciar el juego y **cambiar disco** (desde la 44, para
@@ -110,7 +125,8 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
         (U D L R son arriba, abajo, izquierda y derecha; X O S T, equis, círculo, cuadrado y triángulo). De memoria, sin cifrar (RAW), `2034ABCD 0000270F`, hasta 11
         líneas seguidas. En el teclado termina con R2. Cuadrado sobre un truco tuyo lo borra.
 
-      Algunos se quedan en tu partida: guarda antes en otra ranura. También sirve un archivo como los de PCSX2 en
+      Desde la 1.16 también hacen efecto los que cambian el código del juego, que antes salían en Sí y no hacían nada. Si los bajaste con una versión anterior, usa
+      **Bajar otra vez los trucos de este juego**. Algunos se quedan en tu partida: guarda antes en otra ranura. También sirve un archivo como los de PCSX2 en
       `/data/ForjaSX2/cheats/<SERIAL>_<CRC>.pnach` (el menú te dice el nombre exacto).
     - **Texturas HD:** No / Sí / Sí, precargadas. El pack va por FTP en `/data/ForjaSX2/textures/<SERIAL>/replacements`
       (como en PCSX2). Precargar evita tirones pero usa más memoria: con packs enormes, mejor "Sí".
@@ -120,6 +136,9 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
       llegan sin un PKG nuevo. Lo que llega se usa desde la siguiente vez que abras ese juego. `vm-sin-centro` lo apaga.
       Desde la 1.06 cada versión baja sus propios ajustes: la versión publicada, los de su rama `centro-v1.06` (o los
       que traía su compilación, si esa rama todavía no existe); el canal de pruebas, los más nuevos.
+      Son los mismos que trae el PKG de esa versión: **X** no pone otros mejores ni peores, lo que hace es quitar los tuyos de ese juego
+      (quedan en una copia). Solo se quedan la resolución, el formato, los botones, el brillo, la vibración y el cronómetro. Si te iba
+      mejor como lo tenías, desde la 1.16 **Cuadrado** en esa fila trae de vuelta tus ajustes, y otra vez Cuadrado, los recomendados.
   - **«No tocar» ya no está** (desde la 1.10). Eran experimentos y filtros para medir los juegos; quien dejaba un filtro prendido veía personajes o
     efectos que faltaban. Las mejoras que tenía van prendidas de fábrica en todos los juegos, y al abrir cada juego por primera vez con la 1.10 se quita de
     tus ajustes lo que hubiera quedado puesto ahí. Tus otros ajustes (resolución, CPU, parches...) no se tocan.
@@ -152,7 +171,7 @@ Los archivos se pasan por FTP (GoldHEN, puerto 2121, con FileZilla) o con PS4 Xp
   - **Resolución interna** y **relación de aspecto**. Desde la 1.12, hasta 4x está en todas las consolas (3x desde la 1.11; en una PS4 normal o Slim no lo hemos
     probado) y la resolución cede: si la gráfica está llena y el juego se frena, baja un paso sola hasta que cierres el juego, nunca a menos de 2x. El menú lo avisa ("bajó sola
     desde 3x"), lo que elegiste queda guardado y, si la subes a mano, se respeta.
-  - **Velocidad del CPU de la PS2:** de 27 % a 130 %. De fábrica, **100 %** en todos los juegos. Menos % = menos trabajo para la PS4, pero el
+  - **Velocidad del CPU de la PS2:** de 27 % a 130 %, y desde la 1.16 también 150, 180, 200 y 300 % solo por juego (en una PS4 normal o Slim puede ir más lento). De fábrica, **100 %** en todos los juegos. Menos % = menos trabajo para la PS4, pero el
     juego puede perder cuadros o ir en cámara lenta. Déjala como viene salvo que un juego no llegue a su velocidad. En Bully y GTA San Andreas, desde
     la 1.10, Forja la sube sola donde la consola puede; desde la 1.11, también en los juegos sin perfil a los que les falta, si así dan más cuadros.
   - **CPU automático** (desde la 35): No / Hasta 75 % / Hasta 60 % / Hasta 50 % (desde la 36 también hasta 36, 31 y 27 %,
@@ -560,12 +579,12 @@ distintas: si lo pruebas, cuéntanos en el Discord cómo te fue.
 Todo se hace **en la biblioteca, antes de abrir el juego** (L1 y R1 cambian de sección). La sección En línea del menú L3+R3 es otra cosa: la de
 5b y 5c.
 
-1. **Quien invita:** en la biblioteca, pestaña **En línea** > **Crear una sala** > elige el juego. Sale un código de 16 letras y números: pásaselo a tus amigos.
+1. **Quien invita:** en la biblioteca, pestaña **En línea** > **Crear una sala** > elige el juego. Sale un código de cinco letras y números: pásaselo a tus amigos. Si el servidor de Forja no contesta, sale el largo de 16, que sirve igual.
 2. **Los demás:** en la biblioteca, pestaña **En línea** > **Entrar con un código**. Aparecen en la sala con su nombre.
 3. Cuando todos dicen **Listo**, quien creó la sala elige **Empezar** y el juego se abre en todas las consolas.
 
 Todos necesitan **la misma versión de Forja, la misma BIOS y la misma copia del juego**. De la versión cuenta el número entre paréntesis que sale
-en la biblioteca: una 1.15 y otra 1.15 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
+en la biblioteca: una 1.16 y otra 1.16 con otro número no entran juntas. Si algo no coincide, Forja dice qué.
 
 - **Cuántos entran:** dos, o hasta cuatro en los juegos que admiten más (Crash Nitro Kart, Downhill Domination). Los de tres o
   más salen de una lista y de lo que el juego pide. **Los demás aparecen como de dos, aunque sean de uno solo:** antes de invitar, mira que tu
@@ -573,19 +592,33 @@ en la biblioteca: una 1.15 y otra 1.15 con otro número no entran juntas. Si alg
 - **"Mi amigo no logra entrar":** algunos routers no dejan pasar la llamada. A los pocos segundos, a tu amigo le sale otro código en su pantalla. Que
   no salga de ahí y te lo pase: escríbelo tú en la fila **Mi amigo no logra entrar**. Si tampoco, prueben a que la sala la cree el otro. Si sabes
   entrar a tu router, también puede ayudar abrir **UDP 41021** hacia la PS4 que crea la sala (no es el 41020 de la Sala LAN).
-- **Se juega sin memory card**, sin trucos y sin cargar ni guardar estados: cada consola tendría algo distinto y dejarían de ir iguales.
+- **Con la memory card de quien crea la sala (desde la 1.16):** antes de empezar, Forja les pasa una copia a los demás, y lo que se guarde en la partida queda en la de
+  quien la creó. La memory card de los invitados no se toca. Para jugar sin ella: la fila **Memory card** de la sala.
+- **Sin trucos y sin cargar ni guardar estados:** cada consola tendría algo distinto y dejarían de ir iguales.
 - **Puede ir más lento que a solas:** en la sala no corren el CPU automático, el Salto de ciclo ni Saltar cuadros, y tampoco los parches (60 FPS,
   pantalla ancha), porque todas las consolas tienen que hacer lo mismo. El juego va al paso de la más lenta. Para saber cómo irá, pruébalo antes a
   solas con L3+R3 > Rendimiento: velocidad del CPU de la PS2 en 100 %, y CPU automático, Salto de ciclo y Saltar cuadros en No.
 - **El retraso de los mandos se ajusta solo** según la conexión. Con el otro lejos se nota más.
-- Si alguien abre el menú, los demás esperan. **L3+R3 mientras esperas te saca de la sala** y el juego sigue solo contigo. En una sala de
-  tres o cuatro, quien la creó deja fuera solo al que falta y los demás siguen juntos.
-- Si a alguien se le va la conexión, lo esperan unos 12 segundos. Después queda fuera y no puede volver a esa partida. Si era quien creó la
-  sala, cada uno sigue solo.
+- **El menú (L3+R3) no para la partida:** se abre encima del juego y todos siguen; solo tu mando queda quieto hasta que lo cierras. En una partida
+  el menú tiene la imagen, los botones, los reportes y la salida. Para irte, elige **Dejar la sala y seguir solo** (pide X dos veces).
+- **Si a alguien se le va la conexión (desde la 1.16):** lo esperan un momento y después los demás siguen. Esa persona puede **volver a la misma partida, donde va**, sin
+  empezar de cero: pestaña **En línea** > **Volver a la partida**, también después de cerrar Forja. Vale tres horas, mientras la sala siga abierta. En una sala de
+  tres o cuatro, quien la creó puede no esperar: L3+R3 > **Seguir sin** esa persona. Si quien se va del todo es quien creó la sala, cada uno sigue solo.
+- **Seguir otro día:** a quien creó la sala le queda la última partida en la pestaña **En línea** > **Seguir la partida**. Crea la sala otra vez, pasa el código nuevo y
+  todos siguen donde la dejaron. Tiene que ser la misma versión de Forja.
+- **Con el juego ya abierto:** L3+R3 > En línea > **Jugar en línea este juego**. Creas la sala, pasas el código y sigues jugando; un aviso te dice
+  quién entra. Al elegir **Empezar**, el juego empieza desde el principio para todos, o **Desde donde vas**: Forja les pasa tu partida a los demás, y puede tardar un minuto.
+  Lo que no hayas guardado en la memory card solo sigue si eliges **Desde donde vas**.
+- **Avisos de salas nuevas (desde la 1.16):** cuando alguien abre una sala abierta a todos de un juego que tienes, sale un aviso en la biblioteca o mientras juegas. Con Forja
+  cerrado no llega nada. Se apaga en Ajustes del emulador > **Avisos de salas nuevas**.
+- **Hablar en la sala (desde la 1.16):** con un micrófono conectado al mando o a la PS4. Viene apagado: se prende en la fila **Micrófono** de la sala o de L3+R3 > En línea. Desde ahí
+  también se deja de oír a alguien. La voz va de consola a consola y no se guarda.
 - Con código, los nombres son los usuarios de cada PS4, y el código lleva dentro la dirección de internet de quien crea la sala: dáselo solo a tus amigos.
 - Para saber con qué dirección te ven desde fuera, la consola le pregunta a dos servidores públicos (stun.cloudflare.com y stun.l.google.com), al
   crear una sala y al entrar a una. Solo ven tu dirección de internet: no se les manda tu nombre ni tu juego. Los mandos van de consola a consola,
   sin pasar por ningún servidor.
+- En una sala con código de tres o cuatro, las consolas de los invitados también se mandan los mandos entre ellas, para que haya menos retraso.
+  Para eso quien crea la sala les dice la dirección de cada una. En las salas abiertas a todos no lo hace.
 
 ### Salas abiertas: jugar con cualquiera, sin código (en prueba, desde la 1.15)
 

@@ -46,6 +46,10 @@ extern "C" void orbis_stage(const char* stage) __attribute__((weak));
 #include <sys/mman.h>
 
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "ForjaParejo.h" // 626 in the app
+#include "common/FileSystem.h"
+#include <atomic>
+#include <cstddef>
 
 #ifdef ENABLECACHE
 #include "Cache.h"
@@ -389,8 +393,30 @@ bool memGetExtraMemMode()
 	return s_extra_memory;
 }
 
+#if defined(PCSX2_PS4)
+extern bool ForjaExtraMemory() __attribute__((weak)); // 626 in the app: ps4/core/MemoryMapPS4.cpp
+std::atomic<int> g_forja_extra_memory{0}; // for the menu: 0 not asked for, 1 the game runs with 128 MB, 2 asked for and it didn't fit
+
+// The EE recompiler takes its copy of the code and its table again with the new size (iR5900.cpp, recReserveRAM), and closes the app if there is no
+// room for them: seen here first.
+static bool ForjaHeapHasRoom()
+{
+	void* volatile copy = std::malloc(Ps2MemSize::TotalRam);
+	void* volatile table = std::malloc((Ps2MemSize::TotalRam + Ps2MemSize::Rom + Ps2MemSize::Rom1 + Ps2MemSize::Rom2) / 4 * 8); // 280 MiB: 8 bytes an instruction
+	const bool fits = copy && table;
+	std::free(table);
+	std::free(copy);
+	return fits;
+}
+#endif
+
 void memSetExtraMemMode(bool mode)
 {
+#if defined(PCSX2_PS4)
+	const bool asked = mode && !ForjaParejo::On() && !FileSystem::FileExists("/data/ForjaSX2/vm-memoria-128-no");
+	mode = asked && (s_extra_memory || ((!ForjaExtraMemory || ForjaExtraMemory()) && ForjaHeapHasRoom()));
+	g_forja_extra_memory.store(mode ? 1 : asked ? 2 : 0, std::memory_order_relaxed);
+#endif
 	s_extra_memory = mode;
 
 	// update the amount of RAM exposed to the VM
@@ -1366,8 +1392,9 @@ void memReset()
 	s_dve_regs[0x7e] = 0x1C; // Status register. 0x1C seems to be the value it's expecting for everything being OK.
 
 	// BIOS is included in eeMem, so it needs to be copied after zeroing.
-	Console.WriteLn("[dbg] memReset: zeroing eeMem (%zu bytes)", sizeof(*eeMem));
-	std::memset(eeMem, 0, sizeof(*eeMem));
+	Console.WriteLn("[dbg] memReset: zeroing eeMem (%zu bytes)", sizeof(*eeMem) - Ps2MemSize::TotalRam + Ps2MemSize::ExposedRam);
+	std::memset(eeMem->Main, 0, Ps2MemSize::ExposedRam); // 626 in the app: the rest of it may not be there
+	std::memset(eeMem->Scratch, 0, sizeof(*eeMem) - offsetof(EEVM_MemoryAllocMess, Scratch));
 	Console.WriteLn("[dbg] memReset: CopyBIOSToMemory");
 	CopyBIOSToMemory();
 	Console.WriteLn("[dbg] memReset: done");

@@ -52,6 +52,8 @@ void StateWrapper::Do(std::string* value_ptr)
 {
 	u32 length = static_cast<u32>(value_ptr->length());
 	Do(&length);
+	if (m_mode == Mode::Read && length > 1024 * 1024) // 671 in the app: a damaged state
+		m_error = true, length = 0;
 	if (m_mode == Mode::Read)
 		value_ptr->resize(length);
 	DoBytes(&(*value_ptr)[0], length);

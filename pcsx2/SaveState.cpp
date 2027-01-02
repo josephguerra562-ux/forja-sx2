@@ -45,6 +45,8 @@
 #include "fmt/format.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 #include "ForjaParejo.h" // 541 in the app
+#include "ForjaPunto.h" // 671 in the app
+void ForjaVU1AvisoOtraVez(); // MTVU.cpp (707 in the app)
 #if defined(PCSX2_PS4_VM_BOOT_JIT)
 void ForjaFpuC(bool to_byte); // x86/iFPU.cpp (496 in the app)
 void ForjaFpuLoaded(); // ditto
@@ -225,7 +227,10 @@ bool SaveStateBase::FreezeInternals(Error* error)
 
 	Freeze(cpuRegs);		// cpu regs + COP0
 	if (IsLoading())
+	{
 		g_forja_spr_pend = 0; // 412 in the app: a copy that was left without an event ends at the next one
+		ForjaVU1AvisoOtraVez(); // 707 in the app
+	}
 	Freeze(psxRegs);		// iop regs
 #if defined(PCSX2_PS4_VM_BOOT_JIT)
 	if (!IsLoading())
@@ -372,8 +377,10 @@ memLoadingState::memLoadingState(const VmStateBuffer& load_from)
 // Loading of state data from a memory buffer...
 void memLoadingState::FreezeMem( void* data, int size )
 {
-	if (static_cast<u32>(m_idx + size) > m_memory.size())
+	if (size < 0 || static_cast<size_t>(size) > m_memory.size() - m_idx) // 671 in the app: a size of the file's can be anything
 		m_error = true;
+	if (size < 0)
+		return;
 
 	if (m_error)
 	{
@@ -519,6 +526,7 @@ public:
 	virtual bool FreezeIn(zip_file_t* zf) const = 0;
 	virtual bool FreezeOut(SaveStateBase& writer) const = 0;
 	virtual bool IsRequired() const = 0;
+	virtual u32 ForjaExactSize() const { return 0; } // 670 in the app, SaveState_ForjaRevisa; 0: it isn't the PS2's memory
 };
 
 class MemorySavestateEntry : public BaseSavestateEntry
@@ -535,6 +543,9 @@ public:
 protected:
 	virtual u8* GetDataPtr() const = 0;
 	virtual u32 GetDataSize() const = 0;
+
+public:
+	u32 ForjaExactSize() const override { return GetDataSize(); }
 };
 
 bool MemorySavestateEntry::FreezeIn(zip_file_t* zf) const
@@ -1141,6 +1152,64 @@ bool SaveState_ReadScreenshot(const std::string& filename, u32* out_width, u32* 
 	return false; // eerec-282: no screenshots
 }
 
+// 670 in the app: a file that came from another console. In the order and with the sizes that this build writes them, and nothing else.
+bool SaveState_ForjaRevisa(const std::vector<u8>& file, Error* error)
+{
+	size_t pos = 0;
+	const auto get = [&file, &pos](void* dst, size_t n) {
+		if (n > file.size() - pos)
+			return false;
+		std::memcpy(dst, file.data() + pos, n);
+		pos += n;
+		return true;
+	};
+	const auto bad = [error](const char* what) {
+		Error::SetStringFmt(error, "the state isn't as this version makes them: {}", what);
+		return false;
+	};
+	char magic[sizeof(ORBIS_STATE_MAGIC)];
+	u32 version = 0, count = 0;
+	if (!get(magic, sizeof(magic)) || std::memcmp(magic, ORBIS_STATE_MAGIC, sizeof(magic)) != 0 || !get(&version, sizeof(version)) ||
+		version != g_SaveVersion || !get(&count, sizeof(count)) || count > std::size(SavestateEntries) + 1)
+		return bad("its beginning");
+	size_t next = 0; // of SavestateEntries
+	for (u32 i = 0; i < count; i++)
+	{
+		u32 name_len = 0;
+		u64 size = 0;
+		char name[64] = {};
+		if (!get(&name_len, sizeof(name_len)) || name_len >= sizeof(name) || !get(name, name_len) || !get(&size, sizeof(size)) || size > file.size() - pos)
+			return bad("a part's name or size");
+		pos += static_cast<size_t>(size);
+		if (i == 0)
+		{
+			if (std::strcmp(name, EntryFilename_InternalStructures) != 0 || size > 64u * 1024 * 1024)
+				return bad("its first part");
+			continue;
+		}
+		for (; next < std::size(SavestateEntries) && std::strcmp(name, SavestateEntries[next]->GetFilename()) != 0; next++)
+			if (SavestateEntries[next]->IsRequired())
+				return bad(SavestateEntries[next]->GetFilename());
+		if (next == std::size(SavestateEntries))
+			return bad("a part that isn't known, or twice");
+		u64 exact = 0;
+		freezeData fP = {};
+		if (const u32 memory = SavestateEntries[next]->ForjaExactSize())
+			exact = memory;
+		else if (std::strcmp(name, "SPU2.bin") == 0 && SPU2_.freeze(FreezeAction::Size, &fP) == 0)
+			exact = static_cast<u64>(fP.size);
+		else if (std::strcmp(name, "GS.bin") == 0 && GS.freeze(FreezeAction::Size, &fP) == 0)
+			exact = static_cast<u64>(fP.size);
+		if (exact != 0 ? size != exact : size > 64 * 1024)
+			return bad(SavestateEntries[next]->GetFilename());
+		next++;
+	}
+	for (; next < std::size(SavestateEntries); next++)
+		if (SavestateEntries[next]->IsRequired())
+			return bad(SavestateEntries[next]->GetFilename());
+	return pos == file.size() || bad("its end");
+}
+
 bool SaveState_UnzipFromDisk(const std::string& filename, Error* error)
 {
 	std::vector<u8> file;
@@ -1249,6 +1318,12 @@ bool SaveState_UnzipFromDisk(const std::string& filename, Error* error)
 			VMManager::Reset();
 			return false;
 		}
+		if (const char* const what = ForjaPunto::g_cargando ? ForjaPunto::Torcido() : nullptr) // 671 in the app
+		{
+			Error::SetStringFmt(error, "something out of place in the state: {}", what);
+			VMManager::Reset();
+			return false;
+		}
 	}
 
 	for (u32 i = 0; i < std::size(SavestateEntries); ++i)
@@ -1269,6 +1344,13 @@ bool SaveState_UnzipFromDisk(const std::string& filename, Error* error)
 			VMManager::Reset();
 			return false;
 		}
+	}
+
+	if (ForjaPunto::g_cargando && ForjaPunto::TorcidoElSonido()) // 671 in the app
+	{
+		Error::SetString(error, "something out of place in the state: the sound");
+		VMManager::Reset();
+		return false;
 	}
 
 	PostLoadPrep();

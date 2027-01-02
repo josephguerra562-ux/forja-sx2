@@ -3,6 +3,7 @@
 
 #include "Host/AudioStream.h"
 #include "SPU2/Debug.h"
+#include "SPU2/ForjaVoz.h" // 709 in the app
 #include "SPU2/defs.h"
 #include "SPU2/spu2.h"
 #include "SPU2/interpolate_table.h"
@@ -11,6 +12,7 @@
 #include "common/Timer.h"
 
 #include <cstring>
+#include <utility>
 #include <unistd.h> // Forja SX2: access() for the PS4 test markers
 #include "ForjaParejo.h" // 568 in the app: Marca
 
@@ -30,6 +32,7 @@ extern u64 g_forja_spu2_split_samples, g_forja_spu2_split_active, g_forja_spu2_s
 extern u64 g_forja_spu2_split_fx_on, g_forja_spu2_split_fx_heard, g_forja_spu2_split_fx_area;
 // Forja SX2: stopped voices replayed in batches (MixCoreVoices below; spu2.cpp and Dma.cpp call the catch-up).
 extern void (*g_forja_spu2_catch_up)();
+extern void (*g_forja_spu2_catch_up_voice)(uint core, uint voice); // 711 in the app: of one of them
 extern u32 g_forja_spu2_pending[2][24];
 extern bool g_forja_spu2_any_pending;
 extern u64 g_forja_spu2_deferred_samples, g_forja_spu2_catch_ups;
@@ -39,6 +42,7 @@ u64 g_forja_spu2_split_voices = 0, g_forja_spu2_split_mix = 0, g_forja_spu2_spli
 u64 g_forja_spu2_split_samples = 0, g_forja_spu2_split_active = 0, g_forja_spu2_split_irq = 0;
 u64 g_forja_spu2_split_fx_on = 0, g_forja_spu2_split_fx_heard = 0, g_forja_spu2_split_fx_area = 0;
 void (*g_forja_spu2_catch_up)() = nullptr;
+void (*g_forja_spu2_catch_up_voice)(uint core, uint voice) = nullptr;
 u32 g_forja_spu2_pending[2][24] = {};
 bool g_forja_spu2_any_pending = false;
 u64 g_forja_spu2_deferred_samples = 0, g_forja_spu2_catch_ups = 0;
@@ -111,7 +115,7 @@ static void __forceinline IncrementNextA(V_Core& thiscore, uint voiceidx)
 
 	for (int i = 0; i < 2; i++)
 	{
-		if (Cores[i].IRQEnable && (vc.NextA == Cores[i].IRQA))
+		if (g_forja_mix_irq == 2 && Cores[i].IRQEnable && (vc.NextA == Cores[i].IRQA))
 		{
 			//if( IsDevBuild )
 			//	ConLog(" * SPU2 Core %d: IRQ Requested (IRQA (%05X) passed; voice %d).\n", i, Cores[i].IRQA, thiscore.Index * 24 + voiceidx);
@@ -207,7 +211,7 @@ static __forceinline void UpdateBlockHeader(V_Core& thiscore, uint voiceidx)
 	V_Voice& vc(thiscore.Voices[voiceidx]);
 
 	for (int i = 0; i < 2; i++)
-		if (Cores[i].IRQEnable && Cores[i].IRQA == (vc.NextA & 0xFFFF8))
+		if (g_forja_mix_irq == 2 && Cores[i].IRQEnable && Cores[i].IRQA == (vc.NextA & 0xFFFF8))
 			SetIrqCall(i);
 
 	s16* memptr = GetMemPtr(vc.NextA & 0xFFFF8);
@@ -385,7 +389,7 @@ static __forceinline void spu2M_WriteFast(u32 addr, s16 value)
 	// Fixes some of the oldest hangs in pcsx2's history! :p
 	for (int i = 0; i < 2; i++)
 	{
-		if (Cores[i].IRQEnable && Cores[i].IRQA == addr)
+		if (g_forja_mix_irq == 2 && Cores[i].IRQEnable && Cores[i].IRQA == addr)
 		{
 			//printf("Core %d special write IRQ Called (IRQ passed). IRQA = %x\n",i,addr);
 			SetIrqCall(i);
@@ -470,54 +474,35 @@ static void ForjaReplayStoppedVoice(uint coreidx, uint voiceidx, u32 samples)
 	// with no volume slide, no pitch modulation and no IRQ armed (the conditions to defer it), in locals: UpdateBlockHeader()
 	// without the IRQ tests, DecodeSamples() without the decoding (a stopped voice decodes nothing), UpdatePitch() with the
 	// voice's own pitch, ConsumeSamples(). Anything else takes the generic replay below.
-	if (!vc.Volume.Left.Enable && !vc.Volume.Right.Enable && !vc.Modulated && vc.ADSR.Phase == V_ADSR::PHASE_STOPPED &&
-		!Cores[0].IRQEnable && !Cores[1].IRQEnable)
+	// (712 in the app: only the samples that can't reach an IRQ are deferred, so there is nothing to test in them, whatever is armed now.)
+	if (!vc.Volume.Left.Enable && !vc.Volume.Right.Enable && !vc.Modulated && vc.ADSR.Phase == V_ADSR::PHASE_STOPPED)
 	{
-		u32 next = vc.NextA;
-		u32 write = vc.DecPosWrite;
-		u32 read = vc.DecPosRead;
-		s32 sp = vc.SP;
-		s8 loop_flags = vc.LoopFlags;
-		u32 loop_start = vc.LoopStartA;
-		const s8 loop_mode = vc.LoopMode;
-		const s32 pitch = std::min<s32>(vc.Pitch, 0x3FFF);
-		bool ended = false;
-		for (u32 i = 0; i < samples; i++)
-		{
-			loop_flags = static_cast<s8>(*GetMemPtr(next & 0xFFFF8) >> 8);
-			if ((loop_flags & XAFLAG_LOOP_START) && !loop_mode)
-				loop_start = next & 0xFFFF8;
-			if (static_cast<int>(write - read) <= 12)
-			{
-				write += 4;
-				next = (next + 1) & 0xFFFFF;
-				if ((next & 7) == 0)
-				{
-					if (loop_flags & XAFLAG_LOOP_END)
-					{
-						ended = true;
-						next = loop_start;
-						if (!(loop_flags & XAFLAG_LOOP))
-							vc.Stop();
-					}
-					next = (next + 1) & 0xFFFFF;
-					vc.SBuffer = nullptr;
-				}
-			}
-			sp += pitch;
-			read += sp >> 12;
-			sp &= 0xfff;
-		}
-		vc.NextA = next;
-		vc.DecPosWrite = write;
-		vc.DecPosRead = read;
-		vc.SP = sp;
-		vc.LoopFlags = loop_flags;
-		vc.LoopStartA = loop_start;
-		if (ended)
+		// 709 in the app: all its samples in one go, with the same result (ForjaVoz.h).
+		ForjaVoz::Estado e;
+		e.next = vc.NextA;
+		e.inicio = vc.LoopStartA;
+		e.escrito = vc.DecPosWrite;
+		e.leido = vc.DecPosRead;
+		e.sp = vc.SP;
+		e.paso = std::min<u32>(vc.Pitch, 0x3FFF);
+		e.fijo = vc.LoopMode != 0;
+		e.marcas = static_cast<u8>(vc.LoopFlags);
+		ForjaVoz::Avanza(e, samples, [](u32 block) { return static_cast<s32>(static_cast<u16>(*GetMemPtr(block))); });
+		vc.NextA = e.next;
+		vc.DecPosWrite = e.escrito;
+		vc.DecPosRead = e.leido;
+		vc.SP = e.sp;
+		vc.LoopFlags = static_cast<s8>(e.marcas);
+		vc.LoopStartA = e.inicio;
+		if (e.cruzo)
+			vc.SBuffer = nullptr;
+		if (e.calla)
+			vc.Stop();
+		if (e.acabo)
 			thiscore.Regs.ENDX |= (1 << voiceidx);
 		return;
 	}
+	const int irq = std::exchange(g_forja_mix_irq, 0);
 	for (u32 i = 0; i < samples; i++)
 	{
 		vc.Volume.Update();
@@ -525,6 +510,7 @@ static void ForjaReplayStoppedVoice(uint coreidx, uint voiceidx, u32 samples)
 		UpdatePitch(coreidx, voiceidx);
 		ConsumeSamples(thiscore, voiceidx);
 	}
+	g_forja_mix_irq = irq;
 }
 
 static void ForjaCatchUpVoices()
@@ -546,13 +532,22 @@ static void ForjaCatchUpVoices()
 	}
 }
 
+static void ForjaCatchUpVoice(uint c, uint v)
+{
+	if (const u32 n = std::exchange(g_forja_spu2_pending[c][v], 0))
+		ForjaReplayStoppedVoice(c, v, n);
+}
+
 static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx)
 {
 	V_Core& thiscore(Cores[coreidx]);
 	static const bool s_defer_voices = !ForjaParejo::Marca("/data/ForjaSX2/vm-spu2-voces-exactas");
-	const bool defer = s_defer_voices && !Cores[0].IRQEnable && !Cores[1].IRQEnable;
+	const bool defer = s_defer_voices && g_forja_mix_irq != 2;
 	if (defer)
+	{
 		g_forja_spu2_catch_up = &ForjaCatchUpVoices;
+		g_forja_spu2_catch_up_voice = &ForjaCatchUpVoice;
+	}
 	else if (g_forja_spu2_any_pending)
 		ForjaCatchUpVoices();
 
@@ -560,7 +555,7 @@ static __forceinline void MixCoreVoices(VoiceMixSet& dest, const uint coreidx)
 	{
 		V_Voice& vc(thiscore.Voices[voiceidx]);
 		u32& pending = g_forja_spu2_pending[coreidx][voiceidx];
-		if (defer && voiceidx != 1 && voiceidx != 3 && vc.ADSR.Phase == V_ADSR::PHASE_STOPPED && !vc.Modulated && vc.NextA >= 0x1000)
+		if (defer && voiceidx != 1 && voiceidx != 3 && vc.ADSR.Phase == V_ADSR::PHASE_STOPPED && !vc.Modulated && vc.NextA >= SPU2_DYN_MEMLINE) // 718: the cores' own output goes up to 0x1FFF
 		{
 			g_forja_spu2_any_pending = true;
 			g_forja_spu2_deferred_samples++;

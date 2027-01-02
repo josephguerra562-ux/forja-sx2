@@ -125,6 +125,71 @@ public:
 	// the GS thread (FlushKick). The VU thread can't run anything that needs the data before a program.
 	void OrbisDataKick() { m_kick_pending = true; }
 
+#if defined(PCSX2_PS4)
+	// 605 in the app, "Racha de etiquetas" (ForjaVifRacha.inl): the EE's place in the ring kept by a run of VIF1 tags while it writes its
+	// UNPACKs. The same words in the same places as ReserveSpace and VifUnpack; the VU thread is told of them every few tags (Entrega),
+	// and always before anything else writes the ring or waits for that thread.
+	struct RachaAnillo
+	{
+		static constexpr u32 kUnpack = 7; // MTVU_VIF_UNPACK (MTVU.cpp checks it)
+		VU_Thread* t;
+		s32 wp, dado; // where the next packet goes; as far as the VU thread knows
+		s32 tope; // a packet that ends here or before fits: neither the ring's end nor (as far as this thread knows) its reader is in the way
+		s32 pedido; // the ring's lines asked for with write intent, up to here
+		u32 n; // UNPACKs since the last Entrega
+		bool pfw;
+
+		void Empieza(); // MTVU.cpp
+		__fi void Toma()
+		{
+			wp = dado = t->m_write_pos;
+			const s32 rd = t->m_cached_read_pos; // WaitOnSize's tests, and ReserveSpace's
+			tope = rd <= wp ? t->m_orbis_ring_limit - 1 : std::min<s32>(t->m_orbis_ring_limit - 1, rd - _4kb - 1);
+			pedido = pfw ? (wp + 256) & ~15 : buffer_size;
+			n = 0;
+		}
+		// Room for a packet (ReserveSpace), and the lines 1 KB past it asked for, each once.
+		__fi u32* Pide(s32 words)
+		{
+			if (wp + words > tope) [[unlikely]]
+				Lleno(words);
+			while (pedido < wp + words + 256)
+			{
+				if (pedido >= t->m_orbis_ring_limit) [[unlikely]]
+				{
+					pedido = buffer_size + 256;
+					break;
+				}
+				__builtin_prefetch(&t->buffer[pedido], 1, 3);
+				pedido += 16;
+			}
+			return &t->buffer[wp];
+		}
+		__fi void Pon(s32 words)
+		{
+			wp += words;
+			n++;
+		}
+		__fi void Entrega()
+		{
+			if (wp == dado)
+				return;
+			dado = t->m_write_pos = wp;
+			t->m_ato_write_pos.store(wp, std::memory_order_release);
+			t->m_kick_pending = true;
+			t->m_orbis_unpacks += n;
+			n = 0;
+		}
+		__fi void Avisa(bool was)
+		{
+			Entrega();
+			if (!was && t->m_kick_pending)
+				t->KickStart();
+		}
+		void Lleno(s32 words); // MTVU.cpp
+	};
+#endif
+
 	// PS5 port (vk-285-90): once per vsync on the EE thread (Counters.cpp): the live settings it caches.
 	void OrbisVsyncRefresh();
 	u64 OrbisUnpacks() const { return m_orbis_unpacks; }
@@ -149,6 +214,7 @@ public:
 		Escribe, // the game writes GS_CSR or GS_IMR: what came before, first
 	};
 	void ParejoAtender(Mira mira);
+	void ForjaAlDia(); // 670 in the app, EE, before a state that others will load: what the thread did is already in the game
 #endif
 
 	void ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst);

@@ -22,6 +22,7 @@
 #include "Cache.h"
 #include "IopMem.h"
 #include "Host.h"
+#include "ForjaParejo.h"
 #include "VMManager.h"
 
 #include <atomic>
@@ -99,6 +100,7 @@ static u32 s_fastmem_faulting_crc = 0; // the game s_fastmem_faulting_pcs belong
 static std::unordered_set<u32> s_fastmem_faulting_pcs;
 // 495 in the app, "Cuádruples directos" (x86/ix86-32/iR5900.cpp): the places of the game whose 128-bit access wasn't aligned.
 static std::unordered_set<u32> s_forja_misaligned_pcs;
+std::atomic<u32> g_forja_wild_jumps{0}; // 731 in the app (vtlb_Miss)
 
 vtlb_private::VTLBPhysical vtlb_private::VTLBPhysical::fromPointer(sptr ptr)
 {
@@ -568,6 +570,9 @@ static __ri void vtlb_Miss(u32 addr, u32 mode)
 		return;
 	}
 
+	// 731 in the app: the game jumped to where no code can be (the first 512 KB are the BIOS's): main.cpp, ForjaSilentStop.
+	if (cpuRegs.pc == addr && addr < 0x80000)
+		g_forja_wild_jumps.fetch_add(1, std::memory_order_relaxed);
 	static int spamStop = 0;
 	if (spamStop++ < 50 || IsDevBuild)
 		Console.Error(message);
@@ -1175,7 +1180,9 @@ void vtlb_ClearLoadStoreInfo()
 	// 421 in the app: the places of the same game that touch the hardware's registers stay known after a reset of the recompiler (a save
 	// state's load): each one was a fault, a clear and its block made again, every time.
 	const u32 crc = VMManager::GetCurrentCRC();
-	if (crc != 0 && crc == s_fastmem_faulting_crc)
+	// 676 in the app: not in "Parejo": a console that comes back to a match, or starts where the host is, has none of them yet, and the blocks that
+	// it makes again on the way end at other places than in the consoles that knew them.
+	if (crc != 0 && crc == s_fastmem_faulting_crc && !ForjaParejo::On())
 		return;
 	s_fastmem_faulting_crc = crc;
 #endif

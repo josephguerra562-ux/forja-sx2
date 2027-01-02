@@ -237,13 +237,15 @@ namespace ForjaTrucos
 	// 11897 groups for 9226 cheats, and PCSX2 keeps only the first group of each name, so half a cheat was left. Here the groups in a row with
 	// one name are one cheat again; one that comes back later is another ("Name (2)"); the lines that hook a cheat device in, which an
 	// emulator doesn't need, go; and a cheat PCSX2 can't run (Sound) goes whole. `cheats` gets how many there are.
-	inline std::string CleanCollection(const std::string& text, unsigned& cheats)
+	// 661: the lines written the simple way (byte, short, word) too, and A, CodeBreaker's 32 bits written once, which is how two games choose
+	// their language. `seen`: the names already taken by the game's other files, since PCSX2 keeps one cheat of each name.
+	constexpr const char* NoName = "(sin nombre)"; // the lines before any [group], as Patch.cpp calls them
+	inline std::string CleanCollection(const std::string& text, unsigned& cheats, std::set<std::string>& seen)
 	{
 		cheats = 0;
-		std::string out, name, author;
+		std::string out, name = NoName, author;
 		std::vector<Line> lines;
 		std::map<std::string, unsigned> repeated;
-		std::set<std::string> seen;
 		bool bad = false;
 		const auto finish = [&]() {
 			if (!name.empty() && !bad && Sound(lines) && cheats < 3000)
@@ -287,16 +289,32 @@ namespace ForjaTrucos
 			{
 				const std::vector<std::string> parts = Split(value, ',');
 				Line code{};
-				if (parts.size() != 5 || parts[1] != "EE" || parts[3] != "extended" || !ParseHex(parts[2], code.address) || !ParseHex(parts[4], code.value))
+				if (parts.size() != 5 || parts[1] != "EE" || !ParseHex(parts[2], code.address) || !ParseHex(parts[4], code.value))
+				{
+					bad = true;
+					continue;
+				}
+				if (const int size = parts[3] == "byte" ? 0 : parts[3] == "short" ? 1 : parts[3] == "word" ? 2 : -1; size >= 0)
+				{
+					bad |= (code.address & 0x1FFFFFFFu) >= 0x02000000u;
+					code.address = (code.address & 0x01FFFFFFu) | static_cast<uint32_t>(size) << 28;
+				}
+				else if (parts[3] != "extended")
 					bad = true;
 				else if (lines.empty() && ((code.address >> 28) == 0x9 || (code.address >> 28) == 0xF))
 					continue; // the hook
-				else
-					lines.push_back(code);
+				else if ((code.address >> 28) == 0xA && (code.address & 0x0FFFFFFFu) < 0x02000000u)
+					code.address = (code.address & 0x01FFFFFFu) | 0x20000000u;
+				lines.push_back(code);
 			}
 		}
 		finish();
 		return out;
+	}
+	inline std::string CleanCollection(const std::string& text, unsigned& cheats)
+	{
+		std::set<std::string> seen;
+		return CleanCollection(text, cheats, seen);
 	}
 
 	// What the player wrote with the keyboard: a code's buttons, or a memory code's pairs of eight digits. False if it is neither.
@@ -338,13 +356,13 @@ namespace ForjaTrucos
 		return ParseButtons(codes, buttons);
 	}
 
-	inline std::string ReadFile(const std::string& path)
+	inline std::string ReadFile(const std::string& path, size_t most = ~size_t{0})
 	{
 		std::string text;
 		if (std::FILE* file = std::fopen(path.c_str(), "rb"))
 		{
 			char buffer[4096];
-			for (size_t got; (got = std::fread(buffer, 1, sizeof(buffer), file)) > 0;)
+			for (size_t got; text.size() < most && (got = std::fread(buffer, 1, sizeof(buffer), file)) > 0;)
 				text.append(buffer, got);
 			std::fclose(file);
 		}

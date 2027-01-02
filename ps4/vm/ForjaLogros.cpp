@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 #include "ForjaLogros.h"
 #include "CoverDownload.h"
+#include "ForjaCuenta.h"
 #include "ForjaLang.h"
 #include "GS/Renderers/Common/GSDevice.h"
 #include "common/HTTPDownloader.h"
@@ -8,8 +9,6 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "ps4/core/ThreadAffinityPS4.h"
-#include "rc_api_request.h"
-#include "rc_api_user.h"
 #include "3rdparty/rcheevos/src/rc_version.h"
 #include "stb_image.h"
 #include <orbis/AudioOut.h>
@@ -284,7 +283,9 @@ namespace ForjaLogros
 			s_entrada = how;
 			s_entrada_mensaje = message;
 			ProbeLog("RetroAchievements: account %s\n", how == Entrada::Dentro ? "in" : how == Entrada::ClaveMala ? "refused" :
-														how == Entrada::SinRed ? "not asked, no network" : "failed");
+														how == Entrada::SinRed ? "not asked, no network" :
+														how == Entrada::Fecha  ? "not asked, the console's date is wrong" :
+														how == Entrada::Muchas ? "refused for a while: too many tries" : "failed");
 		}
 
 		void* EntrarHilo(void* context)
@@ -292,58 +293,17 @@ namespace ForjaLogros
 			std::unique_ptr<Entrante> in(static_cast<Entrante*>(context));
 			pthread_setname_np(pthread_self(), "Forja cuenta");
 			Cuenta cuenta = Leer();
-			rc_api_login_request_t params{};
-			params.username = in->usuario.c_str();
-			params.password = in->clave.c_str();
-			rc_api_host_t host{};
-			host.host = cuenta.servidor.c_str();
-			rc_api_request_t request{};
-			const int made = cuenta.servidor.empty() ? rc_api_init_login_request(&request, &params) :
-			                                           rc_api_init_login_request_hosted(&request, &params, &host);
-			std::string post = made == RC_OK && request.post_data ? request.post_data : "";
-			const std::string url = made == RC_OK && request.url ? request.url : "";
-			rc_api_destroy_request(&request);
-			std::fill(in->clave.begin(), in->clave.end(), '\0');
-			if (made != RC_OK || url.empty())
-			{
-				Termina(Entrada::Fallo);
-				return nullptr;
-			}
-			int http = 0;
-			std::vector<unsigned char> body;
-			bool answered = false;
-			{
-				PS4CoverHttp::Session session(Agente().c_str());
-				answered = session.Ask(url, &post, http, body, 256 * 1024);
-			}
-			std::fill(post.begin(), post.end(), '\0');
-			if (!answered)
-			{
-				Termina(Entrada::SinRed);
-				return nullptr;
-			}
-			rc_api_server_response_t said{};
-			said.body = reinterpret_cast<const char*>(body.data());
-			said.body_length = body.size();
-			said.http_status_code = http;
-			rc_api_login_response_t login{};
-			const int result = rc_api_process_login_server_response(&login, &said);
-			if (result == RC_OK && login.response.succeeded && login.username && login.api_token)
-			{
-				cuenta.usuario = login.username;
-				cuenta.token = login.api_token;
-				cuenta.activo = true;
-				Termina(Guardar(cuenta) ? Entrada::Dentro : Entrada::SinGuardar);
-			}
-			else
-			{
-				// "Access denied" isn't a wrong password: the server says why (an e-mail address not confirmed yet), and so does the menu.
-				const bool refused = result == RC_INVALID_CREDENTIALS || result == RC_EXPIRED_TOKEN || (http == 401 && result != RC_ACCESS_DENIED);
-				ProbeLog("RetroAchievements: the account's answer: result %d, http %d\n", result, http);
-				Termina(refused ? Entrada::ClaveMala : Entrada::Fallo, login.response.error_message ? login.response.error_message : "");
-			}
-			rc_api_destroy_login_response(&login);
-			std::fill(body.begin(), body.end(), 0);
+			const Dicho said = PedirEntrada(in->usuario, in->clave, cuenta,
+				[](const std::string& url, const std::string& post, int& http, std::vector<unsigned char>& body, SinRespuesta& why) {
+					PS4CoverHttp::Session session(Agente().c_str());
+					const bool answered = session.Ask(url, &post, http, body, 256 * 1024);
+					why = {session.Error(), session.BadDate()};
+					return answered;
+				},
+				std::time(nullptr));
+			if (said.como != Entrada::Dentro)
+				ProbeLog("RetroAchievements: the account's answer: result %d, http %d\n", said.result, said.http);
+			Termina(said.como != Entrada::Dentro ? said.como : Guardar(cuenta) ? Entrada::Dentro : Entrada::SinGuardar, said.mensaje);
 			return nullptr;
 		}
 	} // namespace

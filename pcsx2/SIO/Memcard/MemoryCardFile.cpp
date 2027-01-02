@@ -20,6 +20,7 @@
 #include <chrono>
 
 #include "Config.h"
+#include "ForjaParejo.h"
 #include "Host.h"
 #include "VMManager.h"
 #include "IconsPromptFont.h"
@@ -246,6 +247,7 @@ protected:
 	bool m_told[8] = {}; // 537 in the app: the player knows that this card can't be written
 	u32 m_idle_seconds[8] = {};
 	u32 m_dirty_seconds[8] = {};
+	bool m_maybe_half = false; // 677 in the app: the first slot's file has all that was written, but not because the card was quiet
 
 public:
 	FileMemoryCard();
@@ -267,6 +269,7 @@ public:
 	void NextFrame(uint slot); // vk-285-31
 	void FlushAll(const char* why); // 536 in the app
 	std::string RealName(uint slot) const; // 537 in the app
+	u32 Suma(uint slot) const; // 653
 
 protected:
 	bool Seek(std::FILE* f, u32 adr);
@@ -516,6 +519,8 @@ void FileMemoryCard::MarkDirty(uint slot, u32 adr, u32 size)
 	m_idle_seconds[slot] = 0;
 }
 
+std::atomic<u32> g_forja_mcd_vuelta{0}, g_forja_mcd_entera{0}; // 677 in the app
+
 // Writes the dirty erase blocks back, in whole pieces of 16 KB of the file (536 in the app: ForjaMcdFormat.h says why), and the checksum with
 // them: it only went to the file when the card closed, eight bytes on their own, so after an app that was killed an older save state didn't know
 // that the card had changed. Then to the disk, and read again.
@@ -531,6 +536,8 @@ void FileMemoryCard::FlushCache(uint slot, const char* why)
 	const bool playing = why[0] == 'i' || why[0] == 'b'; // idle, busy: the EE is waiting for this
 	std::vector<u8> piece, back;
 	size_t bytes = 0;
+	if (slot == 0)
+		g_forja_mcd_vuelta.fetch_add(1);
 	bool ok = false, same = false;
 	for (int attempt = 0; attempt < 2 && !same; attempt++)
 	{
@@ -571,6 +578,12 @@ void FileMemoryCard::FlushCache(uint slot, const char* why)
 	}
 	if (same) // else the blocks stay dirty: again with the next one
 		std::fill(m_dirty[slot].begin(), m_dirty[slot].end(), 0);
+	if (const u32 turn = slot == 0 ? g_forja_mcd_vuelta.fetch_add(1) + 1 : 0; turn != 0)
+	{
+		m_maybe_half = same && why[0] != 'i'; // the save may not be over: NextFrame says so later
+		if (same && !m_maybe_half)
+			g_forja_mcd_entera.store(turn);
+	}
 	m_dirty_any[slot] = !same;
 	m_dirty_seconds[slot] = m_idle_seconds[slot] = 0;
 	g_orbis_mcd_flush_kib.fetch_add(static_cast<u32>(bytes >> 10), std::memory_order_relaxed);
@@ -600,6 +613,20 @@ void FileMemoryCard::FlushCache(uint slot, const char* why)
 	m_told[slot] = !same;
 }
 
+// 653 in the app. Without the card's checksum: FlushCache puts it in the file and not in the image, so after a save whoever opens that file (a guest
+// that comes back, 676) would have another sum than the console that wrote it, with the same card.
+u32 FileMemoryCard::Suma(uint slot) const
+{
+	const std::vector<u8>& image = m_cache[slot];
+	const size_t after = m_chkaddr + sizeof(m_chksum[slot]);
+	if (image.empty())
+		return 0;
+	if (m_ispsx[slot] || image.size() <= after)
+		return std::max(ForjaParejo::Suma(image.data(), image.size()), 1u);
+	const u32 both[] = {ForjaParejo::Suma(image.data(), m_chkaddr), ForjaParejo::Suma(image.data() + after, image.size() - after)};
+	return std::max(ForjaParejo::Suma(both, sizeof(both)), 1u);
+}
+
 // 536 in the app: Forja's menu is open and the game stopped: what it saved goes to the file now, the app may be closed from there.
 void FileMemoryCard::FlushAll(const char* why)
 {
@@ -612,7 +639,15 @@ void FileMemoryCard::FlushAll(const char* why)
 void FileMemoryCard::NextFrame(uint slot)
 {
 	if (!m_dirty_any[slot])
+	{
+		// 677 in the app: nothing more was written for a whole second after a write back that wasn't for that: the save ended with it
+		if (slot == 0 && m_maybe_half && ++m_idle_seconds[slot] >= 2)
+		{
+			m_maybe_half = false;
+			g_forja_mcd_entera.store(g_forja_mcd_vuelta.load());
+		}
 		return;
+	}
 	m_idle_seconds[slot]++;
 	m_dirty_seconds[slot]++;
 	if (m_idle_seconds[slot] >= 2)
@@ -1009,6 +1044,11 @@ void FileMcd_FlushNow(const char* why) // 536 in the app; the EE's thread, with 
 	// 537 in the app: not in the middle of a save: half of it over the last good one, and then the app closed, was "corrupt data".
 	if (FileMcd_Open && !MemcardBusy::WritingNow())
 		Mcd::impl.FlushAll(why);
+}
+
+u32 FileMcd_Suma(uint slot)
+{
+	return FileMcd_Open && slot < 8 ? Mcd::impl.Suma(slot) : 0;
 }
 
 void FileMcd_CancelEject()

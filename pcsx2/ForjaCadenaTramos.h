@@ -238,6 +238,7 @@ struct Encargo
 	u32 salto16, media; // the cycle skip in sixteenths and the VU1's cycles a program: only to size the tramos
 	u32 max_ciclos, max_qw; // a tramo is closed at this many estimated cycles or quadwords
 	Numeros* numeros = nullptr; // 399: without it, no UNPACK has one
+	bool tope = false; // 721: the game is only left to go on while the list is being copied
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -860,7 +861,11 @@ static u32 CopiaYArma(const Encargo& e, Armador& a, u32* buf, u32 max_words, u32
 			break;
 		}
 		bool spr = false;
-		const u32* t = mapa(tadr, 16, spr);
+		const u32* t;
+		if constexpr (requires { mapa.Etiqueta(tadr, spr); }) // 721 in the app: this one is the tag itself, not what's asked for ahead
+			t = mapa.Etiqueta(tadr, spr);
+		else
+			t = mapa(tadr, 16, spr);
 		if (!t)
 		{
 			st = 6;
@@ -998,6 +1003,8 @@ struct Vida
 	alignas(64) std::atomic<u32> hecho{1}; // 0 being copied
 	alignas(64) std::atomic<u32> suelta_vu{0}; // the last chain (seq) that thread is done with
 	alignas(64) std::atomic<u32> suelta_gs{0};
+	alignas(64) std::atomic<u32> ee{0}; // 721: the tag the EE walks, with the list not copied yet (~0: it's through with it)
+	alignas(64) std::atomic<u32> va{0}; // 721: the tags the copy thread has read
 	alignas(64) u32 seq = 0; // EE: the chain that has it
 	bool mandado = false; // EE: something of it was sent to the two threads
 	bool soltado = true; // EE: the two releases were sent
@@ -1018,6 +1025,8 @@ struct Vida
 		mandado = false;
 		soltado = true;
 		pub.store(0, std::memory_order_relaxed);
+		ee.store(0, std::memory_order_relaxed);
+		va.store(0, std::memory_order_relaxed);
 		hecho.store(0, std::memory_order_relaxed);
 	}
 	// EE: something of it goes to the two threads now.
@@ -1146,8 +1155,8 @@ public:
 	}
 
 	// The copy thread, with list k written: how much it took. cabe: false, it didn't fit. Before vida.hecho: with all of them through, the EE
-	// starts the buffer again.
-	void Acaba(u32 k, const Armador::Uso& u, u32 words, bool cabe)
+	// starts the buffer again. mide: false, left half way (721): it says nothing of how much the next ones take.
+	void Acaba(u32 k, const Armador::Uso& u, u32 words, bool cabe, bool mide = true)
 	{
 		Bufer& g = bufer[k / kPorBufer];
 		u32 parte = 0, lleno = 0;
@@ -1168,9 +1177,12 @@ public:
 		suma(g.uso_copia, words + 16, g.max_copia, 16); // and a line in between: an UNPACK may read a little past its data
 		if (!cabe) // the next one begins a buffer
 			lleno = kLleno;
-		const u32 m = mayor.load(std::memory_order_relaxed), n = media.load(std::memory_order_relaxed);
-		mayor.store(parte > m - m / 64 ? parte : m - m / 64, std::memory_order_relaxed);
-		media.store(n + static_cast<s32>(parte - n) / 16, std::memory_order_relaxed);
+		if (mide)
+		{
+			const u32 m = mayor.load(std::memory_order_relaxed), n = media.load(std::memory_order_relaxed);
+			mayor.store(parte > m - m / 64 ? parte : m - m / 64, std::memory_order_relaxed);
+			media.store(n + static_cast<s32>(parte - n) / 16, std::memory_order_relaxed);
+		}
 		g.lleno.store(lleno, std::memory_order_relaxed);
 		g.hechas.store(k % kPorBufer + 1, std::memory_order_release);
 	}

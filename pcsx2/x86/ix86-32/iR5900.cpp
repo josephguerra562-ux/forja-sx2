@@ -10,6 +10,7 @@
 #include "GS.h"
 #include "Host.h"
 #include "Memory.h"
+#include "MTVU.h" // 600 in the app: vu1Thread.IsDone
 #include "Patch.h"
 #include "R3000A.h"
 #include "R5900OpcodeTables.h"
@@ -58,6 +59,7 @@
 #endif
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
 #include "x86/ix86-32/ForjaEsperas.h" // 407 in the app, "Esperas sin vueltas" for every game
+#include "x86/ix86-32/ForjaEsperasExactas.h" // 600 in the app, "Esperas exactas"
 #include "ForjaFunciones.h" // 437 in the app, "Funciones a mano"
 #include "ForjaManoTabla.h" // 507 in the app: the other ones
 
@@ -156,6 +158,26 @@ static ForjaEsperas::Lugar* s_forja_espera_lugar; // of this block
 u64 g_forja_ee_saltados = 0; // 491 in the app: the PS2 cycles gone over in the waits below, not run (HostVM.cpp, "EE work (491)")
 u64 g_forja_espera_vueltas = 0, g_forja_espera_saltos = 0; // looks at a round (535: not every round), and how many went on to the next event
 std::atomic<u32> g_forja_espera_bloques{0};
+u64 g_forja_espera_recordadas = 0, g_forja_espera_distintas = 0; // 720 in the app, below (ForjaEsperaSigue)
+static u32 s_forja_espera_tanda = 1; // 720: up when a block goes: what was remembered of a round may be another code's
+// 600 in the app, "Esperas exactas": the waits the rules above don't know, gone over in whole rounds, with everything the game would see as if
+// they had been run (ForjaEsperasExactas.h). Taken at each reset; ps4/vm/main.cpp, vm-esperas-exactas-no: off.
+extern std::atomic<u64> g_orbis_ee_evtests; // R5900.cpp: up with each event test
+std::atomic<bool> g_forja_exactas{true};
+static bool s_forja_exactas_active = false; // the mode of the blocks in the buffer
+static ForjaEsperasExactas::Lugar s_forja_exacta_lugares[512]; // one for each jump back in the buffer; the EE's thread only
+static u32 s_forja_exacta_usados = 0;
+static ForjaEsperasExactas::Lugar* s_forja_exacta_lugar; // of this block's last jump; null: it isn't one's
+u32 g_forja_salto_pc = 0; // the branch being translated (iR5900Branch.cpp)
+static u64 s_forja_exactas_codigo = 1; // up with every block made and every change of what they add to the clock: what a round costs is measured again
+u64 g_forja_exactas_miradas = 0, g_forja_exactas_saltos = 0, g_forja_exactas_vueltas = 0; // looks, times it went on and rounds not run
+// 707 in the app: with the VU1's thread at work too, where a round changes nothing, and only up to where a PS2 on time would be by now
+// (VMManager.cpp, ForjaAtraso). The heavy place of Battlefield 2 spent a tenth of the EE's thread going round its wait for the vsync.
+std::atomic<bool> g_forja_exactas_vu1{false};
+extern s64 ForjaAtraso(u64 ciclo);
+extern u64 g_forja_vu1_aviso; // MTVU.cpp: the cycle of the last notice (SIGNAL, FINISH, LABEL, T bit) the VU1's thread gave the game
+u64 g_forja_exactas_vu1_no = 0, g_forja_exactas_vu1_saltos = 0, g_forja_exactas_vu1_ciclos = 0; // looks the VU1 stopped, skips with it at work and their cycles
+u64 g_forja_exactas_ciclos = 0; // the PS2 cycles of those rounds; not in g_forja_ee_saltados, which the CPU automático decides with: that stays as it was
 
 u64 g_ps4_multiblock_wait_blocks = 0;
 u64 g_ps4_multiblock_wait_runs = 0;
@@ -2253,10 +2275,16 @@ static void recResetRaw()
 #endif
 	s_forja_esperas_active = g_forja_ee_esperas.load(std::memory_order_relaxed); // 407 in the app: likewise
 	s_forja_espera_usados = 0; // 535 in the app
+	s_forja_espera_tanda++; // 720 in the app
+	s_forja_exactas_active = g_forja_exactas.load(std::memory_order_relaxed); // 600 in the app
+	s_forja_exacta_usados = 0;
+	s_forja_exactas_codigo++;
 	ForjaCodeAheadOnReset(); // compilation 132
 
 	if (CHECK_EXTRAMEM != extraRam)
 	{
+		recRAMCopy.deallocate(); // 626 in the app: 32 and 64 MB, or 128 and 256: never both at once in the console's heap. Nothing in them counts now
+		recLutReserve_RAM.deallocate();
 		recReserveRAM();
 		extraRam = !extraRam;
 	}
@@ -2575,6 +2603,7 @@ void recClear(u32 addr, u32 size)
 		return;
 	addr = HWADDR(addr);
 
+	s_forja_espera_tanda++; // 720 in the app
 	const u32 removed = recBlocks.RemoveOver(addr, addr + size * 4, s_forja_longest_block,
 		[](u32 startpc) { return PC_GETBLOCK(startpc) == s_pCurBlock; },
 		[](u32 startpc) { PC_GETBLOCK(startpc)->SetFnptr((uptr)JITCompile); });
@@ -2606,7 +2635,7 @@ std::atomic<u32> g_forja_fresh_flush_blocks{0}, g_forja_fresh_scan_us{0};
 // game's executable as it is on the disc. A few hundred in most games. A game whose whole code is loose (a packed executable) has tens of
 // thousands: half a millisecond at once at most, 1 % of the time (with 20 ms saved up), and what is left goes on at the next refresh.
 std::atomic<int> g_forja_loose_code{1}; // 0: as until the 558
-std::atomic<u32> g_forja_loose_flushes{0}, g_forja_loose_scans{0}, g_forja_loose_changed{0}, g_forja_loose_us{0}, g_forja_loose_blocks{0}, g_forja_loose_late{0}, g_forja_loose_longest_us{0};
+std::atomic<u32> g_forja_loose_flushes{0}, g_forja_loose_scans{0}, g_forja_loose_changed{0}, g_forja_loose_us{0}, g_forja_loose_blocks{0}, g_forja_loose_late{0}, g_forja_loose_longest_us{0}, g_forja_loose_no_time{0};
 struct ForjaElfPiece { u32 start; std::vector<u8> data; };
 static std::vector<ForjaElfPiece> s_forja_elf; // what the executable brings from the disc
 static std::vector<std::pair<u32, u32>> s_forja_loose; // startpc, instructions: in order
@@ -2686,7 +2715,7 @@ static void ForjaForgetLoose()
 // Each block made (recRecompile), once its code is in recRAMCopy. The BIOS's own (under 512 KB) is not the game's to change without telling.
 static void ForjaNoteLoose(u32 startpc, u32 bytes)
 {
-	if (!g_ps4_skip_smc_checks || startpc < 0x80000 || startpc + bytes > Ps2MemSize::MainRam)
+	if (!g_ps4_skip_smc_checks || startpc < 0x80000 || startpc + bytes > Ps2MemSize::ExposedRam) // 626: MainRam's 32 MB, or the 128
 		return;
 	for (const ForjaElfPiece& e : s_forja_elf)
 		if (startpc >= e.start && startpc + bytes <= e.start + e.data.size() && std::memcmp(&e.data[startpc - e.start], &recRAMCopy[startpc], bytes) == 0)
@@ -2725,7 +2754,10 @@ static u32 ForjaRedoChanged(std::vector<std::pair<u32, u32>>& changed)
 
 // The loose blocks (559), those whose code is another now made again. `again`: from where the last pass stopped, only what it left. False: some
 // are left.
-static bool ForjaCheckLoose(bool again)
+// 731 in the app: `must`, the game said "new code, I'm going to run it" (FlushCache 2 or 3): looked at whole whatever time it takes, and not paid from
+// the 1 %. Jak X (report F-5E58, 2027-01-01) asks for it 254 times in its first seconds, links its code over the one of before, and with the 1 %
+// spent 17 of its 539 notices weren't looked at until the next refresh: it ran the old block, jumped to 0x1c and stayed black for good.
+static bool ForjaCheckLoose(bool again, bool must = false)
 {
 	// 562 in the app: the processor's own counter (1.594 GHz in every PS4), not the system's clock: God of War II gives over 10000 notices a second.
 	constexpr double TICKS_PER_US = 1594.0;
@@ -2737,8 +2769,8 @@ static bool ForjaCheckLoose(bool again)
 	if (last != 0 && start > last)
 		saved_us = std::min(20000.0, saved_us + static_cast<double>(start - last) * (0.01 / TICKS_PER_US));
 	last = start;
-	const bool now = saved_us > 0.0 || parejo;
-	if (now && (s_forja_loose_untidy || s_forja_loose_new.size() >= std::max<size_t>(128, s_forja_loose.size() / 16))) // 562: fewer for a long list
+	const bool now = saved_us > 0.0 || parejo || must;
+	if (now && ((s_forja_loose_untidy && !must) || s_forja_loose_new.size() >= std::max<size_t>(128, s_forja_loose.size() / 16))) // 562: fewer for a long list
 	{
 		ForjaTidyLoose();
 		again = false;
@@ -2746,7 +2778,10 @@ static bool ForjaCheckLoose(bool again)
 	if (!again)
 		left = s_forja_loose_runs.size();
 	if (!now)
+	{
+		g_forja_loose_no_time.fetch_add(1, std::memory_order_relaxed);
 		return left == 0 && s_forja_loose_new.empty();
+	}
 	static std::vector<std::pair<u32, u32>> changed;
 	changed.clear();
 	const auto look = [](const std::pair<u32, u32>& block) {
@@ -2770,7 +2805,7 @@ static bool ForjaCheckLoose(bool again)
 			for (u32 i = 0; i < run.count; i++)
 				look(s_forja_loose[run.first + i]);
 		left--;
-		if ((n & 63) == 0 && !parejo && static_cast<double>(__builtin_ia32_rdtsc() - start) > 500.0 * TICKS_PER_US)
+		if ((n & 63) == 0 && !parejo && !must && static_cast<double>(__builtin_ia32_rdtsc() - start) > 500.0 * TICKS_PER_US)
 			break;
 	}
 	if (!changed.empty())
@@ -2779,7 +2814,8 @@ static bool ForjaCheckLoose(bool again)
 		s_forja_loose_untidy = true;
 	}
 	const double us = static_cast<double>(__builtin_ia32_rdtsc() - start) / TICKS_PER_US;
-	saved_us -= us;
+	if (!must)
+		saved_us -= us;
 	if (static_cast<u32>(us) > g_forja_loose_longest_us.load(std::memory_order_relaxed))
 		g_forja_loose_longest_us.store(static_cast<u32>(us), std::memory_order_relaxed);
 	static double fraction = 0.0;
@@ -2830,13 +2866,18 @@ void ForjaICacheFlushed(u32 op)
 		return;
 	}
 	g_forja_fresh_flushes.fetch_add(1, std::memory_order_relaxed);
-	static auto last_scan = std::chrono::steady_clock::time_point{};
+	// 731 in the app: all of them at each of these notices, while it takes under 5 % of the time. Only one in 100 ms was looked at whole until now, and a
+	// block of the game's own executable isn't in the loose ones: changed and run at once, the old one ran (60 times of 60 in the lab's bench).
+	static auto last_scan = std::chrono::steady_clock::time_point{}, last_notice = last_scan;
+	static double whole_us = 30000.0;
 	const auto start = std::chrono::steady_clock::now();
-	if (!ForjaParejo::On() && last_scan.time_since_epoch().count() != 0 && start - last_scan < std::chrono::milliseconds(100)) // 542: Parejo has no clock
+	whole_us = std::min(30000.0, whole_us + std::chrono::duration<double, std::micro>(start - last_notice).count() * 0.05);
+	last_notice = start;
+	if (!ForjaParejo::On() && whole_us <= 0.0 && start - last_scan < std::chrono::milliseconds(100)) // 542: Parejo has no clock
 	{
 		if (loose) // 559: not forgotten: the loose ones now, all of them at a refresh from then on
 		{
-			s_forja_loose_pending = !ForjaCheckLoose(false);
+			s_forja_loose_pending = !ForjaCheckLoose(false, true);
 			s_forja_full_pending = true;
 		}
 		return;
@@ -2856,8 +2897,9 @@ void ForjaICacheFlushed(u32 op)
 	const u32 redone = changed.empty() ? 0 : ForjaRedoChanged(changed);
 	g_forja_fresh_scans.fetch_add(1, std::memory_order_relaxed);
 	g_forja_fresh_flush_blocks.fetch_add(redone, std::memory_order_relaxed);
-	g_forja_fresh_scan_us.fetch_add(static_cast<u32>(
-		std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count()), std::memory_order_relaxed);
+	const double us = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+	whole_us -= us;
+	g_forja_fresh_scan_us.fetch_add(static_cast<u32>(us), std::memory_order_relaxed);
 }
 
 #if defined(BANCO_JUEGO)
@@ -3606,6 +3648,7 @@ static void ForjaRepatchNow()
 	const s8 rate = EmuConfig.Speedhacks.EECycleRate;
 	const auto start = std::chrono::steady_clock::now();
 	s_forja_ee_percent = g_forja_ee_percent.load(std::memory_order_relaxed); // 406 in the app: every scaled add is written again below
+	s_forja_exactas_codigo++; // 600 in the app
 	for (const ForjaCycleSite& site : s_forja_cycle_sites)
 	{
 		const u32 value = (site.raw & FORJA_CYCLE_PART) ? static_cast<u32>(ForjaRegionScaled(site.raw, rate)) : // 502 in the app
@@ -3721,6 +3764,71 @@ static bool ForjaEsperaGuarda(u32 address, u32 bytes, u64 value)
 	return std::memcmp(reinterpret_cast<const void*>(host), &value, bytes) == 0;
 }
 
+// 720 in the app, "Esperas recordadas": doing the round again cost some 3,500 instructions, and nearly all the rounds looked at are the one before
+// (Black: 33,000 looks a second, one in 1,800 with another answer; a tenth of what its EE thread does). A round's answer comes from its code, the
+// registers it starts with and what it reads: when it is "yes" that is kept, and the next look only compares the registers and reads the same
+// addresses, by the same ways. Anything else, or any block made again since, and the round is done as before. One in 256 is done both ways: if the
+// answers differ, the log says so and nothing is remembered any more. Same answers, so "Parejo" has it too. /data/ForjaSX2/vm-esperas-recuerdo-no: off.
+struct ForjaEsperaVista
+{
+	const ForjaEsperas::Lugar* lugar; // null: nothing remembered
+	u32 tanda, n;
+	u64 gpr[32];
+	struct { u64 valor; u32 dir; u16 bytes, guarda; } visto[12];
+};
+static ForjaEsperaVista s_forja_espera_vistas[8]; // by place; the EE's thread only
+static int s_forja_espera_recuerda = -1;
+
+static bool ForjaEsperaIgual(const ForjaEsperaVista& m, const ForjaEsperas::Lugar* lugar, const u64* gpr)
+{
+	if (m.lugar != lugar || m.tanda != s_forja_espera_tanda)
+		return false;
+	u64 otro = 0;
+	for (u32 r = 0; r < 32; r++)
+		otro |= m.gpr[r] ^ gpr[r];
+	if (otro)
+		return false;
+	for (u32 i = 0; i < m.n; i++)
+	{
+		const auto& x = m.visto[i];
+		u64 valor;
+		if (x.guarda ? !ForjaEsperaGuarda(x.dir, x.bytes, x.valor) : (!ForjaEsperaCarga(x.dir, x.bytes, valor) || valor != x.valor))
+			return false;
+	}
+	return true;
+}
+
+// The round done on a copy, and what it looked at.
+static bool ForjaEsperaRepite(const ForjaEsperas::Bucle& loop, const ForjaEsperas::Lugar* lugar, const u64* gpr, ForjaEsperaVista& m)
+{
+	u32 n = 0;
+	const auto apunta = [&m, &n](u32 dir, u32 bytes, u64 valor, bool guarda) {
+		if (n < std::size(m.visto))
+			m.visto[n] = {valor, dir, static_cast<u16>(bytes), static_cast<u16>(guarda)};
+		n++;
+	};
+	m.lugar = nullptr;
+	const bool si = ForjaEsperas::Repite(
+		loop, gpr, ForjaEsperaLee,
+		[&apunta](u32 dir, u32 bytes, u64& valor) {
+			const bool da = ForjaEsperaCarga(dir, bytes, valor);
+			apunta(dir, bytes, valor, false);
+			return da;
+		},
+		[&apunta](u32 dir, u32 bytes, u64 valor) {
+			apunta(dir, bytes, valor, true);
+			return ForjaEsperaGuarda(dir, bytes, valor);
+		});
+	if (si && n <= std::size(m.visto))
+	{
+		std::memcpy(m.gpr, gpr, sizeof(m.gpr));
+		m.n = n;
+		m.tanda = s_forja_espera_tanda;
+		m.lugar = lugar;
+	}
+	return si;
+}
+
 // The jump back of a wait: if one round more from here would leave everything as it is, the EE's time goes on to the next event, as the
 // single-block wait loops do (s_nBlockFF); if not (what it waits for came, or this round has something to do), the game goes on as it is.
 static void ForjaEsperaSigue(ForjaEsperas::Lugar* lugar)
@@ -3736,13 +3844,262 @@ static void ForjaEsperaSigue(ForjaEsperas::Lugar* lugar)
 	u64 gpr[32];
 	for (u32 r = 0; r < 32; r++)
 		gpr[r] = cpuRegs.GPR.r[r].UD[0];
-	const bool si = ForjaEsperas::Repite(loop, gpr, ForjaEsperaLee, ForjaEsperaCarga, ForjaEsperaGuarda);
+	if (s_forja_espera_recuerda < 0) // 720 in the app
+		s_forja_espera_recuerda = !ForjaParejo::Marca("/data/ForjaSX2/vm-esperas-recuerdo-no");
+	ForjaEsperaVista& vista = s_forja_espera_vistas[(lugar - s_forja_espera_lugares) & 7];
+	bool si = s_forja_espera_recuerda > 0 && ForjaEsperaIgual(vista, lugar, gpr);
+	if (!si)
+		si = ForjaEsperaRepite(loop, lugar, gpr, vista);
+	else if ((++g_forja_espera_recordadas & 255) == 0 && !ForjaEsperas::Repite(loop, gpr, ForjaEsperaLee, ForjaEsperaCarga, ForjaEsperaGuarda))
+	{
+		si = false;
+		g_forja_espera_distintas++;
+		s_forja_espera_recuerda = 0;
+	}
 	ForjaEsperas::Descanso(*lugar, si); // 535 in the app: the next look, after some rounds if this one was for nothing
 	if (!si)
 		return;
 	g_forja_ee_saltados += cpuRegs.nextEventCycle - cpuRegs.cycle; // 491 in the app
 	cpuRegs.cycle = cpuRegs.nextEventCycle;
 	++g_forja_espera_saltos;
+}
+
+// 600 in the app: a load of a round done on a copy. RAM and scratchpad as they are; of the hardware, by the game's own way in (a round of the
+// game reads it too), only what changes with an event and nothing else: not the timers, nor what moves the clock or counts the looks.
+static bool ForjaExactaCarga(u32 address, u32 bytes, u64& value)
+{
+	using namespace vtlb_private;
+	const VTLBVirtual mapping = vtlbdata.vmap[address >> VTLB_PAGE_BITS];
+	value = 0;
+	if (!mapping.isHandler(address))
+	{
+		const uptr host = mapping.assumePtr(address);
+		if (host - reinterpret_cast<uptr>(eeMem->Main) >= Ps2MemSize::ExposedRam && host - reinterpret_cast<uptr>(eeMem->Scratch) >= Ps2MemSize::Scratch)
+			return false;
+		std::memcpy(&value, reinterpret_cast<const void*>(host), bytes);
+		return true;
+	}
+	const u32 phys = mapping.assumeHandlerGetPAddr(address);
+	if (phys != (address & 0x1fffffffu))
+		return false;
+	const bool dmac = phys >= 0x10008000u && phys < 0x1000e060u;
+	const bool gif_vif = phys >= 0x10003000u && phys < 0x10004000u;
+	const bool intc = phys == 0x1000f010u || (phys == 0x1000f000u && !EmuConfig.Speedhacks.IntcStat); // with it, a look moves the clock (IntCHackCheck)
+	const bool gs = phys >= 0x12001000u && phys < 0x12002000u; // CSR and SIGLBLID, for all of them
+	if (!(dmac || gif_vif || intc || gs) || (gif_vif && CHECK_OPHFLAGHACK) || (dmac && phys >= 0x1000d000u && g_forja_spr_pend) || (gs && ForjaParejo::On()))
+		return false;
+	switch (bytes)
+	{
+		case 1: value = vtlb_memRead<mem8_t>(address); return true;
+		case 2: value = vtlb_memRead<mem16_t>(address); return true;
+		case 4: value = vtlb_memRead<mem32_t>(address); return true;
+		default: value = vtlb_memRead<mem64_t>(address); return true;
+	}
+}
+
+static u8* ForjaExactaRam(u32 address)
+{
+	using namespace vtlb_private;
+	const VTLBVirtual mapping = vtlbdata.vmap[address >> VTLB_PAGE_BITS];
+	if (mapping.isHandler(address))
+		return nullptr;
+	const uptr host = mapping.assumePtr(address);
+	if (host - reinterpret_cast<uptr>(eeMem->Main) >= Ps2MemSize::ExposedRam && host - reinterpret_cast<uptr>(eeMem->Scratch) >= Ps2MemSize::Scratch)
+		return nullptr;
+	return reinterpret_cast<u8*>(host);
+}
+
+// The arrival at a jump back, the block's cycles already added and the registers in memory. The rounds that end before the next event and are
+// known one by one are left out: the clock goes on by what they take, and what they count, by as many; the game does the last one.
+static void ForjaExactaSigue(ForjaEsperasExactas::Lugar* l)
+{
+	using namespace ForjaEsperasExactas;
+	l->faltan = l->cortas;
+	const s64 quedan = static_cast<s64>(cpuRegs.nextEventCycle - cpuRegs.cycle) - 1; // up to there there's no event
+	const u64 eventos = g_orbis_ee_evtests.load(std::memory_order_relaxed);
+	const bool medida = l->ciclos != 0 && l->codigo == s_forja_exactas_codigo;
+	if (quedan <= 0)
+		return;
+	if (medida && quedan < static_cast<s64>(l->ciclos * 4)) // running them costs less than looking; always so (a movie's events), less and less often
+	{
+		l->cortas = std::min(l->cortas + 1, 48);
+		l->faltan = static_cast<int32_t>(static_cast<u64>(quedan) / l->ciclos) + l->cortas;
+		return;
+	}
+	l->faltan = l->cortas = 0;
+	// The VU1's thread at work: its FINISH and SIGNAL come when it ends, by the real clock. The PS2's doesn't go ahead of it faster than up to now;
+	// 707 in the app: when it is late, it goes up to it. But not in a game that lives by those notices (one in the last 10 seconds of the PS2's): its
+	// wait may be for a flag that the notice's handler sets, and that one would come after the vsync. Nor in a wait that looks at the hardware.
+	const bool ocupado = THREAD_VU1 && !vu1Thread.IsDone();
+	s64 hasta = quedan;
+	if (ocupado)
+	{
+		if (!g_forja_exactas_vu1.load(std::memory_order_relaxed) || ForjaParejo::On() || (l->mascara && l->aparatos) || cpuRegs.cycle - g_forja_vu1_aviso < PS2CLK * 10ull)
+			hasta = 0;
+		else if (l->cuenta != 0) // it was seen to count something, or to look at the hardware
+		{
+			l->cuenta--;
+			hasta = 0;
+		}
+		else
+			hasta = std::min(quedan, ForjaAtraso(cpuRegs.cycle));
+		if (hasta <= (medida ? static_cast<s64>(l->ciclos * 4) : 0))
+		{
+			++g_forja_exactas_vu1_no;
+			l->faltan = 31;
+			return;
+		}
+	}
+	const auto descansa = [l](int32_t tope) { // like the 535's rests
+		l->castigo = std::min(l->castigo * 2 + 1, tope);
+		l->faltan = l->castigo;
+		l->eventos = 0;
+	};
+	++g_forja_exactas_miradas;
+	if (medida && l->mascara)
+	{
+		u32 i = 0, m = l->mascara;
+		for (; m && cpuRegs.GPR.r[__builtin_ctz(m)].UD[0] == l->regs[i]; m &= m - 1)
+			i++;
+		bool igual = m == 0;
+		for (u32 k = 0; igual && k < l->nl; k++)
+		{
+			u64 v;
+			igual = ForjaExactaCarga(l->l[k].dir, l->l[k].bytes, v) && v == l->l[k].v;
+		}
+		if (igual)
+		{
+			const u64 n = static_cast<u64>(hasta) / l->ciclos;
+			cpuRegs.cycle += n * l->ciclos;
+			g_forja_exactas_vu1_saltos += ocupado;
+			g_forja_exactas_vu1_ciclos += ocupado ? n * l->ciclos : 0;
+			g_forja_exactas_ciclos += n * l->ciclos;
+			++g_forja_exactas_saltos;
+			g_forja_exactas_vueltas += n;
+			return;
+		}
+	}
+	static Vuelta t;
+	u64 bajo[32], alto[32];
+	for (u32 r = 0; r < 32; r++)
+	{
+		bajo[r] = cpuRegs.GPR.r[r].UD[0];
+		alto[r] = cpuRegs.GPR.r[r].UD[1];
+	}
+	if (!Verifica(l->inicio, l->salto, l->n, bajo, alto, t, l->pista, ForjaEsperaLee, ForjaExactaCarga, [](u32 dir) { return reinterpret_cast<u64>(ForjaExactaRam(dir)); }))
+	{
+		descansa(1023);
+		return;
+	}
+	if (!medida || l->camino != t.camino)
+	{
+		// Its cycles: from the last arrival to this one, if that round was one of these and nothing else happened in it.
+		const bool vale = l->eventos == eventos && l->codigo_desde == s_forja_exactas_codigo && l->camino_desde == t.camino && cpuRegs.cycle > l->desde &&
+			l->huella_desde == Huella(t, bajo, false);
+		if (!vale && l->eventos != 0) // an event in between, or another way: again some rounds later
+		{
+			descansa(255);
+			return;
+		}
+		if (!vale)
+		{
+			l->eventos = eventos;
+			l->codigo_desde = s_forja_exactas_codigo;
+			l->camino_desde = t.camino;
+			l->desde = cpuRegs.cycle;
+			l->huella_desde = Huella(t, bajo, true);
+			return;
+		}
+		l->ciclos = cpuRegs.cycle - l->desde;
+		l->codigo = s_forja_exactas_codigo;
+		l->camino = t.camino;
+		l->mascara = 0;
+	}
+	l->castigo = 0;
+	l->eventos = 0;
+	bool quieta = true;
+	for (u32 r = 1; r < 32; r++)
+		quieta &= t.d[r] == 0;
+	for (u32 i = 0; i < t.nc; i++)
+		quieta &= t.c[i].d0 == 0;
+	const u64 n = std::min<u64>(static_cast<u64>(hasta) / l->ciclos, static_cast<u64>(t.tope));
+	l->mascara = 0;
+	bool aparatos = t.nl > kLecturas;
+	for (u32 k = 0; k < t.nl && !aparatos; k++)
+		aparatos = vtlb_private::vtlbdata.vmap[t.l[k].dir >> vtlb_private::VTLB_PAGE_BITS].isHandler(t.l[k].dir);
+	if (ocupado && (!quieta || aparatos))
+	{
+		l->cuenta = 64;
+		l->faltan = 31;
+		return;
+	}
+	if (quieta)
+	{
+		const u32 m = t.leidos | t.escritos;
+		if (m && !t.altos && t.nc == 0 && t.nl <= kLecturas && __builtin_popcount(m) <= static_cast<int>(kRegs))
+		{
+			l->mascara = m;
+			l->aparatos = aparatos;
+			l->nl = t.nl;
+			u32 i = 0;
+			for (u32 k = m; k; k &= k - 1)
+				l->regs[i++] = bajo[__builtin_ctz(k)];
+			for (u32 k = 0; k < t.nl; k++)
+				l->l[k] = {t.l[k].dir, t.l[k].bytes, t.l[k].v};
+		}
+	}
+	else if (n)
+	{
+		for (u32 r = 1; r < 32; r++)
+			if (t.d[r])
+				cpuRegs.GPR.r[r].UD[0] = bajo[r] + n * static_cast<u64>(t.d[r]);
+		for (u32 i = 0; i < t.nc; i++)
+			if (t.c[i].d0)
+			{
+				const u64 v = t.c[i].v0 + n * static_cast<u64>(t.c[i].d0);
+				std::memcpy(ForjaExactaRam(t.c[i].dir), &v, t.c[i].bytes);
+			}
+	}
+	if (!n)
+		return;
+	cpuRegs.cycle += n * l->ciclos;
+	g_forja_exactas_vu1_saltos += ocupado;
+	g_forja_exactas_vu1_ciclos += ocupado ? n * l->ciclos : 0;
+	g_forja_exactas_ciclos += n * l->ciclos;
+	++g_forja_exactas_saltos;
+	g_forja_exactas_vueltas += n;
+}
+
+// The place of a jump back that may be a wait's, the same one when it is translated again. Null: it can't be, or there is no room left.
+static ForjaEsperasExactas::Lugar* ForjaExactaLugar(u32 inicio, u32 salto)
+{
+	if (!ForjaEsperasExactas::Puede(inicio, salto, ForjaEsperaLee))
+		return nullptr;
+	u32 k = 0;
+	while (k < s_forja_exacta_usados && (s_forja_exacta_lugares[k].salto != salto || s_forja_exacta_lugares[k].inicio != inicio))
+		k++;
+	if (k >= std::size(s_forja_exacta_lugares))
+		return nullptr;
+	s_forja_exacta_usados = std::max(s_forja_exacta_usados, k + 1);
+	ForjaEsperasExactas::Lugar* const l = &s_forja_exacta_lugares[k];
+	*l = {};
+	l->inicio = inicio;
+	l->salto = salto;
+	l->n = (salto - inicio) / 4 + 2;
+	return l;
+}
+
+// The place for this exit of the block: its last jump, or a branch a long block goes on past, when it goes back to before the block.
+static ForjaEsperasExactas::Lugar* ForjaExactaDe(u32 newpc)
+{
+	if (!s_forja_exactas_active || newpc == 0xffffffffu)
+		return nullptr;
+	if (newpc == s_branchTo)
+		return s_forja_exacta_lugar;
+	const u32 bpc = g_forja_salto_pc;
+	if (newpc >= s_forja_trace_start || bpc < s_forja_trace_start || ForjaTraceAt(bpc) < 0 || ForjaEsperasExactas::Destino(bpc, ForjaEsperaLee(bpc)) != newpc)
+		return nullptr;
+	return ForjaExactaLugar(newpc, bpc);
 }
 
 static void PS4FastForwardMultiBlockWait(u32 config)
@@ -3926,6 +4283,47 @@ static int ForjaManoBusca(u32 startpc)
 	return -1;
 }
 
+// 660 in the app: a cheat or a patch (Patch.cpp) wrote another thing at addr. With "Revisión rápida" nothing else would know, and the game went
+// on with the translation of the code that was there: Bully's "Infinite Health" was on, in the memory, and did nothing.
+void ForjaPatchWrote(u32 addr, u32 bytes)
+{
+	const u32 first = addr & 0x1ffffffcu, last = (addr & 0x1fffffffu) + bytes;
+	if (last > Ps2MemSize::ExposedRam)
+		return;
+	ForjaCodeLoaded(first, (last - first + 3) & ~3u);
+	const ForjaMano::Codigo c = ForjaManoCodigo();
+	for (u32 k = 0; k < s_forja_mano_n; k++) // a hand-written function starts at its first block, and what changed may be further on
+	{
+		const u32 pc = s_forja_mano[k].d.pc;
+		if (last <= pc || first >= pc + 0x4000)
+			continue;
+		ForjaMano::Datos d{pc};
+		if (!s_forja_mano[k].f->es(c, pc, d))
+			recClear(pc, 1);
+	}
+}
+
+// 660 in the app: the word the game's disc has at addr, if the game has run it as code: what a cheat turned off leaves there.
+bool ForjaCodeOnDisc(u32 addr, u32* word)
+{
+	addr &= 0x1ffffffcu;
+	if (addr >= Ps2MemSize::ExposedRam)
+		return false;
+	bool code = false;
+	int idx = recBlocks.LastIndex(addr);
+	for (const BASEBLOCKEX* b; !code && idx >= 0 && (b = recBlocks[idx]) && b->startpc + s_forja_longest_block > addr; idx--)
+		code = b->startpc <= addr && b->startpc + b->size * 4 > addr;
+	if (!code)
+		return false;
+	for (const ForjaElfPiece& e : s_forja_elf)
+		if (addr >= e.start && addr - e.start + 4 <= e.data.size())
+		{
+			std::memcpy(word, &e.data[addr - e.start], 4);
+			return true;
+		}
+	return false;
+}
+
 static u32 PS4FastByteCopyLoop(u32 config)
 {
 	const u32 value_reg = config & 31;
@@ -4100,12 +4498,17 @@ static void ForjaShortLink(u32 newpc, JccComparisonType cc)
 // The exits of iBranchTest below, one for one, with the counter in r11 past nextEventCycle.
 static void ForjaShortBranchTest(u32 newpc)
 {
-	if (EmuConfig.Speedhacks.WaitLoop && s_forja_espera && newpc == s_branchTo) // the 407's
+	const bool espera = s_forja_espera && newpc == s_branchTo;
+	ForjaEsperasExactas::Lugar* const exacta = espera ? nullptr : ForjaExactaDe(newpc);
+	if (EmuConfig.Speedhacks.WaitLoop && (espera || exacta)) // the 407's and the 600's
 	{
 		ForjaCycleAdd(x86Emitter::r11);
-		xSUB(ptr32[&s_forja_espera_lugar->faltan], 1); // 535 in the app: a place that said no rests some rounds
+		xSUB(ptr32[espera ? &s_forja_espera_lugar->faltan : &exacta->faltan], 1); // 535 in the app: a place that said no rests some rounds
 		xForwardJNS32 descansa;
-		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_lugar);
+		if (espera)
+			xFastCall((void*)ForjaEsperaSigue, s_forja_espera_lugar);
+		else
+			xFastCall((void*)ForjaExactaSigue, exacta);
 		descansa.SetTarget();
 		xTEST(x86Emitter::r11, x86Emitter::r11);
 		ForjaShortLink(newpc, Jcc_Signed);
@@ -4168,12 +4571,17 @@ static void iBranchTest(u32 newpc)
 	//    cpuRegs.cycle += blockcycles;
 	//    if ( cpuRegs.cycle > g_nextEventCycle ) { DoEvents(); }
 
-	if (EmuConfig.Speedhacks.WaitLoop && s_forja_espera && newpc == s_branchTo) // 407 in the app
+	const bool espera = s_forja_espera && newpc == s_branchTo;
+	ForjaEsperasExactas::Lugar* const exacta = espera ? nullptr : ForjaExactaDe(newpc);
+	if (EmuConfig.Speedhacks.WaitLoop && (espera || exacta)) // 407 and 600 in the app
 	{
 		ForjaCycleAdd(ptr64[&cpuRegs.cycle]);
-		xSUB(ptr32[&s_forja_espera_lugar->faltan], 1); // 535 in the app, as above
+		xSUB(ptr32[espera ? &s_forja_espera_lugar->faltan : &exacta->faltan], 1); // 535 in the app, as above
 		xForwardJNS32 descansa;
-		xFastCall((void*)ForjaEsperaSigue, s_forja_espera_lugar);
+		if (espera)
+			xFastCall((void*)ForjaEsperaSigue, s_forja_espera_lugar);
+		else
+			xFastCall((void*)ForjaExactaSigue, exacta);
 		descansa.SetTarget();
 		if (g_forja_cycle_reg_active)
 		{
@@ -6283,6 +6691,13 @@ StartRecomp:
 		g_forja_trace_blocks.fetch_add(1, std::memory_order_relaxed);
 		g_forja_trace_kept.fetch_add(s_forja_trace_n, std::memory_order_relaxed);
 	}
+
+	// 600 in the app: any other jump back that may be a wait's, of a long block too. The blocks are the same ones with it or without.
+	s_forja_exactas_codigo++;
+	s_forja_exacta_lugar = nullptr;
+	if (s_forja_exactas_active && !s_nBlockFF && !s_ps4_multiblock_wait && !s_forja_espera && !s_ps4_bytecopy_loop && !is_timeout_loop &&
+		s_branchTo != 0xffffffffu && s_branchTo <= startpc && s_nEndBlock >= startpc + 8)
+		s_forja_exacta_lugar = ForjaExactaLugar(s_branchTo, s_nEndBlock - 8);
 
 	// rec info //
 	bool has_cop2_instructions = false;

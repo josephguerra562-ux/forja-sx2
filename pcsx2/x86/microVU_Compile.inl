@@ -151,6 +151,8 @@ void doIbit(mV)
 				tempI = curI;
 
 			xMOV(ptr32[&mVU.getVI(REG_I)], tempI);
+			mVU.forjaIKnown = true; // 611 in the app
+			mVU.forjaIValue = tempI;
 		}
 		incPC(1);
 	}
@@ -504,6 +506,14 @@ void mVUtestCycles(microVU& mVU, microFlagCycles& mFC)
 		xCALL((void*)mVU.copyPLState);
 		mVUendProgram(mVU, &mFC, 0);
 		fits.SetTarget();
+		return;
+	}
+
+	if (ForjaBlockEnd(mVU) && !EmuConfig.Gamefixes.VUSyncHack && !EmuConfig.Gamefixes.FullVU0SyncHack && mVU.regAlloc->ForjaNothingCached())
+	{
+		// 613 in the app
+		ForjaTestCycles(mVU, static_cast<u32>(getLastFlagInst(mVUpBlock->pState, mFC.xStatus, 0, 0) | (getLastFlagInst(mVUpBlock->pState, mFC.xMac, 1, 0) << 2) |
+			(getLastFlagInst(mVUpBlock->pState, mFC.xClip, 2, 0) << 4)));
 		return;
 	}
 
@@ -928,6 +938,7 @@ static void* mVUcompileBlock(microVU& mVU, u32 startPC, uptr pState)
 	setCode();
 	mVUbranch = 0;
 	u32 x = 0;
+	mVU.forjaIKnown = false; // 611 in the app
 
 	mvuPreloadRegisters(mVU, endCount);
 

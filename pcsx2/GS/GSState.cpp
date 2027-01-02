@@ -9,6 +9,7 @@
 #include "GS/GSPerfMon.h"
 #include "GS/GSUtil.h"
 #include "ForjaGsTime.h" // "GS en la grafica" meter
+#include "ForjaGsPhase.h" // 716 in the app
 #include "ForjaGsPares.h" // 333 in the app (test version)
 #include "ForjaGsRepeat.h" // 340 in the app: "Dibujo repetido" (ForjaAbFlush)
 #include "ForjaParejo.h" // 569 in the app
@@ -3762,6 +3763,7 @@ void GSState::ForjaAbSetSlot(u32 s)
 // the vertices they use (renumbered from 0). Returns the number of indices; the vertices are m_forja_ab_scratch's count.
 u32 GSState::ForjaAbCompact(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 total, int slot, int seg, u32 from, u32 to)
 {
+	ForjaGsPhase::CopyScope copying; // 716: the meter
 	ForjaAbScratch& sc = m_forja_ab_scratch;
 	const ForjaAbState& ab = m_forja_ab;
 	const u32 nsegs = static_cast<u32>(ab.segs.size());
@@ -4258,6 +4260,7 @@ bool GSState::ForjaFundeRun(const GSVertexBuff& vb, const GSIndexBuff& ib, u32 t
 	const int f = ForjaFundeFirst();
 	if (f < 0)
 		return false;
+	ForjaGsPhase::FundeScope merging; // 716: the meter
 	ForjaFundeSkip& skip = s_forja_funde_skip[(pair_key ^ (pair_key >> 29) ^ (pair_key >> 47)) & 255];
 	if (skip.key == pair_key && skip.left > 0)
 	{
@@ -6134,7 +6137,9 @@ void GSState::WriteData(const u8* mem, int len, u64 hash)
 			// received all data in one piece, no need to buffer it
 			const bool known = ForjaSubidas::On() && ForjaSubidas::Plain(blit, m_tr.x, m_tr.y, m_tr.w, m_tr.h);
 			ForjaSubidas::s_own = known; // 579: its blocks get their names below; without it, InvalidateVideoMem leaves its pages unknown
+			ForjaGsPhase::StepIs(ForjaGsPhase::StepCache); // 716: the meter
 			InvalidateVideoMem(blit, r);
+			ForjaGsPhase::StepIs(ForjaGsPhase::StepNoted);
 			ForjaSubidas::s_own = false;
 
 			if (ForjaParejo::On()) [[unlikely]]
@@ -6148,6 +6153,7 @@ void GSState::WriteData(const u8* mem, int len, u64 hash)
 			else
 			{
 				ForjaGsTime::AmountScope forja_write(ForjaGsTime::WriteMem, ForjaGsTime::st.write_format[blit.DPSM & 63], m_tr.total); // the meter
+				ForjaGsPhase::StepIs(ForjaGsPhase::StepWritten);
 				psm.wi(m_mem, m_tr.x, m_tr.y, mem, m_tr.total, blit, m_tr.m_pos, m_tr.m_reg);
 			}
 
@@ -7120,6 +7126,11 @@ int GSState::Defrost(const freezeData* fd)
 		ReadState(&m_tr.start, data);
 		ReadState(&m_tr.end, data);
 		ReadState(&m_tr.write, data);
+		// 671 in the app: places in its buffer, of 4 MB. Out of it, a damaged state: that transfer isn't there.
+		constexpr int fits = 1024 * 1024 * 4;
+		if (m_tr.total < 0 || m_tr.total > fits || m_tr.end < 0 || m_tr.end > m_tr.total || m_tr.start < 0 || m_tr.start > m_tr.end || m_tr.w < 0 ||
+			m_tr.w > 4096 || m_tr.h < 0 || m_tr.h > 4096)
+			m_tr.total = m_tr.start = m_tr.end = m_tr.w = m_tr.h = 0;
 	}
 	else
 	{

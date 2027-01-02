@@ -36,6 +36,7 @@
 #include "Patch.h"
 #include "ForjaAlchemy.h"
 #include "ForjaParejo.h" // 541 in the app
+#include "ps4/core/ForjaPantalla.h" // 643 in the app
 #include "R3000A.h"
 #include "R5900.h"
 #include "Recording/InputRecording.h"
@@ -53,6 +54,7 @@
 #include "ForjaGameProfile.h"
 #if defined(PCSX2_PS4)
 #include "ForjaSinEE.h" // 344 in the app
+#include "GS/Renderers/HW/ForjaTexturas.h" // 625 in the app
 #endif
 #include "OrbisEEProf.h"
 #include "ps2/BiosTools.h"
@@ -710,13 +712,16 @@ void VMManager::LoadCoreSettings(SettingsInterface& si)
 	// Forja SX2 (compilation 59): HD textures only when this game has a pack (textures/<serial>/replacements). Turned on, PCSX2
 	// starts its loader thread and its lookups even with nothing to load: God of War II's profile had it on with an empty
 	// textures folder when it closed four times on 2026-10-19.
+	// 625 in the app: its row is back in L3+R3 > Imagen. The folder in whatever case it has (ForjaTexturas.h); always read by the pack's thread, and
+	// never the whole pack at once (it doesn't fit); not in a match with other consoles. /data/ForjaSX2/vm-texturas-no turns it off for every game.
 	if (EmuConfig.GS.LoadTextureReplacements &&
-		(s_disc_serial.empty() ||
-			!FileSystem::DirectoryExists(Path::Combine(EmuFolders::Textures, s_disc_serial + "/replacements").c_str())))
+		(ForjaParejo::On() || FileSystem::FileExists("/data/ForjaSX2/vm-texturas-no") ||
+			ForjaTexturas::PackFolder(EmuFolders::Textures, s_disc_serial).empty()))
 	{
 		EmuConfig.GS.LoadTextureReplacements = false;
-		EmuConfig.GS.PrecacheTextureReplacements = false;
 	}
+	EmuConfig.GS.PrecacheTextureReplacements = false;
+	EmuConfig.GS.LoadTextureReplacementsAsync = true;
 #endif
 }
 
@@ -1109,8 +1114,26 @@ bool VMManager::UpdateGameSettingsLayer()
 			ForjaParejo::Ajustes(*merged, serial); // 541 in the app
 			if (ForjaGameProfile::MergeLab(*merged))
 				Console.WriteLn("Forja SX2: lab file '%s' over the game's settings", ForjaGameProfile::LabPath().c_str());
+			if (ForjaParejo::AjustesSpeedrun(*merged, serial)) // 723 in the app; the lab may ask for it too, and its other keys still win
+				ForjaGameProfile::MergeLab(*merged);
 			int safe_mode = 0;
-			if (merged->GetIntValue("Forja", "ModoSeguro", &safe_mode) && safe_mode >= 2)
+			// 622 in the app: "Modo seguro", Parcial or Total, reads the disc at the PS2's own speed, as PCSX2 does unless asked ("Fast CDVD is enabled,
+			// this may break games"). Since the 146 the fast one is on for every game and off the menu, and Modo seguro left it on: the first thing
+			// to rule out in a game that doesn't start, and a player had no way to. The lab's file wins, as with the rest. Not in the one that the
+			// guardian puts by itself (its two marks, which the menu's row clears): that one ends with the build (ForjaGameProfile.h, 512).
+			std::string guard_off;
+			merged->GetStringValue("Forja", "GuardianApagadas", &guard_off);
+			if (merged->GetIntValue("Forja", "ModoSeguro", &safe_mode) && safe_mode >= 1 && guard_off.empty() && !merged->ContainsValue("Forja", "ModoSeguroGuardian"))
+			{
+				MemorySettingsInterface lab;
+				ForjaGameProfile::MergeLab(lab);
+				if (!lab.ContainsValue("EmuCore/Speedhacks", "fastCDVD"))
+				{
+					merged->SetBoolValue("EmuCore/Speedhacks", "fastCDVD", false);
+					Console.WriteLn("Forja SX2: Modo seguro, the disc at the PS2's own speed (622)");
+				}
+			}
+			if (safe_mode >= 2)
 			{
 				merged->SetBoolValue("EmuCore/CPU/Recompiler", "vu1Overflow", true);
 				merged->SetBoolValue("EmuCore/GS", "SkipDuplicateFrames", false);
@@ -2514,6 +2537,23 @@ extern bool ForjaCodeAheadTick(double budget_ms) __attribute__((weak)); // x86/i
 extern void ForjaSkipInstantVsync(double work_ms, double budget_ms) __attribute__((weak));
 static u64 s_forja_throttle_exit = 0;
 
+// 707 in the app: where the PS2's clock should be by the real one, from this vsync on. Counters.cpp says at which cycle it began, and how many it has.
+static u64 s_forja_vsync_ciclo = 0;
+static double s_forja_ciclos_tick = 0.0; // 0: nothing to be late for
+void ForjaVsyncCiclo(u64 ciclo, u32 por_vsync)
+{
+	s_forja_vsync_ciclo = ciclo;
+	s_forja_ciclos_tick = s_target_speed == 0.0f || s_limiter_ticks_per_frame <= 0 ? 0.0 : static_cast<double>(por_vsync) / static_cast<double>(s_limiter_ticks_per_frame);
+}
+// The EE cycles this console is behind a PS2 that goes on time; 0 or less: it isn't. The EE's thread only.
+s64 ForjaAtraso(u64 ciclo)
+{
+	if (s_forja_ciclos_tick <= 0.0)
+		return 0;
+	const s64 real = static_cast<s64>(GetCPUTicks() - s_limiter_frame_start);
+	return static_cast<s64>(static_cast<double>(real) * s_forja_ciclos_tick) - static_cast<s64>(ciclo - s_forja_vsync_ciclo);
+}
+
 // 569 in the app, "Jugar en línea": this console is ahead of the others: it waits here, and the limiter counts the frame from later.
 void VMManager::ForjaFrenar(u32 us)
 {
@@ -3259,8 +3299,12 @@ void VMManager::Internal::EntryPointCompilingOnCPUThread()
 	R5900SymbolImporter.OnElfLoadedInMemory();
 }
 
+extern void ForjaCronoVsync() __attribute__((weak)); // 723 in the app: the speedrun timer (ps4/vm/main.cpp)
 void VMManager::Internal::VSyncOnCPUThread()
 {
+	if (ForjaCronoVsync)
+		ForjaCronoVsync();
+
 	Pad::UpdateMacroButtons();
 
 	Patch::ApplyVsyncPatches();
@@ -3292,6 +3336,9 @@ void VMManager::Internal::PollInputOnCPUThread()
 		ForjaParejo::Cuadro();
 		return;
 	}
+	if (ForjaPantalla::pedida.load(std::memory_order_relaxed)) // 643 in the app: out of a room only with vm-pantalla-al-dia
+		if (const u32 us = ForjaPantalla::freno.Cuadro(); us != 0)
+			ForjaFrenar(us);
 
 	if (EmuConfig.EnableRecordingTools)
 	{

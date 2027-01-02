@@ -36,6 +36,40 @@ void _psxOnWriteReg(int reg);
 void _psxMoveGPRtoR(const x86Emitter::xRegister32& to, int fromgpr);
 void _psxMoveGPRtoM(uptr to, int fromgpr);
 
+// Forja SX2 (690 in the app), "IOP más corto" (vm-iop-corto-no): the same PS1 instructions with less x86. A load or a store of the IOP's RAM
+// no longer empties the registers held in the caller-saved ones, its RAM is reached from rbp (free here: the EE's fastmem base, which its
+// own entry code brings back), and what almost never happens (hardware, a page with translated code, an event) is at the end of the block,
+// out of the way of the instruction cache.
+namespace ForjaIopCorto
+{
+	extern bool g_activo; // taken at each reset of the recompiler
+	// A piece for the end of the block: where it is jumped to from, what it calls, and where it goes back to.
+	struct Aparte
+	{
+		enum Tipo : u8
+		{
+			Carga, // edi = the address; dest = the host register of the result, or -1: straight to `gpr`
+			Guarda, // edi = the address; `dest` the host register of the value, or -1: already in esi, or -2: `valor`
+			Evento, // the cycle of an event: iopEventTest, and on if it left the IOP at `valor` (0xffffffff: wherever it is)
+			Torcida, // a jump to an address that isn't a multiple of four
+		};
+		Tipo tipo;
+		u8 bytes = 4;
+		bool signo = false;
+		int dest = -1, gpr = 0;
+		u32 valor = 0, guardados = 0; // the caller-saved registers in use, one bit each
+		bool fija = false; // the address is `dir`, not yet in edi
+		u32 dir = 0;
+		s32* saltos[3] = {};
+		int n = 0;
+		const u8* vuelta = nullptr;
+	};
+	void Pon(const Aparte& a);
+	u32 Guardados(int menos); // the caller-saved registers in use now, but for one
+	void Llama(void* funcion, u32 guardados);
+	void Resultado(const Aparte& a); // eax, as the load leaves it
+} // namespace ForjaIopCorto
+
 extern u32 psxpc; // recompiler pc
 extern int psxbranch; // set for branch
 extern u32 g_iopCyclePenalty;

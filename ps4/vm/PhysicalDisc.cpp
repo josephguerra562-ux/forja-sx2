@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <mutex>
 #include <sys/ioctl.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -64,8 +65,35 @@ namespace PS4Disc
 		std::string error;
 		std::mutex mutex;
 		bool failed = false;
-		std::array<uint8_t, 2048> cache{};
-		uint32_t cache_start = 0, cache_count = 0;
+		std::array<uint8_t, 2048> volume{}; // its volume description (703 in the app)
+		bool silent = false; // the log already has this order's answer (703 in the app)
+		int system_error = 0; // of the last order, where the system didn't take it (703 in the app)
+		// 703 in the app: what a game read last, in pieces of up to 64 KiB, the least used one goes. Before, each 2 KiB were two orders to the
+		// drive (is the disc there?, one sector): ~1.1 ms each in every PS4 whose log has them, so a game could load at ~0.9 MB/s at most, where
+		// the PS2's drive gives 5.
+		static constexpr uint32_t CacheRun = 32;
+		struct Piece
+		{
+			uint32_t start = 0, count = 0;
+			uint64_t used = 0;
+			bool ahead = false; // ReadAhead's, not asked for yet
+			std::vector<uint8_t> data;
+		};
+		std::array<Piece, 8> cache;
+		uint64_t cache_turn = 0;
+		uint32_t cache_run = CacheRun, next_piece = 0;
+		bool cache_proven = false;
+		// Around a scratch: a DVD corrects 16 sectors together, and one of them that won't read takes the others. A game that goes over it would wait for
+		// the drive's tries (seconds) at each one.
+		uint32_t rough_from = 0, rough_to = 0;
+		struct BadGroup
+		{
+			uint32_t group = UINT32_MAX;
+			std::chrono::steady_clock::time_point at{};
+		};
+		std::array<BadGroup, 16> bad_groups;
+		unsigned bad_next = 0;
+		std::chrono::steady_clock::time_point answered{}; // the drive's last good answer
 		~Impl()
 		{
 			if (fd >= 0)
@@ -147,6 +175,7 @@ namespace PS4Disc
 			std::memcpy(ccb.bytes + CAM::Cdb, cdb, length);
 			sense = 0;
 			cam_status = 0;
+			system_error = 0;
 			const auto begin = std::chrono::steady_clock::now();
 			const int result = ioctl(fd, CAM::Command, &ccb);
 			const int saved_errno = errno;
@@ -154,7 +183,7 @@ namespace PS4Disc
 			if (result < 0)
 			{
 				ProbeLog("Physical disc: ioctl failed opcode=%02x bytes=%u timeout_ms=%u elapsed_ms=%.2f\n", cdb[0], bytes, timeout_ms, elapsed_ms);
-				errno = saved_errno;
+				errno = system_error = saved_errno;
 				return SystemError("CAMIOCOMMAND");
 			}
 			const uint32_t status = cam_status = ccb.Get<uint32_t>(CAM::Status);
@@ -162,6 +191,7 @@ namespace PS4Disc
 			if ((status & 0x3f) == 1 && residual <= bytes && bytes - residual >= minimum && (!exact || residual == 0))
 			{
 				error.clear();
+				answered = std::chrono::steady_clock::now();
 				return true;
 			}
 			if ((status & 0xbf) == 0x8c && ccb.bytes[CAM::ScsiStatus] == 2)
@@ -178,7 +208,8 @@ namespace PS4Disc
 			        (sense & 0xffff00) == 0x020400 ? ForjaLang::T("La unidad se está preparando. Actualiza en unos segundos.") :
 			        (sense & 0xffff00) == 0x023000 ? ForjaLang::T("La unidad no puede leer este tipo de disco.") :
 			                                         ForjaLang::T("Falló una orden al disco. Mira el registro y actualiza.");
-			ProbeLog("Physical disc: opcode=%02x CAM=%08x SCSI=%02x sense=%06x residual=%u/%u timeout_ms=%u elapsed_ms=%.2f queue_frozen=%d (%s)\n",
+			if (!silent)
+				ProbeLog("Physical disc: opcode=%02x CAM=%08x SCSI=%02x sense=%06x residual=%u/%u timeout_ms=%u elapsed_ms=%.2f queue_frozen=%d (%s)\n",
 				cdb[0], status, ccb.bytes[CAM::ScsiStatus], sense, residual, bytes, timeout_ms, elapsed_ms, (status & 0x40) != 0, error.c_str());
 			return false;
 		}
@@ -223,48 +254,261 @@ namespace PS4Disc
 			return true;
 		}
 
-		// Forja SX2 (compilation 41): `count` sectors in one READ(12) while the drive takes it; after the first refusal, one at a
-		// time (Read) for the rest of this handle.
-		bool bulk = true;
-		bool ReadMany(uint32_t sector, uint32_t count, uint8_t* data)
+		// 703 in the app: what the last order that failed means.
+		Fault Classify() const
 		{
-			if (!count || sector >= info.sectors || count > info.sectors - sector)
-				return false;
-			if (bulk && count > 1)
+			if (system_error != 0)
+				return system_error == ENXIO || system_error == ENODEV || system_error == ENOENT || system_error == EBADF ? Fault::Gone : Fault::Refused;
+			switch (cam_status & 0x3f)
 			{
-				uint8_t cdb[12]{0xa8};
-				PutBE32(cdb + 2, sector);
-				PutBE32(cdb + 6, count);
-				if (Command(cdb, sizeof(cdb), data, count * 2048, true, 0, 10000))
-				{
-					sectors_read += count;
-					return true;
-				}
-				bulk = false;
-				ProbeLog("Physical disc: %u-sector read refused at LBA=%u; one sector at a time from now on\n", count, sector);
-				if (!Ready())
-					return false;
+				case 0x06: // the request isn't valid
+				case 0x12: // more data than asked
+				case 0x15: // the order's length
+				case 0x1a: // too big
+					return Fault::Refused;
+				case 0x07: // no such path
+				case 0x08: // no such device
+				case 0x0a: // it doesn't answer to its address
+				case 0x11: // no adapter
+					return Fault::Gone;
+				case 0x0c: // the drive says why
+					break;
+				default: // the time ran out, the queue was emptied...
+					return Fault::Slow;
 			}
-			for (uint32_t done = 0; done < count; done += 16)
-			{
-				if (!Read(sector + done, std::min(16u, count - done), data + static_cast<size_t>(done) * 2048))
-					return false;
-			}
-			return true;
+			if ((sense & 0xffff00) == 0x023a00 || (sense & 0xffff00) == 0x062800)
+				return Fault::Gone; // no disc, or it may be another one
+			if ((sense >> 16) == 2 || (sense >> 16) == 6)
+				return Fault::Slow; // not ready: it spins up again; or it started over after an order that ran out of time
+			return (sense >> 16) == 5 ? Fault::Refused : Fault::Unreadable;
 		}
 
-		bool Identify()
+		// One READ(12), once.
+		Fault Run(uint32_t sector, uint32_t count, uint8_t* data, uint32_t timeout_ms)
+		{
+			if (!count || sector >= info.sectors || count > info.sectors - sector)
+				return Fault::Refused;
+			uint8_t cdb[12]{0xa8};
+			PutBE32(cdb + 2, sector);
+			PutBE32(cdb + 6, count);
+			if (!Command(cdb, sizeof(cdb), data, count * 2048, true, 0, timeout_ms))
+				return Classify();
+			sectors_read += count;
+			return Fault::None;
+		}
+
+		// The drive says "it changed" also after it starts over by itself: the same size and the same volume description is the same disc.
+		bool StillSame(uint32_t wait_ms)
+		{
+			const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(wait_ms);
+			while (!Ready())
+			{
+				if (system_error != 0 || (sense & 0xffff00) == 0x023a00 || std::chrono::steady_clock::now() >= end)
+					return false;
+				Pause((sense >> 16) == 6 ? 50 : 500, nullptr);
+			}
+			std::array<uint8_t, 8> size{};
+			const uint8_t capacity[10]{0x25};
+			if (!Command(capacity, sizeof(capacity), size.data(), 8) || BE32(size.data()) + 1 != info.sectors)
+				return false;
+			std::array<uint8_t, 2048> now{};
+			bool same = false;
+			for (int tries = 0; tries < 2 && !same; tries++)
+				same = Run(16, 1, now.data(), 8000) == Fault::None && now == volume;
+			ProbeLog("Physical disc: the drive started over: %s\n", same ? "the same disc" : "another disc, or it can't be read");
+			return same;
+		}
+
+		static void Pause(uint32_t ms, const std::atomic<bool>* stop)
+		{
+			for (uint32_t slept = 0; slept < ms && !(stop && stop->load(std::memory_order_relaxed)); slept += 50)
+				std::this_thread::sleep_for(std::chrono::milliseconds(50));
+		}
+
+		// What a game reads (703 in the app). Null, with `fault`: that sector can't be read.
+		const uint8_t* Cached(uint32_t sector, Fault& fault)
+		{
+			fault = Fault::None;
+			for (Piece& piece : cache)
+				if (piece.count != 0 && sector >= piece.start && sector - piece.start < piece.count)
+				{
+					piece.used = ++cache_turn;
+					if (piece.ahead) // the game came to what was read ahead of it: what follows, too
+					{
+						piece.ahead = false;
+						next_piece = piece.start + piece.count;
+					}
+					return piece.data.data() + static_cast<size_t>(sector - piece.start) * 2048;
+				}
+			Piece* piece = &cache[0];
+			for (Piece& one : cache)
+				if (one.used < piece->used)
+					piece = &one;
+			piece->count = 0;
+			piece->ahead = false;
+			piece->data.resize(static_cast<size_t>(CacheRun) * 2048);
+			// The disc may have been taken out while the game read nothing: the drive says it once, and its next order would be this read.
+			if (std::chrono::steady_clock::now() - answered > std::chrono::seconds(2) && !Ready())
+			{
+				fault = StillSame(20000) ? Fault::None : Fault::Gone;
+				if (fault != Fault::None)
+					return nullptr;
+			}
+			const uint32_t to_group_end = 16 - sector % 16;
+			BadGroup* known = nullptr;
+			for (BadGroup& bad : bad_groups)
+				if (bad.group == sector / 16)
+					known = &bad;
+			if (known && std::chrono::steady_clock::now() - known->at < std::chrono::seconds(10))
+			{
+				fault = Fault::Unreadable;
+				return nullptr;
+			}
+			for (unsigned tries = known ? 1 : 0;;)
+			{
+				const bool rough = sector >= rough_from && sector < rough_to;
+				const uint32_t count = std::min(std::min(cache_run, rough ? to_group_end : cache_run), info.sectors - sector);
+				fault = Run(sector, count, piece->data.data(), 8000);
+				if (fault == Fault::None)
+				{
+					cache_proven = true;
+					piece->start = sector;
+					piece->count = count;
+					piece->used = ++cache_turn;
+					next_piece = sector + count;
+					return piece->data.data();
+				}
+				if ((fault == Fault::Gone || fault == Fault::Slow) && !StillSame(20000))
+				{
+					fault = Fault::Gone;
+					return nullptr;
+				}
+				if (count > 1 && !cache_proven && (sense >> 16) != 3) // 706 in the app: 3 is the disc's fault, not the length's
+				{
+					cache_run = count / 2; // no read this long has worked yet: it may be the drive, not the disc
+					ProbeLog("Physical disc: reads of %u sectors from now on (LBA=%u)\n", cache_run, sector);
+					continue;
+				}
+				if (count > to_group_end) // what doesn't read is further on, maybe: a group at a time as far as this one went
+				{
+					rough_from = sector;
+					rough_to = sector + count;
+					continue;
+				}
+				// A scratch: only that sector, twice.
+				fault = Run(sector, 1, piece->data.data(), 8000);
+				if (fault == Fault::None)
+				{
+					piece->start = sector;
+					piece->count = 1;
+					piece->used = ++cache_turn;
+					++read_retries;
+					return piece->data.data();
+				}
+				if ((fault == Fault::Gone || fault == Fault::Slow) && !StillSame(20000))
+				{
+					fault = Fault::Gone;
+					return nullptr;
+				}
+				if (++tries >= 2)
+				{
+					if (!known)
+					{
+						known = &bad_groups[bad_next++ % bad_groups.size()];
+						known->group = sector / 16;
+					}
+					known->at = std::chrono::steady_clock::now();
+					fault = Fault::Unreadable;
+					return nullptr;
+				}
+			}
+		}
+
+		// 705 in the app: a disc that's no use (another console's, a film, one that can't be read) is in the drive. True when it's taken out.
+		bool WaitForAnother(const std::atomic<bool>* stop, std::atomic<Waiting>* waiting)
+		{
+			waiting->store(Waiting::Another, std::memory_order_relaxed);
+			while (!(stop && stop->load(std::memory_order_relaxed)))
+			{
+				silent = true;
+				const bool same = Ready();
+				silent = false;
+				if (!same && (sense & 0xffff00) != 0x023000) // 706 in the app: 02/30, "this kind of disc isn't for me", is the same one still
+				{
+					ProbeLog("Physical disc: the one that was no use is out (sense=%06x)\n", sense);
+					return true;
+				}
+				Pause(1500, stop);
+			}
+			return false;
+		}
+
+		// 703 in the app: a disc just put in isn't ready for 10 to 30 seconds, and the first answers are "no disc", "it changed" or "getting ready".
+		// Before, two orders were tried, and the panel stayed in "the drive is getting ready" until Triangle was pressed at the right time.
+		// With `waiting` it also waits for a disc to be put in.
+		bool WaitForDisc(const std::atomic<bool>* stop, std::atomic<Waiting>* waiting)
+		{
+			using Clock = std::chrono::steady_clock;
+			const auto stopped = [&]() { return stop && stop->load(std::memory_order_relaxed); };
+			Clock::time_point since{}; // it spins up, or answers nothing
+			bool quiet = false;
+			for (unsigned changes = 0; !stopped();)
+			{
+				silent = quiet;
+				const bool ready = Ready();
+				silent = false;
+				if (ready)
+					return true;
+				const Fault fault = Classify();
+				if (system_error != 0 || (fault == Fault::Gone && (cam_status & 0x3f) != 0x0c))
+					return false; // the drive itself
+				if ((sense & 0xffff00) == 0x023000) // 706 in the app: it can't read this kind of disc. It was taken for one that is getting ready, for a minute
+				{
+					error = ForjaLang::T("Disco no compatible. Esta versión solo lee DVD de PS2.");
+					return false;
+				}
+				if ((sense >> 16) == 6)
+				{
+					quiet = false;
+					if (++changes < 20)
+						continue; // it says once that the disc changed, and then how it is
+				}
+				else if (fault == Fault::Slow)
+				{
+					quiet = false;
+					if (since == Clock::time_point{})
+						since = Clock::now();
+					else if (Clock::now() - since > std::chrono::seconds(60))
+						return false;
+					if (waiting)
+						waiting->store(Waiting::SpinningUp, std::memory_order_relaxed);
+					Pause(1000, stop);
+					continue;
+				}
+				else if ((sense & 0xffff00) != 0x023a00)
+					return false;
+				if (!waiting)
+					return false; // no disc, and nobody waits for one
+				quiet = true; // the same answer each second and a half: once in the log is enough
+				changes = 0;
+				since = {};
+				waiting->store(Waiting::NoDisc, std::memory_order_relaxed);
+				Pause(1500, stop);
+			}
+			error.clear();
+			return false;
+		}
+
+		bool Identify(const std::atomic<bool>* stop, std::atomic<Waiting>* waiting, bool another)
 		{
 			if (!Connect())
 				return false;
-			if (!Ready())
-			{
-				if ((sense >> 16) != 6 && (cam_status & 0x3f) != 0x0b)
-					return false;
-				ProbeLog("Physical disc: initial readiness retry CAM=%08x sense=%06x\n", cam_status, sense);
-				if (!Ready())
-					return false;
-			}
+			if (another && waiting && !WaitForAnother(stop, waiting))
+				return false;
+			if (!WaitForDisc(stop, waiting))
+				return false;
+			if (waiting)
+				waiting->store(Waiting::Reading, std::memory_order_relaxed);
 			ProbeLog("Physical disc: drive ready; querying DVD profile\n");
 			std::array<uint8_t, 2052> response{};
 			const uint8_t config[10]{0x46, 0, 0, 0, 0, 0, 0, 8, 4, 0};
@@ -325,6 +569,7 @@ namespace PS4Disc
 				error = ForjaLang::T("Este DVD no tiene un sistema de archivos ISO9660 compatible.");
 				return false;
 			}
+			volume = pvd;
 			const uint32_t root = LE32(pvd.data() + 158), root_size = LE32(pvd.data() + 166);
 			if (!root_size || root_size > 65536 || root != BE32(pvd.data() + 162) || root_size != BE32(pvd.data() + 170))
 			{
@@ -411,12 +656,19 @@ namespace PS4Disc
 	{
 	}
 	Reader::~Reader() = default;
-	std::unique_ptr<Reader> Reader::Open(std::string& error)
+	std::unique_ptr<Reader> Reader::Open(std::string& error, const std::atomic<bool>* stop, std::atomic<Waiting>* waiting, bool another)
 	{
-		ProbeLog("Physical disc: detection started (single-sector read profile)\n");
+		ProbeLog("Physical disc: detection started (703 in the app: %s)\n", another ? "waits for another disc" : waiting ? "waits for a disc" : "once");
+		if (waiting)
+			waiting->store(another ? Waiting::Another : Waiting::Reading, std::memory_order_relaxed);
 		auto reader = std::unique_ptr<Reader>(new Reader());
-		if (!reader->m_impl->Identify())
+		if (!reader->m_impl->Identify(stop, waiting, another))
 		{
+			if (stop && stop->load(std::memory_order_relaxed))
+			{
+				error.clear();
+				return {};
+			}
 			error = reader->m_impl->error.empty() ? std::string(ForjaLang::T("Los datos del disco no son válidos.")) : reader->m_impl->error;
 			ProbeLog("Physical disc: probe failed: %s\n", error.c_str());
 			return {};
@@ -430,17 +682,30 @@ namespace PS4Disc
 		std::lock_guard<std::mutex> lock(m_impl->mutex);
 		if (m_impl->failed)
 			return false;
-		if (!m_impl->Ready())
+		if (!m_impl->Ready() && !m_impl->StillSame(20000))
 			m_impl->failed = true;
 		return !m_impl->failed;
 	}
-	bool Reader::ReadSectors(uint32_t sector, uint32_t count, uint8_t* buffer)
+	Fault Reader::ReadRun(uint32_t sector, uint32_t count, uint8_t* buffer, uint32_t timeout_ms)
 	{
 		auto& r = *m_impl;
 		std::lock_guard<std::mutex> lock(r.mutex);
-		if (r.failed)
-			return false;
-		return r.ReadMany(sector, count, buffer);
+		return r.failed ? Fault::Gone : r.Run(sector, count, buffer, timeout_ms);
+	}
+	bool Reader::StillSame(uint32_t wait_ms)
+	{
+		auto& r = *m_impl;
+		std::lock_guard<std::mutex> lock(r.mutex);
+		return !r.failed && r.StillSame(wait_ms);
+	}
+	void Reader::FullSpeed()
+	{
+		auto& r = *m_impl;
+		std::lock_guard<std::mutex> lock(r.mutex);
+		const uint8_t cdb[12]{0xbb, 0, 0xff, 0xff, 0xff, 0xff}; // SET CD SPEED: the most it can, for reading. It carries no data.
+		const bool taken = r.Command(cdb, sizeof(cdb), nullptr, 0, true, 0, 5000);
+		ProbeLog("Physical disc: full speed %s\n", taken ? "asked for" : "not taken by the drive: it stays as it was");
+		r.error.clear();
 	}
 	bool Reader::ReadSector(uint32_t sector, uint8_t* buffer)
 	{
@@ -448,20 +713,53 @@ namespace PS4Disc
 		std::lock_guard<std::mutex> lock(r.mutex);
 		if (r.failed || sector >= r.info.sectors)
 			return false;
-		if (!r.cache_count || sector < r.cache_start || sector - r.cache_start >= r.cache_count)
+		Fault fault;
+		const uint8_t* const data = r.Cached(sector, fault);
+		if (!data)
 		{
-			r.cache_count = 0;
-			r.cache_start = sector;
-			constexpr uint32_t count = 1;
-			if (!r.Ready() || !r.Read(sector, count, r.cache.data()))
-			{
-				r.failed = true; // Never return stale sectors or silently switch media after removal.
-				ProbeLog("Physical disc: read stopped at LBA=%u; leave the game and refresh Disc\n", sector);
-				return false;
-			}
-			r.cache_count = count;
+			// Never return stale sectors or silently switch media after removal. A scratch stops only its sector (703 in the app): the game asks for it
+			// again or does without it; before, it was the end of every read, and the game stayed there.
+			r.failed = fault == Fault::Gone;
+			ProbeLog("Physical disc: LBA=%u can't be read (%s)\n", sector, r.failed ? "the disc isn't there: leave the game and refresh Disc" : "the disc");
+			return false;
 		}
-		std::memcpy(buffer, r.cache.data() + (sector - r.cache_start) * 2048, 2048);
+		std::memcpy(buffer, data, 2048);
 		return true;
+	}
+	void Reader::ReadAhead()
+	{
+		auto& r = *m_impl;
+		std::lock_guard<std::mutex> lock(r.mutex);
+		if (r.failed || !r.cache_proven || r.next_piece == 0 || r.next_piece >= r.info.sectors)
+			return;
+		const uint32_t from = r.next_piece;
+		r.next_piece = 0;
+		for (const auto& piece : r.cache)
+			if (piece.count != 0 && from >= piece.start && from - piece.start < piece.count)
+				return;
+		if (from >= r.rough_from && from < r.rough_to)
+			return;
+		auto* piece = &r.cache[0];
+		for (auto& one : r.cache)
+			if (one.used < piece->used)
+				piece = &one;
+		piece->count = 0;
+		piece->data.resize(static_cast<size_t>(Impl::CacheRun) * 2048);
+		const uint32_t count = std::min(r.cache_run, r.info.sectors - from);
+		const Fault fault = r.Run(from, count, piece->data.data(), 4000);
+		if (fault == Fault::None)
+		{
+			piece->start = from;
+			piece->count = count;
+			piece->used = ++r.cache_turn;
+			piece->ahead = true;
+		}
+		else if (fault != Fault::Unreadable && fault != Fault::Refused && !r.StillSame(20000))
+			r.failed = true;
+		else
+		{
+			r.rough_from = from;
+			r.rough_to = from + count;
+		}
 	}
 } // namespace PS4Disc

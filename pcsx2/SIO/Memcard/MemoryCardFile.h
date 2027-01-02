@@ -5,6 +5,7 @@
 
 #include "Config.h"
 
+#include <atomic>
 #include <cstdio>
 #include <ctime>
 #include <optional>
@@ -42,6 +43,10 @@ void FileMcd_EmuOpen();
 void FileMcd_EmuClose();
 void FileMcd_CancelEject();
 void FileMcd_FlushNow(const char* why); // 536 in the app
+// 677 in the app: the first slot's file, for who copies it while the game goes on: it's whole as of g_forja_mcd_entera while g_forja_mcd_vuelta is that
+// same number (one more each time that something goes to the file, and one more when it's done: odd, halfway).
+extern std::atomic<u32> g_forja_mcd_vuelta, g_forja_mcd_entera;
+u32 FileMcd_Suma(uint slot); // 653 in the app: of the card as the game sees it; 0: there is none
 void FileMcd_Reopen(std::string new_serial);
 void FileMcd_Swap();
 s32 FileMcd_IsPresent(uint port, uint slot);

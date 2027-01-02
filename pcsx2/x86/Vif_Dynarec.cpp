@@ -495,7 +495,11 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	vifStruct&    vif     = MTVU_VifX;
 	VIFregisters& vifRegs = MTVU_VifXRegs;
 
-	const u8  upkType = (vif.cmd & 0x1f) | (vif.usn << 5);
+	// 708 in the app: these two, one byte each. They were written like that just before, and read together (what the compiler makes of it) the
+	// processor waits for both stores to be over: a tenth of the VU1's thread in Battlefield 2 was this function.
+	const u8 usn = *const_cast<const volatile u8*>(&vif.usn);
+	const u8 start_aligned = *const_cast<const volatile u8*>(&vif.start_aligned);
+	const u8  upkType = (vif.cmd & 0x1f) | (usn << 5);
 	const int doMask  = isFill ? 1 : (vif.cmd & 0x10);
 
 	nVifBlock block;
@@ -508,7 +512,7 @@ _vifT __fi void dVifUnpack(const u8* data, bool isFill)
 	// Warning the order of data in hash_key/key0/key1 depends on the nVifBlock struct
 	const u32 hash_key = static_cast<u32>(upkType & 0xFF) << 8 | (vifRegs.num & 0xFF);
 
-	u32 key1 = (static_cast<u32>(vifRegs.cycle.wl) << 24) | (static_cast<u32>(vifRegs.cycle.cl) << 16) | (static_cast<u32>(vif.start_aligned & 0xFF) << 8) | (static_cast<u32>(vifRegs.mode) & 0xFF);
+	u32 key1 = (static_cast<u32>(vifRegs.cycle.wl) << 24) | (static_cast<u32>(vifRegs.cycle.cl) << 16) | (static_cast<u32>(start_aligned) << 8) | (static_cast<u32>(vifRegs.mode) & 0xFF);
 	if ((upkType & 0xf) != 9)
 		key1 &= 0xFFFF01FF;
 

@@ -66,7 +66,7 @@ set(gs_sources
   common/FileSystem.cpp common/MD5Digest.cpp common/ReadbackSpinManager.cpp
   common/Image.cpp common/FastJmp.cpp common/TextureDecompress.cpp
   ps4/core/VulkanVideoOut.cpp ps4/core/HostSysPS4.cpp ps4/core/OrbisCompatPS4.cpp ps4/core/ThreadingPS4.cpp common/HostSys.cpp
-  ps4/compat/ShaderCompiler.cpp
+  ps4/compat/ShaderCompiler.cpp ps4/compat/SpirvSafe.cpp
   3rdparty/fmt/src/format.cc
   3rdparty/imgui/src/imgui.cpp 3rdparty/imgui/src/imgui_draw.cpp
   3rdparty/imgui/src/imgui_tables.cpp 3rdparty/imgui/src/imgui_widgets.cpp)
@@ -151,6 +151,7 @@ set(vm_sources
   pcsx2/ForjaVU1ManoBf.cpp
   pcsx2/ForjaIopThread.cpp
   pcsx2/ForjaParejo.cpp
+  pcsx2/ForjaPunto.cpp
   pcsx2/Patch.cpp
   pcsx2/Pcsx2Config.cpp
   pcsx2/PINE.cpp
@@ -307,7 +308,7 @@ target_compile_definitions(ps4_audio_resampler PRIVATE OUTSIDE_SPEEX FLOATING_PO
 target_compile_options(ps4_audio_resampler PRIVATE -march=btver2 -ffunction-sections -fdata-sections -fvisibility=hidden)
 set_property(SOURCE "${PCSX2_ROOT}/ps4/core/AudioStreamPS4.cpp"
   APPEND PROPERTY COMPILE_DEFINITIONS OUTSIDE_SPEEX RANDOM_PREFIX=ps4sx2)
-add_executable(vm_boot main.cpp GameMenu.cpp CoverImage.cpp CoverDownload.cpp ReleaseCheck.cpp HostVM.cpp UIVM.cpp CPUInfoVM.cpp AdapterUtilsPS4.cpp ForjaLan.cpp UPnPPS4.cpp CaptureVM.cpp DiscVM.cpp PhysicalDisc.cpp DiscCopy.cpp PatchDownload.cpp SessionStats.cpp ForjaReport.cpp ForjaImportar.cpp ForjaEnLinea.cpp ForjaAbiertas.cpp ForjaSala.cpp ForjaLogros.cpp PlatformVM.cpp
+add_executable(vm_boot main.cpp GameMenu.cpp CoverImage.cpp CoverDownload.cpp ReleaseCheck.cpp HostVM.cpp UIVM.cpp CPUInfoVM.cpp AdapterUtilsPS4.cpp ForjaLan.cpp UPnPPS4.cpp CaptureVM.cpp DiscVM.cpp PhysicalDisc.cpp DiscCopy.cpp PatchDownload.cpp SessionStats.cpp ForjaReport.cpp ForjaImportar.cpp ForjaEnLinea.cpp ForjaVolver.cpp ForjaVolverPunto.cpp ForjaVolverSala.cpp ForjaReabrir.cpp ForjaEnvio.cpp ForjaTarjeta.cpp ForjaAbiertas.cpp ForjaSala.cpp ForjaVoz.cpp ForjaVozPS4.cpp ForjaLogros.cpp ForjaAcceso.cpp ForjaAccesoPkg.cpp PlatformVM.cpp
   "${PCSX2_ROOT}/ps4/core/ThreadCPUMetricsPS4.cpp" "${PCSX2_ROOT}/ps4/core/IPUProfilePS4.cpp"
   "${PCSX2_ROOT}/ps4/core/GSProfilePS4.cpp"
   "${PCSX2_ROOT}/ps4/core/EEEventProfilePS4.cpp"
@@ -340,6 +341,8 @@ target_compile_definitions(vm_boot PRIVATE PCSX2_PS4=1 PCSX2_PS4_VM_BOOT=1 PS4=1
 target_compile_options(vm_boot PRIVATE -march=btver2 -msse4.1 -mno-avx2 -mno-bmi2 -ffunction-sections -fdata-sections -fvisibility=hidden
   "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include compare>" "SHELL:-include strings.h")
 target_link_options(vm_boot PRIVATE --gc-sections --error-limit=0)
+# 636 in the app: a shader Mesa refuses draws nothing instead of closing the game (ps4/compat/SpirvSafe.cpp).
+target_link_options(vm_boot PRIVATE --wrap=spirv_to_nir)
 # Forja SX2 (compilation 121): ThinLTO for vm_boot's own sources (the emulator's C++: events, IOP, VIF, GS, the menus), so the
 # compiler optimizes across files. Only if the linker ps4.cmake calls can read this clang's bitcode: love-ps4's ps4.cmake used
 # ld.lld 12, and clang 21's bitcode needs an lld 21. The check and the result go to the build log (compile.log); the eboot's own
@@ -390,7 +393,8 @@ elseif(FORJA_PGO STREQUAL "use" AND EXISTS "${_forja_pgo_file}")
     message(WARNING "Forja SX2 PGO: the profile was made in /home/runner/work/_temp/ps4sx2-src and the source is in ${PCSX2_ROOT}: a quarter of the functions (the static ones) go without it, and the build is slower than the published one")
   endif()
   file(MD5 "${_forja_pgo_file}" _forja_pgo_md5) # another profile: everything again
-  target_compile_options(vm_boot PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-fprofile-use=${_forja_pgo_file} -DFORJA_PGO_MD5=${_forja_pgo_md5} -Wno-profile-instr-out-of-date -Wno-profile-instr-unprofiled -Wno-profile-instr-missing -Wno-backend-plugin>")
+  # 719: a function changed since the profile goes without it, and the compiler says so ("hash mismatch", -Wbackend-plugin in this kind of profile)
+  target_compile_options(vm_boot PRIVATE "$<$<COMPILE_LANGUAGE:C,CXX>:SHELL:-fprofile-use=${_forja_pgo_file} -DFORJA_PGO_MD5=${_forja_pgo_md5} -Wno-profile-instr-unprofiled -Wno-profile-instr-missing -Wbackend-plugin -mllvm -no-pgo-warn-mismatch-comdat-weak=false>")
   if(FORJA_LTO_ON) # 466: the parts of a busy function that never ran go to their own section, out of its way (ps4-love-style.cmake)
     target_link_options(vm_boot PRIVATE "SHELL:-mllvm -enable-split-machine-functions")
   endif()
@@ -433,11 +437,15 @@ else()
   message(STATUS "Forja SX2 reports: no channel (FORJA_REPORT_URL not set), reports are only kept on the console")
 endif()
 set_source_files_properties(ForjaReport.cpp PROPERTIES COMPILE_DEFINITIONS "FORJA_REPORT_HEX=\"${FORJA_REPORT_HEX}\"")
-set_source_files_properties(main.cpp ForjaSala.cpp ForjaLogros.cpp GameMenu.cpp PatchDownload.cpp PROPERTIES COMPILE_DEFINITIONS
+set_source_files_properties(main.cpp ForjaSala.cpp ForjaVolverSala.cpp ForjaLogros.cpp GameMenu.cpp PatchDownload.cpp PROPERTIES COMPILE_DEFINITIONS
   "FORJA_BUILD_NUMBER=${FORJA_BUILD_NUMBER};FORJA_VERSION_MAJOR=${FORJA_VERSION_MAJOR};FORJA_VERSION_MINOR=${FORJA_VERSION_MINOR};FORJA_LTO_ON=${FORJA_LTO_ON};FORJA_PGO_ON=${FORJA_PGO_ON};FORJA_BUILD_CASA=${FORJA_BUILD_CASA}")
 ps4_link_mesa(vm_boot)
 target_link_libraries(vm_boot PRIVATE glslang glslang-default-resource-limits ryml ps4_audio_resampler ps4_chd
+  opus # 680 in the app, the rooms' voice: the PS4 SDK's own libopus.a
   png jpeg webp z ${PCSX2_ROOT}/ps4/deps/prefix/lib/libzstd.a ${PCSX2_ROOT}/ps4/deps/prefix/lib/liblz4.a
   SceNet SceNetCtl SceHttp SceSsl
   SceAudioOut SceSysmodule SceSystemService SceUserService SceVideoOut ScePad pthread)
+# Forja SX2 1.16 (665 in the app): the program of the games' shortcuts, inside Forja's own as data.
+include(${CMAKE_CURRENT_LIST_DIR}/acceso_directo/acceso.cmake)
+forja_acceso_directo(vm_boot)
 ps4_add_eboot(vm_boot)

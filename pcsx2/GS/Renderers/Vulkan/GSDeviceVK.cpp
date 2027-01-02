@@ -77,6 +77,8 @@ extern "C" int g_forja_gs_shadow_on;
 #include <vector>
 #include "VMManager.h" // compilation 127: the disc's serial, for the game's list of effects
 #include <cctype>
+#include <cerrno>
+#include <fcntl.h> // 724 in the app: the list of effects goes to the disk from a helper thread
 #include <sys/stat.h>
 #include <unordered_set>
 #include "fmt/format.h"
@@ -1132,12 +1134,30 @@ bool GSDeviceVK::CreateCommandBuffers()
 			return false;
 		}
 		Vulkan::SetObjectName(m_device, resources.command_pool, "Frame Command Pool %u", frame_index);
+#if defined(PCSX2_PS4_VM_BOOT)
+		// 615 in the app: a pool for the uploads' command buffer alone (g_forja_gs_init_apart).
+		res = vkCreateCommandPool(m_device, &pool_info, nullptr, &resources.init_command_pool);
+		if (res != VK_SUCCESS)
+		{
+			LOG_VULKAN_ERROR(res, "vkCreateCommandPool failed: ");
+			return false;
+		}
+#endif
 
+#if defined(PCSX2_PS4_VM_BOOT)
+		VkCommandBufferAllocateInfo buffer_info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
+			resources.init_command_pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1u};
+		res = vkAllocateCommandBuffers(m_device, &buffer_info, &resources.command_buffers[0]);
+		buffer_info.commandPool = resources.command_pool;
+		if (res == VK_SUCCESS)
+			res = vkAllocateCommandBuffers(m_device, &buffer_info, &resources.command_buffers[1]);
+#else
 		VkCommandBufferAllocateInfo buffer_info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr,
 			resources.command_pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY,
 			static_cast<u32>(resources.command_buffers.size())};
 
 		res = vkAllocateCommandBuffers(m_device, &buffer_info, resources.command_buffers.data());
+#endif
 		if (res != VK_SUCCESS)
 		{
 			LOG_VULKAN_ERROR(res, "vkAllocateCommandBuffers failed: ");
@@ -1268,12 +1288,17 @@ VkRenderPass GSDeviceVK::GetRenderPassForRestarting(VkRenderPass pass)
 	return pass;
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+// 615 in the app, "Subidas sin esperar": the init buffer has a pool of its own, only the GS thread's, so an upload is recorded while the GS
+// recorder goes on with the draws. Before, each one waited for the whole queue to empty, as a pool is one thread's at a time: 3 out of 4 of the
+// GS thread's waits. The order does not change: this buffer goes before the draws' in the submission. vm-gs-espera-no: waits as before.
+std::atomic<bool> g_forja_gs_init_apart{true};
+#endif
+
 VkCommandBuffer GSDeviceVK::GetCurrentInitCommandBuffer()
 {
 #if defined(PCSX2_PS4_VM_BOOT)
-	// Forja SX2 (compilation 116): the init buffer comes from the same pool as the one the GS recorder writes, and a pool is
-	// one thread's at a time: wait for its queue.
-	if (ForjaVkRec::g_on)
+	if (ForjaVkRec::g_on && !g_forja_gs_init_apart.load(std::memory_order_relaxed))
 		ForjaVkRec::Drain();
 #endif
 	FrameResources& res = m_frame_resources[m_current_frame];
@@ -2489,6 +2514,9 @@ void GSDeviceVK::SubmitCommandBuffer(VKSwapChain* present_swap_chain)
 #ifdef ORBIS_VULKAN
 	if (orbis_refused)
 	{
+#if defined(PCSX2_PS4_VM_BOOT)
+		vkResetCommandPool(m_device, resources.init_command_pool, 0); // 615 in the app
+#endif
 		OrbisDropRefusedCommands(m_device, resources.command_pool, resources.command_buffers.data(),
 			resources.init_buffer_used);
 		resources.timestamp_written = false;
@@ -2916,6 +2944,10 @@ void GSDeviceVK::ActivateCommandBuffer(u32 index)
 	res = vkResetCommandPool(m_device, resources.command_pool, 0);
 	if (res != VK_SUCCESS)
 		LOG_VULKAN_ERROR(res, "vkResetCommandPool failed: ");
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (resources.init_buffer_used && (res = vkResetCommandPool(m_device, resources.init_command_pool, 0)) != VK_SUCCESS) // 615 in the app
+		LOG_VULKAN_ERROR(res, "vkResetCommandPool failed: ");
+#endif
 
 	// Enable commands to be recorded to the two buffers again.
 	VkCommandBufferBeginInfo begin_info = {
@@ -3707,6 +3739,10 @@ bool GSDeviceVK::HasSurface() const
 	return static_cast<bool>(m_swap_chain);
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+extern void ForjaWarmTranslator(); // 696 in the app: VKShaderCache.cpp
+#endif
+
 bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 {
 	if (!GSDevice::Create(vsync_mode, allow_present_throttle))
@@ -3833,6 +3869,9 @@ bool GSDeviceVK::Create(GSVSyncMode vsync_mode, bool allow_present_throttle)
 	InitializeState();
 #if defined(PCSX2_PS4)
 	Console.WriteLn("PS4 GS: device initialization complete");
+#if defined(PCSX2_PS4_VM_BOOT)
+	ForjaWarmTranslator(); // 696 in the app
+#endif
 	if (orbis_stage)
 		orbis_stage("Vulkan device ready (utility pipelines compiled)");
 #endif
@@ -3843,7 +3882,7 @@ void GSDeviceVK::Destroy()
 {
 	std::unique_lock lock(s_instance_mutex);
 #if defined(PCSX2_PS4)
-	ForjaEffectsSave(); // compilation 127: the game's list of effects, with this session's last ones
+	ForjaEffectsSave(true); // compilation 127: the game's list of effects, with this session's last ones
 	ForjaEffectsDeviceGone(); // compilation 138
 #endif
 
@@ -4797,6 +4836,10 @@ void GSDeviceVK::CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r,
 			ca.colorAttachment = 0;
 
 			const VkClearRect cr = {{{0, 0}, {static_cast<u32>(r.width()), static_cast<u32>(r.height())}}, 0u, 1u};
+#if defined(PCSX2_PS4_VM_BOOT)
+			if (ForjaVkRec::Copies()) // 616 in the app
+				return ForjaVkRec::QueueClearRect(m_current_command_buffer, ca, cr);
+#endif
 			vkCmdClearAttachments(GetCurrentCommandBuffer(), 1, &ca, 1, &cr);
 
 			return;
@@ -4851,6 +4894,11 @@ void GSDeviceVK::CopyRect(GSTexture* sTex, GSTexture* dTex, const GSVector4i& r,
 	dTexVK->TransitionToLayout(
 		(dTexVK == sTexVK) ? GSTextureVK::Layout::TransferSelf : GSTextureVK::Layout::TransferDst);
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::Copies()) // 616 in the app
+		ForjaVkRec::QueueCopyImage(m_current_command_buffer, sTexVK->GetImage(), sTexVK->GetVkLayout(), dTexVK->GetImage(), dTexVK->GetVkLayout(), ic);
+	else
+#endif
 	vkCmdCopyImage(GetCurrentCommandBuffer(), sTexVK->GetImage(), sTexVK->GetVkLayout(), dTexVK->GetImage(),
 		dTexVK->GetVkLayout(), 1, &ic);
 
@@ -8064,11 +8112,20 @@ void GSDeviceVK::DestroyResources()
 
 		if (resources.fence != VK_NULL_HANDLE)
 			vkDestroyFence(m_device, resources.fence, nullptr);
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (resources.command_buffers[1] != VK_NULL_HANDLE)
+			vkFreeCommandBuffers(m_device, resources.command_pool, 1, &resources.command_buffers[1]);
+		if (resources.command_buffers[0] != VK_NULL_HANDLE)
+			vkFreeCommandBuffers(m_device, resources.init_command_pool, 1, &resources.command_buffers[0]);
+		if (resources.init_command_pool != VK_NULL_HANDLE)
+			vkDestroyCommandPool(m_device, resources.init_command_pool, nullptr);
+#else
 		if (resources.command_buffers[0] != VK_NULL_HANDLE)
 		{
 			vkFreeCommandBuffers(m_device, resources.command_pool, static_cast<u32>(resources.command_buffers.size()),
 				resources.command_buffers.data());
 		}
+#endif
 		if (resources.command_pool != VK_NULL_HANDLE)
 			vkDestroyCommandPool(m_device, resources.command_pool, nullptr);
 	}
@@ -8270,6 +8327,7 @@ VkShaderModule GSDeviceVK::ForjaFundeFragmentShader(const GSHWDrawConfig::PSSele
 
 #if defined(PCSX2_PS4)
 extern u32 g_forja_pipelines_created; // ps4/core/GSRendererPS4.cpp, GS thread only
+extern unsigned g_forja_spirv_refused; // 636 in the app: ps4/compat/SpirvSafe.cpp
 extern u64 g_forja_pipeline_us; // compilation 127: the time making them (the hitch's line)
 #endif
 
@@ -8448,7 +8506,14 @@ VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p)
 		return it->second;
 	}
 
+#if defined(PCSX2_PS4)
+	const unsigned refused = g_forja_spirv_refused;
+#endif
 	VkPipeline pipeline = CreateTFXPipeline(p);
+#if defined(PCSX2_PS4)
+	if (g_forja_spirv_refused != refused)
+		Console.Error("Spare effect (636 in the app): it was the effect vs=%02x ps=%016" PRIx64 "_%016" PRIx64, p.vs.key, p.ps.key_hi, p.ps.key_lo);
+#endif
 	m_tfx_pipelines.emplace(p, pipeline);
 #if defined(ORBIS_VULKAN) || defined(PCSX2_PS4)
 	slot.sel = p;
@@ -8467,6 +8532,7 @@ VkPipeline GSDeviceVK::GetTFXPipeline(const PipelineSelector& p)
 extern u64 g_forja_effects_ahead_us; // ps4/core/GSRendererPS4.cpp, GS thread only
 extern std::atomic<bool> g_forja_effects_ahead; // main.cpp sets it from the game's row
 extern void ProbeLog(const char* format, ...);
+extern void ForjaSpirvCounts(); // 639 in the app: VKShaderCache.cpp
 
 namespace
 {
@@ -8501,16 +8567,19 @@ namespace
 	// (it makes one effect it won't use).
 	static constexpr size_t FORJA_EFFECT_SIZE = 32;
 	static constexpr u32 FORJA_EFFECT_SECOND = 7; // PSSelector::funde
-	static bool ForjaEffectWrite(const GSDeviceVK::PipelineSelector& p, FILE* f)
+	static void ForjaEffectAdd(const GSDeviceVK::PipelineSelector& p, std::vector<u8>& out)
 	{
-		if (std::fwrite(&p, FORJA_EFFECT_SIZE, 1, f) != 1)
-			return false;
+		const auto add = [&out](const GSDeviceVK::PipelineSelector& one) {
+			const u8* const bytes = reinterpret_cast<const u8*>(&one);
+			out.insert(out.end(), bytes, bytes + FORJA_EFFECT_SIZE);
+		};
+		add(p);
 		if (p.ps.funde == 0)
-			return true;
+			return;
 		GSDeviceVK::PipelineSelector second;
 		second.ps = p.ps2;
 		second.ps.funde = FORJA_EFFECT_SECOND;
-		return std::fwrite(&second, FORJA_EFFECT_SIZE, 1, f) == 1;
+		add(second);
 	}
 
 	static std::string ForjaEffectsPath(const std::string& serial)
@@ -8524,14 +8593,13 @@ namespace
 	// Compilation 128: the package's list (resources/efectos/<serial>.bin, made on Joseph's console), for every player's first session.
 	// Compilation 129: the settings center's copy (centro/efectos, fetched from the project's GitHub by ps4/vm/PatchDownload.cpp at the
 	// game's start) wins over the package's, as the factory profiles do: a list measured later reaches everyone without a new package.
-	static std::string ForjaEffectsFactoryPath(const std::string& serial)
+	// 726 in the app: the center's only wins when this version can use it. After an update it is still the version before's, from other effects'
+	// code, and the game began with no effect made ahead although the package had them (seen in four games, 2027-01-01).
+	static std::string ForjaEffectsFactoryPath(const std::string& serial, bool center)
 	{
 		const std::string mine = ForjaEffectsPath(serial);
 		const std::string name = mine.substr(mine.rfind('/') + 1);
-		const std::string center = Path::Combine(EmuFolders::DataRoot, "centro/efectos/" + name);
-		if (access(center.c_str(), F_OK) == 0)
-			return center;
-		return Path::Combine(EmuFolders::Resources, "efectos/" + name);
+		return center ? Path::Combine(EmuFolders::DataRoot, "centro/efectos/" + name) : Path::Combine(EmuFolders::Resources, "efectos/" + name);
 	}
 
 	// Reads a list into out (nothing when it is not one, or from other effects' code); says what it found.
@@ -8593,6 +8661,113 @@ namespace
 	{
 		return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
 	}
+
+	// 724 in the app, "Lista de efectos guardada aparte". In the middle of a game the list went to the disk from the GS thread, and making a
+	// file and giving it its name can wait for the console's disk: on a PS4 Pro 20 of 114 saves stopped the picture, 84 ms the usual one and
+	// 207 the worst (2027-01-01). Now the GS thread only makes the file's bytes, and a helper writes them (the helpers' cores, never the EE's
+	// or the GS's). One at a time: with one under way the next save waits for its turn, ~30 s later. /data/ForjaSX2/vm-efectos-guardar-aqui:
+	// from the GS thread, as before.
+	struct ForjaEffectsFile
+	{
+		std::string serial, path;
+		std::vector<u8> bytes; // the whole file
+		size_t effects = 0, made = 0;
+	};
+	static std::atomic<bool> s_fx_writing{false}; // the helper has a file; only the GS thread sets it, and only the helper clears it
+	static std::atomic<u32> s_fx_gs_us{0}; // what the save under way cost the GS thread
+
+	// To another name first: until the file is whole the last one stays. The helper's has a name of its own, so the two never write the same one.
+	static void ForjaEffectsWrite(const ForjaEffectsFile& file, bool helper)
+	{
+		const auto start = std::chrono::steady_clock::now();
+		mkdir("/data/ForjaSX2/cache", 0777);
+		mkdir(FORJA_EFFECTS_DIR, 0777);
+		const std::string part = file.path + (helper ? ".nuevo" : ".tmp");
+		// Not stdio: its list of open files is every thread's (177 in the app, ThreadAffinityPS4.cpp).
+		const int fd = open(part.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+		bool ok = fd >= 0;
+		for (size_t done = 0; ok && done < file.bytes.size();)
+		{
+			const ssize_t count = write(fd, file.bytes.data() + done, file.bytes.size() - done);
+			if (count < 0 && errno == EINTR)
+				continue;
+			ok = count > 0;
+			if (ok)
+				done += static_cast<size_t>(count);
+		}
+		// Whole on the disk before it takes the name, for a power cut. Only where nobody waits for it: it can take over 500 ms (537 in the app).
+		if (ok && helper)
+			fsync(fd);
+		if (fd >= 0)
+			ok = close(fd) == 0 && ok;
+		ok = ok && std::rename(part.c_str(), file.path.c_str()) == 0;
+		const int error = ok ? 0 : errno;
+		if (!ok)
+			unlink(part.c_str());
+		const double ms = ForjaMsSince(start);
+		if (ok && helper)
+			ProbeLog("Effects list saved: %s, %zu effects (%zu made in this session), %.1f ms on a helper, %.2f ms of the GS thread\n",
+				file.serial.c_str(), file.effects, file.made, ms, s_fx_gs_us.load(std::memory_order_relaxed) / 1000.0);
+		else if (ok)
+			ProbeLog("Effects list saved: %s, %zu effects (%zu made in this session), %.1f ms, all of the GS thread\n", file.serial.c_str(),
+				file.effects, file.made, ms);
+		else
+			ProbeLog("Effects list NOT saved: %s, %zu effects, error %d, %.1f ms %s\n", file.serial.c_str(), file.effects, error, ms,
+				helper ? "on a helper" : "of the GS thread");
+	}
+
+#if defined(PCSX2_PS4_VM_BOOT)
+	static bool ForjaEffectsWriteHere()
+	{
+		static const bool here = access("/data/ForjaSX2/vm-efectos-guardar-aqui", F_OK) == 0;
+		return here;
+	}
+
+	// False when the system gives no thread: then it is written here.
+	static bool ForjaEffectsHandOver(ForjaEffectsFile& file)
+	{
+		ForjaEffectsFile* const job = new ForjaEffectsFile(std::move(file));
+		s_fx_writing.store(true, std::memory_order_release);
+		pthread_t thread{};
+		pthread_attr_t attr;
+		int result = pthread_attr_init(&attr);
+		if (result == 0)
+		{
+			pthread_attr_setstacksize(&attr, 128 * 1024);
+			pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+			result = pthread_create(&thread, &attr, [](void* argument) -> void* {
+				PS4ThreadAffinity::PinCurrentThreadToHelpers("effects list writer");
+				{
+					const std::unique_ptr<ForjaEffectsFile> job(static_cast<ForjaEffectsFile*>(argument));
+					ForjaEffectsWrite(*job, true);
+				}
+				s_fx_writing.store(false, std::memory_order_release);
+				return nullptr;
+			}, job);
+			pthread_attr_destroy(&attr);
+		}
+		if (result == 0)
+			return true;
+		file = std::move(*job);
+		delete job;
+		s_fx_writing.store(false, std::memory_order_release);
+		Console.Error("Forja SX2: the effects list's writer could not start (error %d); written on the GS thread", result);
+		return false;
+	}
+#endif
+
+	// Until the helper's file is on the disk: the game's end, the device's, and before a list is read. Never for ever (a disk that doesn't answer):
+	// what comes after it is whole anyway, with the other name.
+	static void ForjaEffectsSettle()
+	{
+		if (!s_fx_writing.load(std::memory_order_acquire))
+			return;
+		const auto start = std::chrono::steady_clock::now();
+		while (s_fx_writing.load(std::memory_order_acquire) && ForjaMsSince(start) < 3000.0)
+			usleep(1000);
+		ProbeLog("Effects list: waited %.0f ms for the one under way%s\n", ForjaMsSince(start),
+			s_fx_writing.load(std::memory_order_acquire) ? ", not finished" : "");
+	}
 } // namespace
 
 void ForjaEffectsAheadTick()
@@ -8602,10 +8777,15 @@ void ForjaEffectsAheadTick()
 		static_cast<GSDeviceVK*>(dev)->ForjaEffectsTick();
 }
 
-void GSDeviceVK::ForjaEffectsSave()
+void GSDeviceVK::ForjaEffectsSave(bool last)
 {
 	if (s_fx.serial.empty())
 		return;
+	const auto start = std::chrono::steady_clock::now();
+	if (last)
+		ForjaEffectsSettle(); // this list is the newer one
+	else if (s_fx_writing.load(std::memory_order_acquire))
+		return; // 724 in the app: the next check takes these effects (saved_created stays as it was)
 	// This session's effects first, then the file's that it did not use, up to the cap.
 	// Compilation 138: in the order the game first used them in this game (m_forja_fx_order), so the next session makes first what the
 	// intro and the first menu need. Until the 137 they went in m_tfx_pipelines' order (an unordered_map: none), and the made-ahead
@@ -8627,13 +8807,6 @@ void GSDeviceVK::ForjaEffectsSave()
 	s_fx.saved_created = g_forja_pipelines_created;
 	if (out.empty())
 		return;
-	mkdir("/data/ForjaSX2/cache", 0777);
-	mkdir(FORJA_EFFECTS_DIR, 0777);
-	const std::string path = ForjaEffectsPath(s_fx.serial);
-	const std::string tmp = path + ".tmp";
-	FILE* f = std::fopen(tmp.c_str(), "wb");
-	if (!f)
-		return;
 	u32 places = 0; // 579 in the app: an effect of two passes takes two
 	for (size_t i = 0; i < out.size(); i++)
 	{
@@ -8646,14 +8819,26 @@ void GSDeviceVK::ForjaEffectsSave()
 		places = with;
 	}
 	const ForjaEffectsHeader header = {FORJA_EFFECTS_MAGIC, 1u, ForjaEffectsCode(m_tfx_source), places, 0u};
-	bool ok = std::fwrite(&header, sizeof(header), 1, f) == 1;
+	ForjaEffectsFile file;
+	file.serial = s_fx.serial;
+	file.path = ForjaEffectsPath(s_fx.serial);
+	file.effects = out.size();
+	file.made = m_tfx_pipelines.size();
+	file.bytes.reserve(sizeof(header) + places * FORJA_EFFECT_SIZE);
+	file.bytes.assign(reinterpret_cast<const u8*>(&header), reinterpret_cast<const u8*>(&header) + sizeof(header));
 	for (const PipelineSelector& p : out)
-		ok = ok && ForjaEffectWrite(p, f);
-	std::fclose(f);
-	if (ok && std::rename(tmp.c_str(), path.c_str()) == 0)
-		ProbeLog("Effects list saved: %s, %zu effects (%zu made in this session)\n", s_fx.serial.c_str(), out.size(), m_tfx_pipelines.size());
-	else
-		std::remove(tmp.c_str());
+		ForjaEffectAdd(p, file.bytes);
+#if defined(PCSX2_PS4_VM_BOOT)
+	// 724 in the app. The cost with the thread's start: the helper reads it when its file is done (at worst, without the start).
+	const auto cost = [&start]() { s_fx_gs_us.store(static_cast<u32>(ForjaMsSince(start) * 1000.0), std::memory_order_relaxed); };
+	cost();
+	if (!last && !ForjaEffectsWriteHere() && ForjaEffectsHandOver(file))
+	{
+		cost();
+		return;
+	}
+#endif
+	ForjaEffectsWrite(file, false);
 }
 
 // Compilation 138: from Destroy. ForjaEffectsTick tells a new device by its address, and a device made right after the last one often
@@ -8661,6 +8846,7 @@ void GSDeviceVK::ForjaEffectsSave()
 void GSDeviceVK::ForjaEffectsDeviceGone()
 {
 	s_fx.device = nullptr;
+	ForjaEffectsSettle(); // 724 in the app: with no game any more there was nothing to save, and its last list may still be on its way
 }
 
 void GSDeviceVK::ForjaEffectsTick()
@@ -8678,6 +8864,10 @@ void GSDeviceVK::ForjaEffectsTick()
 		s_fx.ahead_ms = s_fx.longest_ms = 0.0;
 		s_fx.ahead_logged = false;
 		s_fx.saved_created = g_forja_pipelines_created;
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (ForjaEffectsWriteHere()) // 724 in the app: the marker is looked for now, not in the middle of a game
+			ProbeLog("Effects list: saved from the GS thread (vm-efectos-guardar-aqui)\n");
+#endif
 	}
 
 	// About once a second: which game runs.
@@ -8686,7 +8876,7 @@ void GSDeviceVK::ForjaEffectsTick()
 		const std::string serial = VMManager::HasValidVM() ? VMManager::GetDiscSerial() : std::string();
 		if (serial != s_fx.serial)
 		{
-			ForjaEffectsSave(); // the last game's (nothing when there was none)
+			ForjaEffectsSave(true); // the last game's (nothing when there was none)
 			s_fx.serial = serial;
 			m_forja_fx_order.clear(); // compilation 138
 			m_forja_fx_used.clear();
@@ -8706,10 +8896,12 @@ void GSDeviceVK::ForjaEffectsTick()
 			if (!serial.empty())
 			{
 				// Compilation 128: the player's list, then the package's for what it lacks.
+				ForjaEffectsSettle(); // 724 in the app
 				const u64 code = ForjaEffectsCode(m_tfx_source);
 				const char* mine = ForjaEffectsRead(ForjaEffectsPath(serial), code, s_fx.list);
 				std::vector<PipelineSelector> factory;
-				const char* theirs = ForjaEffectsRead(ForjaEffectsFactoryPath(serial), code, factory);
+				const char* const center = ForjaEffectsRead(ForjaEffectsFactoryPath(serial, true), code, factory);
+				const char* const theirs = factory.empty() ? ForjaEffectsRead(ForjaEffectsFactoryPath(serial, false), code, factory) : "not needed";
 				size_t added = 0;
 				if (!factory.empty())
 				{
@@ -8723,15 +8915,15 @@ void GSDeviceVK::ForjaEffectsTick()
 						}
 					}
 				}
-				ProbeLog("Effects list: %s, %zu effects (the player's: %s; the package's: %s, %zu added); made ahead: %s\n", serial.c_str(),
-					s_fx.list.size(), mine, theirs, added, g_forja_effects_ahead.load(std::memory_order_relaxed) ? "yes" : "no (the row is off)");
+				ProbeLog("Effects list: %s, %zu effects (the player's: %s; the center's: %s; the package's: %s, %zu added); made ahead: %s\n", serial.c_str(),
+					s_fx.list.size(), mine, center, theirs, added, g_forja_effects_ahead.load(std::memory_order_relaxed) ? "yes" : "no (the row is off)");
 			}
 		}
 	}
 
 	// New effects in the game: the list is saved at most every ~30 s.
 	if (s_fx.vsyncs % 1800 == 0 && g_forja_pipelines_created != s_fx.saved_created)
-		ForjaEffectsSave();
+		ForjaEffectsSave(false);
 
 	if (!g_forja_effects_ahead.load(std::memory_order_relaxed) || s_fx.next >= s_fx.list.size())
 		return;
@@ -8764,6 +8956,7 @@ void GSDeviceVK::ForjaEffectsTick()
 		s_fx.ahead_logged = true;
 		ProbeLog("Effects made ahead: %s, %u of the list's %zu in %.0f ms (the longest %.1f ms), %u were made already\n",
 			s_fx.serial.c_str(), s_fx.made, s_fx.list.size(), s_fx.ahead_ms, s_fx.longest_ms, s_fx.had);
+		ForjaSpirvCounts();
 	}
 }
 #endif
@@ -8867,9 +9060,9 @@ void GSDeviceVK::ForjaCreateTextureSets()
 
 // The set with these textures (the null one where there is none: all of them ready to be read), made if need be. VK_NULL_HANDLE: push them.
 __fi VkDescriptorSet GSDeviceVK::ForjaTextureSet(GSTextureVK* tex, VkSampler sampler, GSTextureVK* pal, GSTextureVK* tex2, VkSampler sampler2,
-	GSTextureVK* pal2)
+	GSTextureVK* pal2, GSTextureVK* target)
 {
-	const ForjaVkSets::Key key = {tex->ForjaId(), pal->ForjaId(), tex2->ForjaId(), pal2->ForjaId(), sampler, sampler2};
+	const ForjaVkSets::Key key = {tex->ForjaId(), pal->ForjaId(), tex2->ForjaId(), pal2->ForjaId(), sampler, sampler2, target ? target->ForjaId() : 0};
 	if (const ForjaVkSets::Entry& e = ForjaVkSets::Find(key); e.key.tex != 0) [[likely]]
 	{
 		ForjaVkSets::Used(GetCurrentFenceCounter());
@@ -8886,10 +9079,11 @@ __fi VkDescriptorSet GSDeviceVK::ForjaTextureSet(GSTextureVK* tex, VkSampler sam
 	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_PALETTE, pal->GetView(), pal->GetVkLayout());
 	for (const u32 i : {TFX_TEXTURE_RT, TFX_TEXTURE_DEPTH})
 	{
+		const GSTextureVK* const read = target && i == TFX_TEXTURE_RT ? target : none; // 685 in the app
 		if (input)
-			dsub.AddInputAttachmentDescriptorWrite(set, i, none->GetView(), VK_IMAGE_LAYOUT_GENERAL);
+			dsub.AddInputAttachmentDescriptorWrite(set, i, read->GetView(), VK_IMAGE_LAYOUT_GENERAL);
 		else
-			dsub.AddImageDescriptorWrite(set, i, none->GetView(), none->GetVkLayout());
+			dsub.AddImageDescriptorWrite(set, i, read->GetView(), read->GetVkLayout());
 	}
 	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_PRIMID, none->GetView(), none->GetVkLayout());
 	dsub.AddImageDescriptorWrite(set, TFX_TEXTURE_RT_ROV, none->GetView(), none->GetVkLayout(), true);

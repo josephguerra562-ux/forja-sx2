@@ -93,6 +93,7 @@ public:
 		VkDescriptorSet set;
 		VkSampler sampler;
 		u32 pal, gen;
+		u32 target; // 685 in the app: ForjaVkSets::Key's
 	};
 	ForjaLastSet m_forja_last_set = {};
 

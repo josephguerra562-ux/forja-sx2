@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include "SIO/Sio.h"
+#include "ForjaPunto.h"
 
 #include "SIO/SioTypes.h"
 #include "SIO/Memcard/MemoryCardProtocol.h"
@@ -147,7 +148,7 @@ void MemcardBusy::SetBusy()
 
 bool MemcardBusy::IsBusy()
 {
-	return (currentBusyTicks.load(std::memory_order_acquire) > 0);
+	return !ForjaPunto::g_con_tarjeta && currentBusyTicks.load(std::memory_order_acquire) > 0; // 676 in the app
 }
 
 bool MemcardBusy::WritingNow()

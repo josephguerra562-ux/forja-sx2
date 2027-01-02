@@ -5,6 +5,13 @@
 #if defined(PCSX2_PS4)
 #include "ForjaVifThread.h" // 195 in the app, "VIF en su hilo"
 #include "ForjaSinEE.h" // 411 in the app: g_espera_gif
+// 620 and 621 in the app, at the end of the file
+#include "CDVD/CDVD.h"
+#include "Counters.h"
+#include "IopHw.h"
+#include "IopMem.h"
+#include "R3000A.h"
+#include "VUmicro.h"
 #endif
 #include "GS.h"
 #include "Gif_Unit.h"
@@ -876,3 +883,109 @@ bool SaveStateBase::gifDmaFreeze()
 
 	return IsOkay();
 }
+
+#if defined(PCSX2_PS4)
+extern void ProbeLog(const char* format, ...);
+
+// 620 in the app, "Espera sin fin del VIF1". Batman Begins (SLES-53387, 2026-12-30): after its first movie the VIF1 stood for good in a FLUSHA that
+// waits for the GIF (VGW), with the GIF's DMA over and nothing left to wake it: PATH3's last packet had no end (or its end came unseen). On a PS2 such
+// a wait has no end either. With the VIF1 in it and nothing at all due for the VIF1 or the GIF during a whole second of the PS2 (then 10 refreshes, once
+// the game showed it), what was left open is dropped, as a reset of the GIF does (Gif_Unit::Reset, "Eragon"), and the VIF1 looks again. Nothing else is
+// touched: a game that never stops this way runs the same, bit by bit. vm-gif-rescate-no turns it off.
+std::atomic<bool> g_forja_gif_rescate{true};
+std::atomic<u32> g_forja_gif_rescates{0};
+
+void ForjaGifRescate() // each refresh, from the EE's thread (Counters.cpp, VSyncStart)
+{
+	static u32 s_quieto = 0, s_veces = 0, s_cuadro = 0;
+	static u32 s_visto[6] = {};
+	if (static_cast<u32>(g_FrameCount) < s_cuadro) // another game: before the way out below, that is taken nearly always
+	{
+		s_veces = s_quieto = 0;
+		std::memset(s_visto, 0, sizeof(s_visto));
+	}
+	s_cuadro = g_FrameCount;
+	if (!vif1Regs.stat.VGW) [[likely]]
+	{
+		s_quieto = 0;
+		return;
+	}
+	constexpr u32 due = (1u << DMAC_VIF1) | (1u << DMAC_GIF) | (1u << DMAC_MFIFO_VIF) | (1u << DMAC_MFIFO_GIF) | (1u << DMAC_GIF_UNIT) | (1u << VIF_VU1_FINISH);
+	Gif_Path& p2 = gifUnit.gifPath[GIF_PATH_2];
+	Gif_Path& p3 = gifUnit.gifPath[GIF_PATH_3];
+	const u32 ahora[6] = {vif1ch.madr, vif1ch.qwc, vif1Regs.code, p2.curSize, p3.curSize, g_orbis_gif_fake.count[GIF_PATH_1]};
+	if (!g_forja_gif_rescate.load(std::memory_order_relaxed) || !vif1ch.chcr.STR || !vif1ch.chcr.DIR || (cpuRegs.interrupt & due) || vif1.waitforvu ||
+		gifch.chcr.STR || gif_fifo.fifoSize || !gifUnit.CanDoGif() || !dmacRegs.ctrl.DMAE || (psHu8(DMAC_ENABLER + 2) & 1) ||
+		std::memcmp(ahora, s_visto, sizeof(ahora)) != 0)
+	{
+		std::memcpy(s_visto, ahora, sizeof(ahora));
+		s_quieto = 0;
+		return;
+	}
+	if (++s_quieto < (s_veces ? 10u : 60u))
+		return;
+	s_quieto = 0;
+	const int open = gifUnit.checkPaths(1, 1, 1);
+	if (s_veces++ < 8)
+		ProbeLog("GIF wait without end (620): VIF1 code=%08x madr=%08x qwc=%x, paths open=%d (P2 state %d, %u bytes; P3 state %d, %u bytes, tag %d nloop %u) apath=%u; let go\n",
+			vif1Regs.code, vif1ch.madr, vif1ch.qwc, open, p2.state, p2.curSize - p2.curOffset, p3.state, p3.curSize - p3.curOffset, p3.gifTag.isValid ? 1 : 0,
+			p3.gifTag.nLoop, static_cast<u32>(gifRegs.stat.APATH));
+	g_forja_gif_rescates.fetch_add(1, std::memory_order_relaxed);
+	if (open & 2)
+		p2.Reset(true);
+	if (open & 4)
+		p3.Reset(true);
+	gifRegs.stat.APATH = 0;
+	gifRegs.stat.OPH = 0;
+	gifRegs.stat.IP3 = 0;
+	g_forja_gif_quieto.is = 0; // 606 in the app: the GIF was moved without Execute
+	if (open & 1)
+		gifUnit.Execute(false, true); // the VU1's packets that were behind
+	if (!(cpuRegs.interrupt & (1 << DMAC_VIF1)))
+		CPU_INT(DMAC_VIF1, 1);
+}
+
+// 621 in the app: the rest of what a game that stopped was waiting for, for the log and the report. The two lines of the 540 said "FLUSHA, waiting for the
+// GIF" (Batman Begins) and nothing of why, nor what the EE was asking for in its loop. Numbers only, read as they are from the watch's thread. Of the
+// game, the 16 instructions of its loop and four quadwords of its lists: never the kernel's nor the BIOS's.
+void ForjaEscribirParada()
+{
+	const Gif_Path& p1 = gifUnit.gifPath[GIF_PATH_1];
+	const Gif_Path& p2 = gifUnit.gifPath[GIF_PATH_2];
+	const Gif_Path& p3 = gifUnit.gifPath[GIF_PATH_3];
+	ProbeLog("Stopped (621): GIF P1 open=%u state=%d; P2 state=%d left=%u; P3 state=%d left=%u packet=%u tag=%d flg=%u eop=%u nloop=%u of %u regs=%u; signal=%d fifo=%u last=%d; "
+			 "DMA madr=%08x qwc=%x tadr=%08x asr=%08x/%08x; let go (620)=%u\n",
+		g_orbis_gif_fake.count[GIF_PATH_1], p1.state, p2.state, p2.curSize - p2.curOffset, p3.state, p3.curSize - p3.curOffset, p3.gsPack.size,
+		p3.gifTag.isValid ? 1 : 0, static_cast<u32>(p3.gifTag.tag.FLG), static_cast<u32>(p3.gifTag.tag.EOP), p3.gifTag.nLoop, static_cast<u32>(p3.gifTag.tag.NLOOP),
+		p3.gifTag.nRegs, gifUnit.gsSIGNAL.queued ? 1 : 0, gif_fifo.fifoSize, gif.gspath3done ? 1 : 0, gifch.madr, gifch.qwc, gifch.tadr, gifch.asr0, gifch.asr1,
+		g_forja_gif_rescates.load(std::memory_order_relaxed));
+	ProbeLog("Stopped (621): VIF1 cmd=%02x pass=%d done=%d inprogress=%x stalled=%d/%d waitvu=%d irq=%d; due ee=%08x stalled=%08x iop=%08x; INTC %08x/%08x DMAC stat=%08x "
+			 "ctrl=%08x pcr=%08x enable=%08x; GS csr=%08x imr=%08x; VPU=%08x\n",
+		vif1.cmd & 0xff, vif1.pass, vif1.done ? 1 : 0, vif1.inprogress, vif1.vifstalled.enabled ? 1 : 0, static_cast<int>(vif1.vifstalled.value), vif1.waitforvu ? 1 : 0,
+		vif1.irq, cpuRegs.interrupt, cpuRegs.dmastall, psxRegs.interrupt, psHu32(INTC_STAT), psHu32(INTC_MASK), psHu32(DMAC_STAT), psHu32(DMAC_CTRL), psHu32(DMAC_PCR),
+		psHu32(DMAC_ENABLER), CSRreg._u32, GSIMR._u32, vuRegs[0].VI[REG_VPU_STAT].UL);
+	ProbeLog("Stopped (621): DMA VIF0=%08x IPU0=%08x IPU1=%08x SIF0=%08x/%x SIF1=%08x/%x SPR0=%08x SPR1=%08x; SBUS %08x %08x %08x %08x; IOP i=%08x/%08x ictrl=%x; "
+			 "disc cmd=%02x ready=%02x error=%02x intr=%02x status=%02x sector=%u left=%d reading=%d wait_dma=%d fast=%d\n",
+		vif0ch.chcr._u32, ipu0ch.chcr._u32, ipu1ch.chcr._u32, sif0ch.chcr._u32, sif0ch.qwc, sif1ch.chcr._u32, sif1ch.qwc, spr0ch.chcr._u32, spr1ch.chcr._u32,
+		psHu32(SBUS_F200), psHu32(SBUS_F210), psHu32(SBUS_F220), psHu32(SBUS_F230), psxHu32(0x1070), psxHu32(0x1074), psxHu32(0x1078), cdvd.nCommand, cdvd.Ready,
+		cdvd.Error, cdvd.IntrStat, cdvd.Status, cdvd.CurrentSector, cdvd.SectorCnt, cdvd.Reading, cdvd.WaitingDMA, EmuConfig.Speedhacks.fastCDVD ? 1 : 0);
+	if (!eeMem)
+		return;
+	const auto words = [](const char* what, u32 at, u32 count) {
+		at &= 0x1ffffff0u;
+		if (at < 0x100000 || at + count * 4 > 0x2000000) // the game's own memory only
+			return;
+		char text[16 * 9 + 1] = {};
+		for (u32 i = 0; i < std::min(count, 16u); i++)
+			std::snprintf(text + i * 9, 10, " %08x", *reinterpret_cast<const u32*>(eeMem->Main + at + i * 4));
+		ProbeLog("Stopped (621): %s %08x:%s\n", what, at, text);
+	};
+	char text[32 * 9 + 1] = {};
+	for (u32 i = 0; i < 32; i++)
+		std::snprintf(text + i * 9, 10, " %08x", cpuRegs.GPR.r[i].UL[0]);
+	ProbeLog("Stopped (621): EE pc=%08x epc=%08x registers:%s\n", cpuRegs.pc, cpuRegs.CP0.n.EPC, text);
+	words("EE loop", cpuRegs.pc, 16);
+	words("VIF1 list", vif1ch.madr, 8);
+	words("GIF list", gifch.tadr - 16, 8);
+}
+#endif

@@ -59,6 +59,7 @@ extern bool SaveState_ZipToDisk(
 	const char* filename, Error* error);
 extern bool SaveState_ReadScreenshot(const std::string& filename, u32* out_width, u32* out_height, std::vector<u32>* out_pixels);
 extern bool SaveState_UnzipFromDisk(const std::string& filename, Error* error);
+extern bool SaveState_ForjaRevisa(const std::vector<u8>& file, Error* error); // 670 in the app (ForjaPunto.h): every part is there once and with its size
 
 // --------------------------------------------------------------------------------------
 //  SaveStateBase class
@@ -121,6 +122,11 @@ public:
 		// overwritten when loading
 		u32 count = static_cast<u32>(q.size());
 		Freeze(count);
+		if (IsLoading() && count > (m_memory.size() - m_idx) / sizeof(T)) // 671 in the app: more than what the file has left
+		{
+			m_error = true;
+			return;
+		}
 
 		// have to use a temp array, because deque doesn't have a contiguous block of memory
 		std::unique_ptr<T[]> temp;
@@ -150,6 +156,11 @@ public:
 		// overwritten when loading
 		u32 length = static_cast<u32>(s.length());
 		Freeze(length);
+		if (IsLoading() && length > m_memory.size() - m_idx) // 671 in the app
+		{
+			m_error = true;
+			return;
+		}
 
 		if (IsLoading())
 			s.resize(length);

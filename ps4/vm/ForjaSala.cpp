@@ -4,11 +4,20 @@
 #include "ForjaSala.h"
 
 #include "CoverDownload.h"
+#include "ForjaEnvio.h"
 #include "ForjaLaboratorio.h"
+#include "ForjaImportar.h"
 #include "ForjaLang.h"
+#include "ForjaTarjeta.h"
+#include "ForjaVolver.h"
 #include "UPnPPS4.h"
 
 #include "DEV9/AdapterUtils.h"
+#include "ForjaGameProfile.h"
+#include "ForjaParejo.h"
+#include "Config.h"
+#include "common/Path.h"
+#include "INISettingsInterface.h"
 #include "ps2/BiosTools.h"
 #include "ps4/core/ThreadAffinityPS4.h"
 
@@ -23,6 +32,7 @@
 #include <pthread.h>
 #include <sys/stat.h>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 
 extern void ProbeLog(const char* format, ...);
@@ -83,6 +93,8 @@ namespace ForjaSala
 	static constexpr const char* kDonde = "https://raw.githubusercontent.com/josephguerra562-ux/forja-sx2/main/ps4/online/salas.txt";
 	static constexpr const char* kMio = "/data/ForjaSX2/en-linea.ini";
 	static ForjaAbiertas::Mio s_mio; // the library's thread
+	static std::atomic<bool> s_avisos{true}; // 646 in the app: its copy for the menu's drawing
+	static bool s_cortos = true, s_sin_avisos = false; // 645 and 646: without their files
 	static std::unique_ptr<PS4CoverHttp::Session> s_sesion; // the one of that server
 
 	static bool Pedir(const std::string& url, const std::string* post, int& http, std::string& cuerpo, size_t maximo)
@@ -123,19 +135,183 @@ namespace ForjaSala
 		if (!s_mio.guardado && !ForjaAbiertas::GuardarMio(kMio, s_mio)) // the same number from the first day
 			ProbeLog("En linea: %s could not be written\n", kMio);
 		g_forja_bios_sister = s_mio.hermana;
+		s_avisos = s_mio.avisos;
+		s_cortos = access("/data/ForjaSX2/vm-salas-corto-no", F_OK) != 0;
+		s_sin_avisos = access("/data/ForjaSX2/vm-salas-aviso-no", F_OK) == 0;
 		ForjaAbiertas::Ganchos g;
 		g.pedir = Pedir;
 		g.soltar = [] { s_sesion.reset(); };
 		g.registro = [](const char* line) { ProbeLog("%s\n", line); };
 		g.hilo = [] {
 			pthread_setname_np(pthread_self(), "Forja salas");
-			PS4ThreadAffinity::PinCurrentThreadToHelpers("salas abiertas");
+			PS4ThreadAffinity::PinCurrentThreadToSpareTime("salas abiertas"); // 646 in the app: it asks with a game running too
 		};
 		g.de_prueba = DePrueba;
+		g.bios = MisBios;
+		g.avisadas = "/data/ForjaSX2/salas-avisadas.txt";
 		g.vuelta = [](const std::string& codigo) {
 			ProbeLog("En linea: a guest asks to be called: %s\n", ForjaEnLinea::Vuelta(codigo) ? "calling" : "not of this room");
 		};
 		ForjaAbiertas::Preparar(g, kDonde);
+	}
+
+	// 653 in the app: the card that this player has in the first slot for that game; empty: none.
+	static std::string CualTarjeta(const std::string& serie, uint32_t crc)
+	{
+		std::string cual = "Mcd001.ps2";
+		bool puesta = true;
+		INISettingsInterface suyos(ForjaGameProfile::PlayerPath(serie, crc));
+		if (suyos.Load())
+		{
+			suyos.GetStringValue("MemoryCards", "Slot1_Filename", &cual);
+			suyos.GetBoolValue("MemoryCards", "Slot1_Enable", &puesta);
+		}
+		return puesta ? cual : std::string();
+	}
+
+	constexpr const char* kPuntoAjeno = "/data/ForjaSX2/sala-punto-recibido.p2s"; // 672 in the app
+	static std::string s_mi_punto, s_punto;
+
+	static bool LeePunto(std::vector<uint8_t>& datos)
+	{
+		std::FILE* const f = s_mi_punto.empty() ? nullptr : std::fopen(s_mi_punto.c_str(), "rb");
+		if (!f)
+			return false;
+		std::fseek(f, 0, SEEK_END);
+		const long n = std::ftell(f);
+		std::fseek(f, 0, SEEK_SET);
+		bool bien = n > 0 && static_cast<size_t>(n) <= ForjaEnvio::Tope(ForjaEnvio::Tipo::Estado);
+		if (bien)
+		{
+			datos.resize(static_cast<size_t>(n));
+			bien = std::fread(datos.data(), 1, datos.size(), f) == datos.size();
+		}
+		std::fclose(f);
+		return bien;
+	}
+
+	static bool Piezas(const ForjaEnLinea::Juego& juego, std::vector<ForjaEnvio::Pieza>& piezas)
+	{
+		const Vista v = ForjaEnLinea::Ver();
+		ForjaEnvio::Pieza una;
+		una.nombre = "tarjeta"; // its file's name is this player's
+		if (v.con_tarjeta && ForjaTarjeta::Lee(CualTarjeta(juego.serie, juego.crc), una.datos))
+			piezas.push_back(std::move(una));
+		if (v.con_punto)
+		{
+			una = {ForjaEnvio::Tipo::Estado, "punto", {}};
+			if (!LeePunto(una.datos))
+				return false;
+			piezas.push_back(std::move(una));
+		}
+		return !piezas.empty();
+	}
+
+	static bool GuardaPunto(const std::vector<uint8_t>& datos)
+	{
+		std::FILE* const f = std::fopen(kPuntoAjeno, "wb");
+		bool bien = f && std::fwrite(datos.data(), 1, datos.size(), f) == datos.size();
+		if (f)
+			bien &= std::fclose(f) == 0;
+		if (!bien)
+			unlink(kPuntoAjeno);
+		return bien;
+	}
+
+	void MiPunto(const std::string& archivo) { s_mi_punto = archivo; }
+	const std::string& Punto() { return s_punto; }
+
+	void OlvidaPunto()
+	{
+		if (s_punto == kPuntoAjeno)
+			unlink(kPuntoAjeno);
+		s_punto.clear();
+	}
+
+	static std::string s_mia_de_invitado; // 677 in the app: this guest's copy: of which game, and of what day
+
+	static std::string DeQueDia(const std::string& titulo, uint32_t fecha)
+	{
+		const std::time_t t = fecha ? static_cast<std::time_t>(fecha) : std::time(nullptr);
+		std::tm local{};
+		localtime_r(&t, &local);
+		char dia[16];
+		std::strftime(dia, sizeof(dia), "%d-%m-%Y", &local);
+		return titulo.substr(0, 40) + " " + dia;
+	}
+
+	bool TarjetaDeVuelta(const std::vector<uint8_t>& imagen)
+	{
+		const std::string serie = s_mia_de_invitado.substr(0, s_mia_de_invitado.find('\n'));
+		return !s_mia_de_invitado.empty() && ForjaTarjeta::DelInvitado(serie, imagen, s_mia_de_invitado.substr(serie.size() + 1)) == ForjaParejo::g_tarjeta;
+	}
+
+	std::string Tarjeta(const std::string& serie, uint32_t crc, const std::string& titulo)
+	{
+		ForjaEnvio::Paquete paquete;
+		s_punto.clear();
+		const std::string cual = DeQueDia(titulo, ForjaEnLinea::Ver().fecha);
+		s_mia_de_invitado = serie + "\n" + cual;
+		if (ForjaEnLinea::Ver().vuelvo) // 676 in the app: the host's comes with the match's point, once the game is open
+		{
+			mkdir(ForjaImportar::CardsFolder, 0777);
+			mkdir(ForjaTarjeta::kCarpeta, 0777);
+			return ForjaEnLinea::Ver().con_tarjeta ? ForjaTarjeta::DeInvitado(serie, cual) : std::string();
+		}
+		if (!ForjaEnLinea::Reparto(paquete))
+		{
+			ProbeLog("Card in linea: this match has none\n");
+			return {};
+		}
+		std::string copia;
+		std::vector<ForjaEnvio::Pieza> piezas;
+		const Vista v = ForjaEnLinea::Ver();
+		if (v.anfitrion)
+		{
+			for (const ForjaEnvio::Ficha& f : paquete.fichas)
+				if (f.tipo == static_cast<uint8_t>(ForjaEnvio::Tipo::Tarjeta))
+					copia = ForjaTarjeta::DelAnfitrion(CualTarjeta(serie, crc), serie, f.suma);
+				else
+					s_punto = s_mi_punto;
+		}
+		else if (ForjaEnvio::Abre(std::move(paquete), piezas))
+		{
+			for (const ForjaEnvio::Pieza& p : piezas)
+				if (p.tipo == ForjaEnvio::Tipo::Tarjeta)
+					copia = ForjaTarjeta::DelInvitado(serie, p.datos, cual);
+				else if (GuardaPunto(p.datos))
+					s_punto = kPuntoAjeno;
+		}
+		if (v.con_tarjeta)
+			ProbeLog("Card in linea: %s\n", copia.empty() ? "it could not be written here" : copia.c_str());
+		if (v.con_punto)
+			ProbeLog("Punto comun (672 in the app): %s\n", s_punto.empty() ? "it could not be written here" : s_punto.c_str());
+		return copia;
+	}
+
+	void DevuelveTarjeta(bool cerrada)
+	{
+		using ForjaTarjeta::Vuelta;
+		// Without 677 nothing is put in the card while the game is open: then what was saved goes in whole, as in 652
+		const Vuelta vuelta = ForjaTarjeta::Devuelve(cerrada || access(ForjaVolver::kApagado, F_OK) == 0);
+		if (vuelta != Vuelta::Aparte && vuelta != Vuelta::AMedias && vuelta != Vuelta::Fallo)
+			return;
+		if (std::FILE* const f = std::fopen("/data/ForjaSX2/ultimo-error.txt", "w"))
+		{
+			std::fprintf(f, "forja-en-linea:%s\n", vuelta == Vuelta::Fallo ?
+				ForjaLang::T("Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez") :
+				vuelta == Vuelta::AMedias ? ForjaLang::T("Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida") :
+				ForjaLang::T("Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida"));
+			std::fclose(f);
+		}
+	}
+
+	std::string AlQuedarSolo(const Vista& v)
+	{
+		if (ForjaParejo::g_tarjeta.empty())
+			return ForjaLang::T("No hay memory card: lo que juegues ahora no se guarda.");
+		return v.anfitrion ? ForjaLang::T("Lo que guardes sigue yendo a tu memory card.") :
+		                     ForjaLang::T("Lo que guardes queda en una copia aparte: la verás en Importar una partida.");
 	}
 
 	void Preparar(void (*frenar)(uint32_t), bool (*esperando)(uint32_t, int))
@@ -151,6 +327,12 @@ namespace ForjaSala
 		g.hilo = [] {
 			pthread_setname_np(pthread_self(), "Forja en linea");
 			PS4ThreadAffinity::PinCurrentThreadToHelpers("en linea");
+		};
+		if (access("/data/ForjaSX2/vm-linea-tarjeta-no", F_OK) != 0) // 653 in the app
+			g.piezas = Piezas;
+		g.piezas_vuelta = [](const ForjaEnLinea::Juego&, std::vector<ForjaEnvio::Pieza>& piezas) { // 675 in the app
+			const std::string& tarjeta = ForjaParejo::g_tarjeta;
+			return ForjaVolver::PiezasPunto(ForjaVolver::kPunto, tarjeta.empty() ? tarjeta : Path::Combine(EmuFolders::MemoryCards, tarjeta), piezas);
 		};
 		ForjaEnLinea::Preparar(g);
 		PrepararAbiertas();
@@ -188,6 +370,14 @@ namespace ForjaSala
 	}
 
 	void BiosDeSiempre() { g_forja_bios_room.clear(); }
+
+	bool UnaBios(const std::string& archivo, ForjaAbiertas::MiBios& bios)
+	{
+		if (archivo.empty() || archivo.find('/') != std::string::npos)
+			return false;
+		bios.archivo = Path::Combine(EmuFolders::Bios, archivo);
+		return ForjaBiosLook(bios.suma, bios.nombre, bios.archivo);
+	}
 
 	bool MiCasa(int usuario, ForjaEnLinea::Casa& casa, const ForjaAbiertas::MiBios* con)
 	{
@@ -295,6 +485,64 @@ namespace ForjaSala
 		}
 	}
 
+	bool HayCortos() { return s_cortos; }
+
+	void Invitar(const Vista& v, bool abierta)
+	{
+		if (!s_cortos || !v.anfitrion)
+			return;
+		const bool espera = v.estado == ForjaEnLinea::Estado::Sala && !v.solo_casa; // of a code that is only good at home, the server can't say anything
+		ForjaAbiertas::Invitar(espera ? v.codigo : std::string(), abierta);
+	}
+
+	std::string PorQueCorto(ForjaAbiertas::Fallo fallo)
+	{
+		using ForjaAbiertas::Fallo;
+		using ForjaLang::T;
+		switch (fallo)
+		{
+			case Fallo::NoEsta: return T("Ese código no existe o la sala ya se cerró. Revisa las letras");
+			case Fallo::Despacio: return T("Demasiados intentos seguidos: espera unos minutos");
+			default: return T("El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala");
+		}
+	}
+
+	bool ConAvisos() { return s_avisos; }
+
+	bool PonAvisos(bool si)
+	{
+		s_avisos = s_mio.avisos = si;
+		return ForjaAbiertas::GuardarMio(kMio, s_mio);
+	}
+
+	void Avisar(std::vector<ForjaAbiertas::MiJuego>&& juegos)
+	{
+		if (s_sin_avisos || !s_avisos || juegos.empty())
+		{
+			ForjaAbiertas::Avisar(false);
+			return;
+		}
+		MirarBios();
+		ForjaAbiertas::Yo yo;
+		yo.compilacion = FORJA_BUILD_NUMBER;
+		yo.juegos = std::move(juegos);
+		ForjaAbiertas::Avisar(true, yo);
+	}
+
+	bool DiAviso(bool jugando)
+	{
+		using ForjaLang::F;
+		using ForjaLang::TF;
+		ForjaAbiertas::Aviso a;
+		if (!ForjaAbiertas::VerAviso(a))
+			return false;
+		const std::string quien = EnPantalla(a.nombre), donde = jugando ? ForjaLang::T("L3+R3 para ver la lista") : ForjaLang::T("Entra en En línea > Salas abiertas");
+		ForjaNotify((a.cuantas > 1 ? F(TF("Abrieron %d salas de juegos que tienes"), a.cuantas) :
+						F(TF("%s abrió una sala de %s"), quien.empty() ? "?" : quien.c_str(), a.titulo.c_str())) + ". " + donde,
+			"new open rooms of games that are here");
+		return true;
+	}
+
 	std::string PorQue(const Vista& v)
 	{
 		using ForjaLang::F;
@@ -320,6 +568,8 @@ namespace ForjaSala
 			}
 			case Motivo::OtroDisco: return F(TF("La copia del juego de %s es distinta: usen todos el mismo archivo."), quien.c_str());
 			case Motivo::OtraMemoria: return F(TF("El juego de %s abrió en otro modo de memoria. Reinicien Forja y prueben otra vez."), quien.c_str());
+			case Motivo::SinPunto: return T("No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.");
+			case Motivo::OtraTarjeta: return T("La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.");
 			case Motivo::OtroIdioma: return F(TF("El juego de %s quedó en otro idioma."), quien.c_str());
 			case Motivo::TardoMucho: return F(TF("%s tardó demasiado en abrir el juego."), quien.c_str());
 			case Motivo::TeSacaron: return T("Quien creó la sala te sacó.");

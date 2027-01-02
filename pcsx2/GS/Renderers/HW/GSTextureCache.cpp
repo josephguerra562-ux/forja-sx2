@@ -497,7 +497,9 @@ GSVector4i GSTextureCache::TranslateAlignedRectByPage(u32 tbp, u32 tebp, u32 tbw
 				// The width is mismatched to the page.
 				if (!is_invalidation && GSConfig.UserHacks_TextureInsideRt < GSTextureInRtMode::MergeTargets)
 				{
-					DevCon.Warning("Uneven pages mess up sbp %x dbp %x spgw %d dpgw %d src fmt %d dst fmt %d src_rect %d, %d, %d, %d draw %lld", sbp, tbp, src_pgw, dst_pgw, spsm, tpsm, in_rect.x, in_rect.y, in_rect.z, in_rect.w, GSState::s_n);
+					static u32 told = 0; // in the app: 30 a second in Shadow of the Colossus, and the report's log held nothing else
+					if (told++ < 4)
+						DevCon.Warning("Uneven pages mess up sbp %x dbp %x spgw %d dpgw %d src fmt %d dst fmt %d src_rect %d, %d, %d, %d draw %lld", sbp, tbp, src_pgw, dst_pgw, spsm, tpsm, in_rect.x, in_rect.y, in_rect.z, in_rect.w, GSState::s_n);
 					return GSVector4i::zero();
 				}
 
@@ -640,7 +642,9 @@ GSVector4i GSTextureCache::TranslateAlignedRectByPage(u32 tbp, u32 tebp, u32 tbw
 				// Results won't be square, if it's not invalidation, it's a texture, which is problematic to translate, so let's not (FIFA 2005).
 				if (!is_invalidation)
 				{
-					DevCon.Warning("Uneven pages mess up sbp %x dbp %x spgw %d dpgw %d", sbp, tbp, src_pgw, dst_pgw);
+					static u32 told = 0; // in the app: 30 a second in Shadow of the Colossus, and the report's log held nothing else
+					if (told++ < 4)
+						DevCon.Warning("Uneven pages mess up sbp %x dbp %x spgw %d dpgw %d", sbp, tbp, src_pgw, dst_pgw);
 					return GSVector4i::zero();
 				}
 
@@ -7565,6 +7569,13 @@ void GSTextureCache::AgeHashCache()
 	constexpr u32 MAX_HASH_CACHE_SIZE = 800;
 	constexpr u32 MAX_HASH_CACHE_AGE = 30;
 
+	// 715 in the app: every fourth vsync, not at each one (every texture in it was looked at, all over the memory, to add one to its age), unless it has
+	// grown well past its size. What is in it is found by its contents: the picture doesn't change, a texture nobody uses is let go 3 vsyncs later.
+	m_forja_hash_vsyncs++;
+	if (m_forja_hash_vsyncs < 4 && m_hash_cache.size() <= MAX_HASH_CACHE_SIZE + 200)
+		return;
+	const u32 vsyncs = std::exchange(m_forja_hash_vsyncs, 0);
+
 	bool might_need_cache_purge = (m_hash_cache.size() > MAX_HASH_CACHE_SIZE);
 	if (might_need_cache_purge)
 		s_hash_cache_purge_list.clear();
@@ -7578,7 +7589,7 @@ void GSTextureCache::AgeHashCache()
 			continue;
 		}
 
-		if (++e.age > MAX_HASH_CACHE_AGE)
+		if ((e.age += vsyncs) > MAX_HASH_CACHE_AGE)
 		{
 			it = RemoveFromHashCache(it);
 			continue;
@@ -9129,7 +9140,12 @@ void GSTextureCache::InjectHashCacheTexture(const HashCacheKey& key, GSTexture* 
 	{
 		// We must've got evicted before we finished loading. No matter, add it in there anyway;
 		// if it's not used again, it'll get tossed out later.
+#ifdef PCSX2_PS4
+		// 625 in the app: nobody has it yet, so nobody counts. With the 1 that PCSX2 puts here nothing ever took it away again.
+		const HashCacheEntry entry{tex, 0u, 0u, alpha_minmax, true, true};
+#else
 		const HashCacheEntry entry{tex, 1u, 0u, alpha_minmax, true, true};
+#endif
 		m_hash_cache.emplace(key, entry);
 		return;
 	}

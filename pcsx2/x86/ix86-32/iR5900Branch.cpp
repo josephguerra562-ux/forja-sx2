@@ -119,7 +119,7 @@ static void recSetBranchL(int ltz)
 // register caches of the jump for that side.
 static void recBEQ_const()
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo;
 
 	if (g_cpuConstRegs[_Rs_].SD[0] == g_cpuConstRegs[_Rt_].SD[0])
@@ -134,7 +134,7 @@ static void recBEQ_const()
 
 static void recBEQ_process(int process)
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (_Rs_ == _Rt_)
@@ -193,7 +193,7 @@ void recBEQ()
 //// BNE
 static void recBNE_const()
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo;
 
 	if (g_cpuConstRegs[_Rs_].SD[0] != g_cpuConstRegs[_Rt_].SD[0])
@@ -208,7 +208,7 @@ static void recBNE_const()
 
 static void recBNE_process(int process)
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (_Rs_ == _Rt_)
@@ -264,7 +264,7 @@ void recBNE()
 //// BEQL
 static void recBEQL_const()
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	if (g_cpuConstRegs[_Rs_].SD[0] == g_cpuConstRegs[_Rt_].SD[0])
 	{
 		u32 branchTo = ((s32)_Imm_ * 4) + pc;
@@ -281,7 +281,7 @@ static void recBEQL_const()
 
 static void recBEQL_process(int process)
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 	recSetBranchEQ(0, process);
 	ForjaTraceSnapshot(bpc);
@@ -314,7 +314,7 @@ void recBEQL()
 //// BNEL
 static void recBNEL_const()
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	if (g_cpuConstRegs[_Rs_].SD[0] != g_cpuConstRegs[_Rt_].SD[0])
 	{
 		u32 branchTo = ((s32)_Imm_ * 4) + pc;
@@ -331,7 +331,7 @@ static void recBNEL_const()
 
 static void recBNEL_process(int process)
 {
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (ForjaTraceKept(bpc))
@@ -574,7 +574,7 @@ void recBLEZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLEZ);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -631,7 +631,7 @@ void recBGTZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGTZ);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -688,7 +688,7 @@ void recBLTZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLTZ);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -738,7 +738,7 @@ void recBGEZ()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGEZ);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 216 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 216 in the app
 	u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -789,7 +789,7 @@ void recBLTZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLTZL);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -831,7 +831,7 @@ void recBGEZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGEZL);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -879,7 +879,7 @@ void recBLEZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BLEZL);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))
@@ -927,7 +927,7 @@ void recBGTZL()
 {
 	EE::Profiler.EmitOp(eeOpcode::BGTZL);
 
-	const u32 bpc = g_forja_branch_pc = pc - 4; // 217 in the app
+	const u32 bpc = g_forja_branch_pc = g_forja_salto_pc = pc - 4; // 217 in the app
 	const u32 branchTo = ((s32)_Imm_ * 4) + pc;
 
 	if (GPR_IS_CONST1(_Rs_))

@@ -17,6 +17,12 @@
 
 // Forja SX2 (compilation 132): "Saltos rápidos del VU1" (microVU_Branch.inl, normJumpCompile), set by ps4/vm/main.cpp from the game's row.
 std::atomic<bool> g_forja_vu_jump_inline{false};
+// 610-614 in the app (microVU_Forja.inl), on unless ps4/vm/main.cpp finds their marker at the game's start.
+std::atomic<bool> g_forja_vu1_addr2{true}; // 610, "Direcciones en dos pasos", vm-vu1-direcciones-no
+std::atomic<bool> g_forja_vu1_minmax_int{true}; // 611, "MAX y MINI con enteros", vm-vu1-maxmin-no
+std::atomic<bool> g_forja_vu1_lanes{true}; // 612, "Carriles en su sitio", vm-vu1-carriles-no
+std::atomic<bool> g_forja_vu1_block_end{true}; // 613, "Bloques más cortos", vm-vu1-bloques-cortos-no
+std::atomic<bool> g_forja_vu1_clip{true}; // 614, "CLIP y producto vectorial cortos", vm-vu1-clip-corto-no
 // 445 in the app: a VU1 program with the T bit in it was translated in this run (ForjaSinEE.cpp). It never goes back.
 std::atomic<bool> g_forja_vu1_bit_t{false};
 
@@ -65,6 +71,8 @@ void mVUreset(microVU& mVU, bool resetReserve)
 	mVUGenerateWaitMTVU(mVU);
 	mVUGenerateCopyPipelineState(mVU);
 	mVUGenerateCompareState(mVU);
+	if (mVU.index)
+		ForjaGenerateEarlyExit(mVU); // 613 in the app
 
 	mVU.regs().nextBlockCycles = 0;
 	memset(&mVU.prog.lpState, 0, sizeof(mVU.prog.lpState));

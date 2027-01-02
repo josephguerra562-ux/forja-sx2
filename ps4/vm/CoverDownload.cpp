@@ -27,6 +27,8 @@ extern "C" int CoverHttpAutoRedirect(int, int) __asm__("sceHttpSetAutoRedirect")
 extern "C" int CoverHttpHeaderMaxSize(int, size_t) __asm__("sceHttpSetResponseHeaderMaxSize");
 // Forja SX2 (compilation 50): a response's headers, for the Location of a redirect followed by hand.
 extern "C" int CoverHttpAllResponseHeaders(int, char**, size_t*) __asm__("sceHttpGetAllResponseHeaders");
+// Forja SX2 (630 in the app): why a secure connection wasn't made. The bits are sceHttpsEnableOption's: 0x08 and 0x10, a certificate out of its dates.
+extern "C" int CoverHttpsSslError(int, int*, unsigned int*) __asm__("sceHttpsGetSslError");
 
 namespace
 {
@@ -252,6 +254,8 @@ void PS4CoverHttp::Session::Close()
 bool PS4CoverHttp::Session::Ask(const std::string& url, const std::string* post, int& http, std::vector<unsigned char>& body, size_t max_bytes)
 {
 	http = 0;
+	m_error = 0;
+	m_bad_date = false;
 	body.clear();
 	const size_t host = url.find("://");
 	const int context = HttpContext();
@@ -300,12 +304,20 @@ bool PS4CoverHttp::Session::Ask(const std::string& url, const std::string* post,
 			result = sceHttpGetStatusCode(request, &http);
 		if (result < 0)
 		{
+			int number = 0;
+			unsigned int detail = 0;
 			if (request >= 0)
+			{
+				if (origin.starts_with("https") && !kept && CoverHttpsSslError(request, &number, &detail) < 0)
+					detail = 0;
 				sceHttpDeleteRequest(request);
+			}
 			Close();
 			if (kept)
 				continue;
-			ProbeLog("Native HTTPS session: no answer=%#x\n", static_cast<unsigned>(result));
+			m_error = result;
+			m_bad_date = (detail & 0x18) != 0;
+			ProbeLog("Native HTTPS session: no answer=%#x (secure connection: %#x, %#x)\n", static_cast<unsigned>(result), static_cast<unsigned>(number), detail);
 			return false;
 		}
 		std::array<unsigned char, 16384> buffer{};

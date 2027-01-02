@@ -29,6 +29,59 @@ namespace ForjaGsPhase
 		std::atomic<int> phase{Other};
 	};
 	inline Now now;
+
+	// 716 in the app: what "Transfer" is made of for the back of "GS en dos hilos" (it was 38 % of Battlefield 2's with no name), and the front's whole
+	// thread. Read by the same meter ("GS back transfer", "GS front split"); plain stores on a line of each thread's own.
+	enum Step : int
+	{
+		StepPacket = 0, // taking a packet out, its registers
+		StepDraw, // a draw's packet into the renderer's state, before and after GSRendererHW::Draw
+		StepCopy, // a draw's vertices and indices to the renderer's own buffers, or each part of a run with two slots to its own
+		StepClut, // palettes
+		StepCache, // an upload: which textures and targets it makes stale
+		StepNoted, // an upload: its blocks' names, or only written down for later (590)
+		StepWritten, // an upload: its bytes into the GS memory
+		StepMove, // GS memory to GS memory
+		StepFunde, // the draws of "Juntar siempre" (579), which don't go through GSRendererHW::Draw: these are drawing, not state
+		StepCount
+	};
+	enum Front : int
+	{
+		FrontWork = 0, // nothing queued by the EE or the VU1 (or the front isn't running)
+		FrontTags, // GIF tags, registers and vertices
+		FrontDraw, // a draw's packet
+		FrontUpload, // an upload's bytes: read, named and copied
+		FrontRoom, // no room in the queues: the back is behind
+		FrontVU, // waiting for the VU1's packet
+		FrontCount
+	};
+	inline Now step;
+	inline Now front;
+	class FrontScope
+	{
+		const int m_previous;
+
+	public:
+		explicit FrontScope(Front part)
+			: m_previous(front.phase.load(std::memory_order_relaxed))
+		{
+			front.phase.store(part, std::memory_order_relaxed);
+		}
+		~FrontScope() { front.phase.store(m_previous, std::memory_order_relaxed); }
+		FrontScope(const FrontScope&) = delete;
+		FrontScope& operator=(const FrontScope&) = delete;
+	};
+	inline void StepIs(Step s) { step.phase.store(s, std::memory_order_relaxed); }
+	struct CopyScope
+	{
+		CopyScope() { StepIs(StepCopy); }
+		~CopyScope() { StepIs(StepDraw); }
+	};
+	struct FundeScope
+	{
+		FundeScope() { StepIs(StepFunde); }
+		~FundeScope() { StepIs(StepDraw); }
+	};
 	static_assert(static_cast<int>(VSync) == static_cast<int>(ForjaGsTime::VSync) && static_cast<int>(Transfer) == static_cast<int>(ForjaGsTime::Gif));
 	class Scope
 	{

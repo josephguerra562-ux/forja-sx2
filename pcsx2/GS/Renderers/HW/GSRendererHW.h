@@ -453,6 +453,9 @@ public:
 		u32 fm, zm;
 		int decal_fix;
 		bool no_rt, no_ds, rt_no, can_expand, depth_always, rt_scaled_pre;
+		bool overlap; // 685 in the app: the key says whether the triangles overlap
+		bool bare; // 686 in the app: without a texture, or it isn't used (687): src is null
+		bool by_area; // 688 in the app: it was asked whether it paints a palette, and that depends on where it is: always the long look
 		u64 not_kept; // 334 in the app: which conditions keep it from being kept (ForjaGsRepeat::kNotKept)
 	};
 	struct alignas(64) ForjaRepSlot // a kept draw
@@ -465,6 +468,9 @@ public:
 		bool no_rt, no_ds, rt_no, can_expand;
 		bool checked; // some hit of it was already compared: the first one always is, whenever it comes
 		bool own_level; // 579 in the app: ps.manual_lod: LODParams.w is the draw's
+		bool reads_target; // 685 in the app: its shader reads the target: one barrier before it
+		bool bare; // 686 in the app: without a texture
+		bool nothing; // 687 in the app: DrawPrims left it: neither colour nor depth to write
 		u16 conf, vs, ps; // 579: its configuration, from the topology on (ForjaRepTable's pools)
 		u16 ps2; // ... and the constants its second alpha pass goes with (ps without one)
 		u32 made[3]; // conf's, vs's and ps's own numbers (ForjaKeptPool::Made)
@@ -644,7 +650,7 @@ public:
 	bool ForjaRepNothingUnder(const GSOffset& off);
 	void ForjaRepFast(const ForjaRepSlot& s, const ForjaRepNow& n, const TextureMinMaxResult* tmm);
 	void ForjaRepAreas(float rtscale, const GSVector2i& rtsize, GSVector4i& scissor, GSVector4i& area);
-	void ForjaRepAlphas(GSTextureCache::Target* rt, GSTextureCache::Target* ds);
+	void ForjaRepAlphas(GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool nothing = false);
 	u64 ForjaRepXyz() const;
 	void ForjaRepTimed();
 	void ForjaRepPend(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* src, u32 fm, u32 zm, bool no_rt,
@@ -652,11 +658,13 @@ public:
 	void ForjaRepPrims(GSTextureCache::Target* rt, GSTextureCache::Target* ds);
 	void ForjaRepAfterSetup(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex, float rtscale,
 		float texscale, float sx, float sy, bool no_rt);
+	void ForjaRepNothing(GSTextureCache::Target* rt, GSTextureCache::Target* ds, GSTextureCache::Source* tex);
+	void ForjaRepKeep(const GSTextureCache::Target* rt, bool reads_target, bool nothing);
 	int ForjaRepCompare(const ForjaRepSlot& s, const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds,
 		GSTextureCache::Source* tex);
 	bool ForjaRepValidSame(const GSTextureCache::Target* rt, const GSTextureCache::Target* ds) const;
 	bool ForjaRepAreaSame() const;
-	bool ForjaRepAlphaSame(const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds);
+	bool ForjaRepAlphaSame(const ForjaRepNow& n, GSTextureCache::Target* rt, GSTextureCache::Target* ds, bool nothing = false);
 	void ForjaRepMismatch(int diff, bool lost);
 	void ForjaRepForget();
 	void ForjaRepCommit();

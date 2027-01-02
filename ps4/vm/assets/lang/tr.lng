@@ -292,8 +292,41 @@ tr: değişiklikleriniz var: X siler
 es: ya está de fábrica
 tr: zaten fabrika ayarında
 
+es: Crear acceso directo
+tr: Kısayol oluştur
+
+es: Creando el acceso directo...
+tr: Kısayol oluşturuluyor...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: Bekle: diğer kısayol hâlâ oluşturuluyor.
+
+es: No se pudo crear el acceso directo: %s
+tr: Kısayol oluşturulamadı: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: Forja SX2'yi aç: oyun kendiliğinden başlar.
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: Bu kısayol bozuk. Sil ve Forja SX2'de yeniden oluştur.
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: Kısayol oluşturuldu: PS4 onu kuruyor, ana ekranda görünecek.
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: Kısayol /data/pkg içinde hazır. Forja'yı kapat ve bir güncelleme gibi GoldHEN ile kur.
+
+es: Abriendo %s...
+tr: %s açılıyor...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s artık PS4'te değil. Sildiysen kısayolunu da sil.
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: Birden çok dili olan oyunlar için. Değişmezse oyunda tek dil vardır ya da kendi menüsünde sorar
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: %130'un üstü modlar ve ev yapımı programlar içindir: PS4 çok daha fazla çalışır ve oyun yavaşlayabilir
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Bu oyunun ağır sahnelerinde PS2 CPU'sunun ne kadar düşebileceği
@@ -514,8 +547,8 @@ tr: Hazır
 es: No tiene el juego
 tr: Oyun onda yok
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: Oyun bütün konsollarda açılır. Hafıza kartı olmadan oynanır
+es: El juego se abre en todas las consolas
+tr: Oyun bütün konsollarda açılır
 
 es: Conexión buena: %d ms
 tr: Bağlantı iyi: %d ms
@@ -694,14 +727,44 @@ tr: PS2 DVD'si
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: Disk PS4'e kopyalanıyor. Kitaplıkta devam edebilirsin.
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □ kopyalamayı iptal eder. Bitene kadar diski çıkarma.
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: Disk algılandı. Oynamak için X · PS4'e kopyalamak için □.
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: Bir DVD tak ve yenilemek için Üçgen'e bas.
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: Bitene kadar diski çıkarma. Yarıda kesilirse kopyalama kaldığı yerden devam eder.
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: Bir PS2 DVD'si tak: kendiliğinden algılanır.
+
+es: No hay disco
+tr: Disk yok
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: Sürücü diski hazırlıyor: yarım dakika sürebilir.
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X: diskten oyna · □: kopyaya %u %% noktasından devam et
+
+es: Terminando la copia...
+tr: Kopyalama bitiriliyor...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: Sürücü diski okuyunca kopyalama kendiliğinden başlar.
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: Yer yok: bu disk %.1f GB tutuyor ve PS4'te %.1f GB boş.
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: Disk çıkarıldı. Yeniden tak ve □ düğmesine bas: kopyalama %u %% noktasından devam eder.
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: Sürücü bu diski daha fazla okuyamıyor. Temizle ve □ düğmesine bas: kopyalama %u %% noktasından devam eder.
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: %s kopyalanıyor: okunamayanlar yeniden deneniyor, %u sektör kaldı · □ şimdi bitir
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: %s kopyalanıyor: %u %% · disk burada çizik: atlanıyor, sonda yeniden denenecek · □ iptal
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: Bir kez kopyalanınca disk kopyasını açar: daha hızlı ve sürücü gürültüsü olmadan.
@@ -796,14 +859,8 @@ tr:  Kapak indiriliyor...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: Bu oyun fabrika ayarlarına döndü.
 
-es: Cancelando la copia...
-tr: Kopyalama iptal ediliyor...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: Bu disk zaten PS4'e kopyalı. Kopyayı oynamak için X.
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: Diski okumak için Üçgen'e, sonra kopyalamak için □'ye bas.
 
 es: Quitado de favoritos.
 tr: Favorilerden çıkarıldı.
@@ -1093,6 +1150,9 @@ tr: Görüntünün ekrandaki şekli. Bu oyun için kaydedilir
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: FPS, hız ve süreleri göster ya da gizle
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: %130'un üstü modlar ve ev yapımı programlar içindir: PS4 çok daha fazla çalışır ve oyun yavaşlayabilir. Olursa %100'e dön
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: Daha düşük % = PS4'te daha çok FPS (oyun kare kaybedebilir). Bu oyun için kaydedilir
 
@@ -1297,6 +1357,36 @@ tr: Bellek
 es: De memoria, parte %u de %u
 tr: Bellek, bölüm %u / %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: İndirilen hileler:  %u, ama oyunun başka bir sürümü için
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: Hileleri indir:  bu oyunun sendeki sürümü için yok
+
+es: Bajar otra vez los trucos de este juego
+tr: Bu oyunun hilelerini yeniden indir
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: Olanlar başka bir ülkenin sürümü için: sendekinde genelde bir şey yapmaz ve oyunu dondurabilir. Sendeki sürümün kodunu bulursan alttaki satıra yaz.
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: Yalnızca başka bir ülkenin sürümü için var ve sendekinde çalışmaz. Sendeki sürümün kodunu bulursan alttaki satıra yaz.
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: Daha önce indirdiklerin oyunun başka bir sürümü için olabilir ve bir şey yapmaz. X: Forja şimdi sendeki sürümünkileri arar.
+
+es: Todos los que no tienen nombre
+tr: Adı olmayanların hepsi
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: Başka bir ülkenin sürümü için: sendekinde bir şey yapmayabilir ya da oyunu dondurabilir
+
+es: De otra versión
+tr: Başka sürüm için
+
+es: De otra versión, parte %u de %u
+tr: Başka sürüm için, bölüm %u / %u
+
 es: Filtro VU1:  sin datos todavía
 tr: VU1 filtresi:  henüz veri yok
 
@@ -1378,17 +1468,29 @@ tr: : çizilmiyor. X geri getirir; Kare hepsini getirir
 es: . X lo apaga: mira qué deja de verse
 tr: . X kapatır: neyin kaybolduğuna bak
 
-es: Sí, precargadas
-tr: Evet, önceden yüklü
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: Doku paketleri yalnızca PS2 oyunları içindir
 
-es: Texturas HD:  < %s >
-tr: HD dokular:  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: Bu oyun için paket yok. FTP ile /data/ForjaSX2/textures/%s/replacements klasörüne kopyala ve bu menüyü yeniden aç
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: Paket bulundu (textures/%s/replacements). Önceden yükleme takılmayı önler ama daha çok bellek kullanır
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: %s klasörü var ama %u görüntüsünün hiçbiri işe yaramıyor: PCSX2 için bir paketten, PNG ya da DDS ve özgün adlarıyla olmalılar
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: Paket yok: FTP ile /data/ForjaSX2/textures/%s/replacements içine kopyala
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: %u görüntü bulundu: textures/%s. Kullanmak için X. Bellek harcar ve FPS düşürebilir
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: Paket PS4 belleğine tamamen sığmıyor: %u görüntü özgün oyundaki gibi kaldı. Daha hafif birini dene
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: %u görüntü bulundu, %u tanesi kullanımda. Her biri oyun onu ilk kez kullandığında gelir
+
+es: Paquete de texturas:  < %s >
+tr: Doku paketi:  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: Doku paketi belleğe tamamen sığmıyor: bazıları özgün oyundaki gibi kalır
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: Önerilen ayarlar:  GitHub'da aranıyor...
@@ -1462,6 +1564,30 @@ tr: Doku filtresi:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: Yumuşak pikselleri azaltır, ancak bulanık görünebilir. Normal, PS2'deki gibidir. Bu oyun için kaydedilir
 
+es: Líneas finas
+tr: İnce çizgiler
+
+es: Rejilla
+tr: Izgara
+
+es: Tubo de tele
+tr: Tüplü TV
+
+es: Bordes limpios
+tr: Temiz kenarlar
+
+es: Filtro de pantalla:  < %s >
+tr: Ekran filtresi:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: Eski televizyonlar gibi, renk ızgarasıyla. PS4'ten en çok isteyen budur: oyun yavaşlarsa İnce çizgiler'i dene
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: Görüntüyü AMD'nin yöntemiyle (FSR) büyütür: daha temiz kenarlar. PS4'ten biraz ister. Bu oyun için kaydedilir
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: Görüntü eski bir televizyondaki gibi olur. Biraz karartır: Parlaklık ile dengele. Bu oyun için kaydedilir
+
 es: Público por software:  este juego no lo usa
 tr: Yazılımla seyirci:  bu oyun kullanmıyor
 
@@ -1503,6 +1629,21 @@ tr: Bu PS4'teki oyuncular:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: Burada 3 veya 4 kişi oynamak için, izin veren oyunlarda: herkes kendi kolu ve kullanıcısıyla ya da misafir olarak girer. Otomatik, oyun açılırken 3 kol açıksa bunu etkinleştirir. Değişikliği görmesi için oyunu yeniden başlat
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: Genişletilmiş bellek (128 MB):  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: PS4'te şu an bunun için boş bellek yok ve oyun 32 MB ile sürüyor. Forja'yı kapat, yeniden aç ve tekrar dene
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: Oyunu yeniden başlatınca geçerli olur. Hafıza kartı kayıtları kalır; değişiklikten önceki durum kayıtları açılmaz
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: Açık. Böyle kaydedilen durumlar yalnızca bu açıkken açılır
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: Yalnızca bunu isteyen modlar için: PS2 belleği 32'den 128 MB'ye çıkar. Normal bir oyuna yararı yoktur ve PS4'ten yaklaşık 400 MB fazla kullanır
 
 es: %u de %u  ·  %u puntos
 tr: %u / %u  ·  %u puan
@@ -1858,14 +1999,191 @@ tr: Hafıza kartı yok: şimdi oynadıkların kaydedilmez.
 es: Esperando a %s... Círculo para salir
 tr: %s bekleniyor... Çıkmak için Daire
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: %s bekleniyor. L3+R3: bu kişi olmadan devam et
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s odana girdi. Başlamak için L3+R3
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s menüyü açtı. L3+R3: odadan çık ve tek başına devam et
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s girdi: odan doldu. Başlamak için L3+R3
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: %s bekleniyor. L3+R3: odadan çık ve tek başına devam et
+es: %s salió de tu sala
+tr: %s odandan çıktı
+
+es: Jugar en línea este juego
+tr: Bu oyunu çevrimiçi oyna
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X: bir oda oluştur ya da bir arkadaşınınkine gir, herkes kendi PS4'ünde. Onlar gelene kadar oynamaya devam edebilirsin
+
+es: Tu sala en línea:  %d de %d
+tr: Çevrimiçi odan:  %d / %d
+
+es: X: ver quién está y empezar
+tr: X: kimlerin olduğunu gör ve başla
+
+es: Esa sala ya no está en la lista
+tr: O oda artık listede değil
+
+es: Este juego es para un solo jugador
+tr: Bu oyun tek kişilik
+
+es: Crear una sala con código
+tr: Kodlu oda oluştur
+
+es: Crear una sala abierta para todos
+tr: Herkese açık oda oluştur
+
+es: Entrar en la sala de un amigo
+tr: Bir arkadaşının odasına gir
+
+es: Escribes su código. Este juego se cierra
+tr: Onun kodunu yazarsın. Bu oyun kapanır
+
+es: ¿Empezar la partida?
+tr: Maç başlasın mı?
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: Oyun kapanır ve herkes için en baştan başlar. Kaydetmediklerin kaybolur
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: Bu oyun kapanır. Kaydetmediklerin kaybolur
+
+es: Escribir el código
+tr: Kodu yaz
+
+es: Se juega sin memory card
+tr: Hafıza kartı olmadan oynanır
+
+es: El que te pasó quien creó la sala
+tr: Odayı oluşturanın sana verdiği kod
+
+es: Cerrar la sala
+tr: Odayı kapat
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: Girenler çıkar, sen kendi oyununda kalırsın
+
+es: Seguir jugando mientras llegan
+tr: Onlar gelene kadar oynamaya devam et
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: Oda açık kalır. Kimin girdiğini bir bildirim söyler
+
+es: EL JUEGO SIGUE
+tr: OYUN SÜRÜYOR
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: Çevrimiçiyken durum, hile, CPU ve yeniden başlatma yok: oyunu yalnız senin PS4'ünde değiştirirlerdi
+
+es: Seguir sin %s
+tr: %s olmadan devam et
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X: o kişi odadan çıkar, diğerleri oynamaya devam eder
+
+es: Dejar la sala y seguir solo
+tr: Odadan çık ve tek başına devam et
+
+es: X otra vez para salir de la sala
+tr: Odadan çıkmak için X'e tekrar bas
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s maçı açıyor... Çıkmak için Daire
+
+es: Seguir la partida
+tr: Oyuna devam et
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: O oyundan bağlantın koptu. X: oyun açılır ve diğerlerinin olduğu yerden girersin
+
+es: Volver a la partida
+tr: Oyuna geri dön
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X: odayı yeniden kurar ve herkes bıraktığınız yerden senin hafıza kartınla devam eder. Kodu onlara ver
+
+es: Círculo para salir
+tr: Çıkmak için Daire
+
+es: Círculo para seguir sin esperar
+tr: Beklemeden devam etmek için Daire
+
+es: El juego de esa partida no está en la biblioteca
+tr: O oyun kütüphanede yok
+
+es: Esa partida ya terminó
+tr: O oyun bitti
+
+es: Guardando la partida en línea...
+tr: Çevrimiçi oyun kaydediliyor...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: Oda yanıt vermiyor. Arkadaşların hâlâ oynuyorsa birazdan tekrar dene
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: Onlara dönmek için: L3+R3 > Oyuna geri dön
+
+es: Poniendo la partida igual en todas las consolas
+tr: Oyun bütün konsollarda aynı hale getiriliyor
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: Menüyü kapatabilirsin: oyun sürer, yanıt verdikleri an onlara dönersin
+
+es: Seguir
+tr: Devam et
+
+es: Todos la cargan y siguen desde ahí
+tr: Herkes onu yükler ve oradan devam eder
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X: odaya yeniden girersin, tam diğerlerinin olduğu yerden
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X: oynamaya devam edersin, o kişi istediği zaman dönebilir
+
+es: %s está volviendo a la partida: %d %%
+tr: %s oyuna dönüyor: %d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: %s bağlantısı koptu. Yeniden girebilir
+
+es: %s volvió a la partida
+tr: %s oyuna döndü
+
+es: Con %s
+tr: %s ile
+
+es: Donde la dejaron el %s
+tr: %s günü bıraktığınız yerden
+
+es: Seguir la partida del %s con %s
+tr: %s tarihli oyuna devam et: %s ile
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: %s ile oyunun kesildi. Dönmek için: Çevrimiçi > Oyuna geri dön
+
+es: Volviendo a la partida: %d %%
+tr: Oyuna dönülüyor: %d %%
+
+es: %s y %s
+tr: %s ve %s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: Oyun kaydederken Forja kapandı: hafıza kartında önceki kayıt var, sonuncusu Kayıt içe aktar bölümünde ayrı duruyor
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: Oda yeniden açıldı: kütüphaneye çık ve Çevrimiçi > Oyuna geri dön seç
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s menüyü açtı. Kapatınca maç devam eder
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: %s bekleniyor. Dönmezse menüden (L3+R3) beklemeden devam edebilirsin
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: Odanın maçı açılamadı. Yeniden oluştur
+
+es: Abriendo la partida en línea...
+tr: Çevrimiçi maç açılıyor...
 
 es: Prueba automática: paso %d de %d
 tr: Otomatik test: adım %d / %d
@@ -1911,6 +2229,33 @@ tr: Nerede görülüyor:  < seçilmedi >
 
 es: Dónde se ve:  < %s >
 tr: Nerede görülüyor:  < %s >
+
+es: No responde
+tr: Yanıt vermiyor
+
+es: Se mueve solo
+tr: Kendi kendine hareket ediyor
+
+es: Los botones están cambiados
+tr: Tuşlar karışık
+
+es: Responde tarde
+tr: Geç yanıt veriyor
+
+es: No vibra
+tr: Titremiyor
+
+es: El segundo mando no funciona
+tr: İkinci kol çalışmıyor
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: Koldaki sorun:  < seçilmedi >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: Sol/Sağ: kolda fark ettiğin sorun. Ölçümler bunu göremez: raporla birlikte gider
+
+es: Qué le pasa al mando:  < %s >
+tr: Koldaki sorun:  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: Sol/Sağ: hatanın ekranın hangi kısmında ya da hangi anda göründüğü. Bunu yalnızca sen görürsün: raporla gönderilir
@@ -2013,9 +2358,6 @@ tr: /data/ForjaSX2/roms içinde kopya oluşturulamadı (hata %d).
 
 es: Copia cancelada. No quedó nada a medias.
 tr: Kopyalama iptal edildi. Yarım kalan bir şey yok.
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: Disk çıkarıldı ya da sürücü okuyamadı: yarım kopya silindi.
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: PS4'te yer yok: %llu GB boş alan gerekli. Yarım kopya silindi.
@@ -2308,6 +2650,27 @@ tr: Kumanda tuşları:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: bu oyunda her tuşun ne yapacağını seç, örneğin X Daire olsun
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: Yön tuşları ve sol çubuğu değiştir:  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: Evet: yön tuşları sol çubuk gibi, çubuk da yön tuşları gibi çalışır. Bu oyun için kaydedilir. Tümü için: kitaplık > Emülatör ayarları
+
+es: Vibración:  < %s >
+tr: Titreşim:  < %s >
+
+es: Vibración:  < %d %% >
+tr: Titreşim:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: Oyun istediğinde kol titrer. Titremiyorsa oyunun seçeneklerine ve PS4 kol ayarlarına bak. Bu oyun için kaydedilir
+
+es: Vibración del mando
+tr: Kol titreşimi
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: Tüm oyunlarda, oyun istediğinde kolun ne kadar güçlü titreyeceği. Tek oyun için: oynarken L3+R3
+
 es: Brillo:  < %d %% >
 tr: Parlaklık:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: Açık odalar
 es: Tu nombre en línea
 tr: Çevrimiçi adın
 
+es: Cruceta y palanca cambiadas
+tr: Yön tuşları ve sol çubuğu değiştir
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: Başkalarının herkese açtığı odalar: hangi oyun gerekiyor, kaç kişi eksik ve girebilir misin. X ile kodsuz girersin
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: Tanımadıkların seni böyle görür. PS4 kullanıcı adın açık odalarda görünmez. Değiştirmek için X
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: Tüm oyunlarda yön tuşları sol çubuk gibi, çubuk da yön tuşları gibi çalışır. Tek oyun için: oynarken L3+R3
 
 es: Ver la lista
 tr: Listeyi gör
@@ -2490,3 +2859,423 @@ tr: Odayı kuran seni çıkardı.
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: Odadan çıktın: oyuna sahip olman gerekiyor.
+
+es: Tu contraseña (se ve al escribir)
+tr: Şifren (yazarken görünür)
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: RetroAchievements kullanıcı adını yaz, e-postanı değil
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: PS4'ün tarihi yanlış. Ayarlar > Tarih ve Saat bölümünden düzelt ve tekrar dene
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: Çok fazla deneme. Bir dakika bekle ve tekrar dene
+
+es: Ver la contraseña al escribirla
+tr: Yazarken şifreyi göster
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: Hayır seçiliyken noktalar görünür. Büyük harfleri ve simgeleri kontrol etmek için Evet yap
+
+es: Sin memory card
+tr: Hafıza kartı yok
+
+es: La tuya
+tr: Seninki
+
+es: La de %s
+tr: %s adlı oyuncununki
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: Hafıza kartın kullanılamadı: onsuz oynanır. Yeniden denemek için X
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: Onun kayıtlarıyla oynanır. Seninkine dokunulmaz
+
+es: Nadie carga ni guarda partidas
+tr: Kimse kayıt yükleyemez veya kaydedemez
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: Herkes senin kayıtlarınla oynar ve kaydettikleriniz onda kalır. Hafıza kartı olmadan oynamak için X
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: Kimse kayıt yükleyemez veya kaydedemez. Seninkini kullanmak için X
+
+es: El juego se abre en cuanto todos la tengan
+tr: Herkes alınca oyun açılır
+
+es: Pasando tu memory card a las otras consolas...
+tr: Hafıza kartın diğer konsollara gönderiliyor...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: %s adlı oyuncunun hafıza kartı alınıyor: %d %%
+
+es: Memory cards de jugar en línea
+tr: Çevrimiçi oyunun hafıza kartları
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: Girdiğin odalarınkiler: bir kaydı kendi kartına aktarabilirsin
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: Hafıza kartı bütün konsollarda aynı olmadı. Başka bir oda oluşturup yeniden deneyin.
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: Kaydettiklerin yine hafıza kartına gider.
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: Kaydettiklerin ayrı bir kopyada kalır: Kayıt içe aktar bölümünde bulursun.
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: Çevrimiçi kaydettikleriniz henüz hafıza kartında değil: PS4'te yer aç ve Forja'yı yeniden aç
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: Hafıza kartın oyun sırasında değişti: çevrimiçi kaydettikleriniz ayrı tutuldu, Kayıt içe aktar bölümünde
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: Odayı sen oluşturdun: çıkarsan herkes için biter.
+
+es: Los demás siguen sin ti.
+tr: Diğerleri sensiz devam eder.
+
+es: Todos juegan con tu memory card
+tr: Herkes senin hafıza kartınla oynar
+
+es: No queda nadie en la sala
+tr: Odada kimse kalmadı
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: Oyunun diğerlerine gönderiliyor: %d %%. Çıkmak için Daire
+
+es: Avisos de salas nuevas
+tr: Yeni oda bildirimleri
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: Sende olan bir oyun için biri oda açınca haber verir, kitaplıkta ya da oynarken. Forja kapalıyken hiçbir şey gelmez
+
+es: %s abrió una sala de %s
+tr: %s bir oda açtı: %s
+
+es: Abrieron %d salas de juegos que tienes
+tr: Sende olan oyunlar için %d oda açıldı
+
+es: L3+R3 para ver la lista
+tr: Listeyi görmek için L3+R3
+
+es: Entra en En línea > Salas abiertas
+tr: Çevrimiçi > Açık odalar bölümüne gir
+
+es: Salas abiertas para ti:  %d
+tr: Sana açık odalar:  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X: kitaplıkta gör ve gir
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: Oyun kapanır, kaydedilmeyenler kaybolur. Listeye gitmek için tekrar X
+
+es: Buscando la sala...
+tr: Oda aranıyor...
+
+es: No se encontró la sala
+tr: Oda bulunamadı
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: Bu kod yok ya da oda kapandı. Harfleri kontrol et
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: Kısa kod aranamadı. Arkadaşından odasında görünen uzun kodu iste
+
+es: Pidiendo el código...
+tr: Kod alınıyor...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: Şu an kısa kod yok: bunu ver, aynı işi görür
+
+es: Código largo
+tr: Uzun kod
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: Aynı işi görür: kısa olan çalışmazsa bunu ver
+
+es: Entrar en la sala de %s
+tr: %s odasına gir
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: Oyun kapanır ve kaydedilmeyenler kaybolur. Girmek için tekrar X
+
+es: Volver a oír su voz
+tr: Sesini yeniden duy
+
+es: No oír su voz
+tr: Sesini duyma
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: Odada kalır. Yalnızca senin duyduğun değişir
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: Artık herkes girebilir: mikrofonun kapatıldı
+
+es: X para sacar o silenciar a esta persona
+tr: Bu kişiyi çıkarmak veya susturmak için X
+
+es: X para volver a oír su voz
+tr: Sesini yeniden duymak için X
+
+es: X para no oír su voz
+tr: Sesini duymamak için X
+
+es: Silenciado
+tr: Susturuldu
+
+es: Hablando
+tr: Konuşuyor
+
+es: Micrófono
+tr: Mikrofon
+
+es: Volumen de las voces
+tr: Konuşma sesi düzeyi
+
+es: Sin micrófono
+tr: Mikrofon yok
+
+es: Con micrófono
+tr: Mikrofon açık
+
+es: No se pudo
+tr: Olmadı
+
+es: Sí, pero no hay ninguno
+tr: Evet, ama bağlı değil
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: Kapalı: açık bir odada seni tanımadığın kişiler duyar
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: Odadakilerle konuşmak için aç. Kulaklıkla daha iyi
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: PS4 mikrofonu kullandırmıyor (%08X). Diğerlerini duyabilirsin
+
+es: Conecta al mando unos audífonos con micrófono
+tr: Kontrolcüye mikrofonlu kulaklık tak
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: Sesin bir an kesildi: internet veya PS4 yetişemiyor
+
+es: PRENDIDO: te oye gente que no conoces
+tr: AÇIK: seni tanımadığın kişiler duyuyor
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: AÇIK: odadakiler seni duyuyor. Kulaklıkla yankı olmaz
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: Diğerlerini ne kadar yüksek duyduğun. Oyunun sesi değişmez
+
+es: Recibiendo la partida de %s: %d %%
+tr: %s adlı oyuncunun oyunu alınıyor: %d %%
+
+es: La partida empieza
+tr: Oyun başlar
+
+es: Desde donde vas
+tr: Kaldığın yerden
+
+es: Desde el principio
+tr: En baştan
+
+es: Desde donde va %s
+tr: %s adlı oyuncunun kaldığı yerden
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: Herkese açık odada oyun her zaman en baştan başlar
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: Herkes oyununa şu an kaldığın yerden devam eder. En baştan başlamak için X
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: Oyun bütün konsollarda sıfırdan başlar. Kaldığın yerden devam etmek için X
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: PS4 konsolun onun oyununu yükleyecek: yalnızca kodu veren kişiyi tanıyorsan devam et
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: Oyun kapanır ve bütün konsollarda kaldığın yerden açılır. Önce oyununun onlara gönderilmesi gerekir: bir dakika sürebilir
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: Genişletilmiş bellekle (128 MB) kaldığın yerden devam edilemez: en baştan başlamayı seç
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: Oyun kaldığı yerden devam ettirilemedi. Başka bir oda oluşturup en baştan başlayın.
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: Tam şu anda olmuyor: bir saniye daha oyna ve yeniden dene
+
+es: BIOS para jugar
+tr: Oyun için BIOS
+
+es: BIOS de tus salas
+tr: Odalarının BIOS'u
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: Oyunların açıldığı PS2. Kayıtların hepsiyle çalışır
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: Kurduğun odaların kullandığı: giren herkeste aynısı olmalı. Başkasının odasında Forja isteneni kendisi koyar
+
+es: La de jugar
+tr: Oyundaki
+
+es: Preguntar
+tr: Sor
+
+es: ¿Con qué BIOS juegan?
+tr: Hangi BIOS ile oynuyorsunuz?
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: Giren herkeste aynısı olmalı. Sormaması için: Çevrimiçi, Odalarının BIOS'u
+
+es: Tiempo de la PS2
+tr: PS2 süresi
+
+es: ¡Mejor marca!
+tr: Yeni rekor!
+
+es: Final
+tr: Bitiş
+
+es: Tramo %u de %u
+tr: Bölüm %u / %u
+
+es: Tramo %u
+tr: Bölüm %u
+
+es: Mejor marca
+tr: En iyi süre
+
+es: Suma de mejores tramos
+tr: En iyilerin toplamı
+
+es: Velocidad
+tr: Hız
+
+es: Abre el juego de nuevo para empezar limpio
+tr: Temiz başlangıç için oyunu yeniden aç
+
+es: Se cargó un estado
+tr: Bir durum yüklendi
+
+es: Trucos o parches
+tr: Hile veya yama
+
+es: CPU distinta de la PS2
+tr: İşlemci PS2'den farklı
+
+es: Cuadros saltados o generados
+tr: Atlanan veya üretilen kare
+
+es: Ritmo distinto de la PS2
+tr: Tempo PS2'den farklı
+
+es: El juego se reinició
+tr: Oyun yeniden başlatıldı
+
+es: Bajó de velocidad
+tr: Hız düştü
+
+es: MODO SPEEDRUN
+tr: SPEEDRUN MODU
+
+es: CRONÓMETRO
+tr: KRONOMETRE
+
+es: Intento %u
+tr: Deneme %u
+
+es: Cronómetro:  < %s >
+tr: Kronometre:  < %s >
+
+es: Modo speedrun
+tr: Speedrun modu
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: Oyunun üzerinde bölümler ve en iyi sürenle bir kronometre. Bu oyun için kaydedilir
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: Gerçek süreyi ve PS2 süresini ölçer. Oyun ayarların aynı kalır
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: Oyun PS2'deki gibi çalışır: hile yok, durum yükleme yok, hızlandırma yok. Temiz başlangıç için oyunu kapatıp yeniden aç
+
+es: Botones del cronómetro:  < %s >
+tr: Kronometre tuşları:  < %s >
+
+es: L3 y figuras
+tr: L3 ve şekil tuşları
+
+es: R3 y cruceta
+tr: R3 ve yön tuşları
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: L3 basılıyken: Çarpı başlatır ve bölüm işaretler, Üçgen bitirir, Kare geri alır, Daire bir saniye sıfırlar
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: R3 basılıyken: sağ başlatır ve bölüm işaretler, yukarı bitirir, sol geri alır, aşağı bir saniye sıfırlar
+
+es: ¿Borrar la mejor marca?
+tr: En iyi süre silinsin mi?
+
+es: Mejor marca:  %s
+tr: En iyi süre:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: Tekrar Çarpı, bölümleriyle birlikte siler. Geri alınamaz
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: Deneme: %u. Çarpı, sıfırdan başlamak için siler
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: Speedrun modunda bu değiştirilemez. Kronometre satırına bak
+
+es: Tele suave
+tr: Yumuşak TV
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: Eski bir TV gibi, görüntüyü karartmadan ve neredeyse bedelsiz. Bu oyun için kaydedilir
+
+es: Lugar del cronómetro:  < %s >
+tr: Kronometrenin yeri:  < %s >
+
+es: Arriba a la derecha
+tr: Sağ üst
+
+es: Arriba a la izquierda
+tr: Sol üst
+
+es: Abajo a la derecha
+tr: Sağ alt
+
+es: Abajo a la izquierda
+tr: Sol alt
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: Oyunda görmeniz gerekeni kapatmayacak bir yere koyun
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: Bunu değiştirmeden önce kronometreyi sıfırlayın
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: En iyi süre kaydedilemedi. PS4'te yer açın
+
+es: Mejor marca (con avisos)
+tr: En iyi süre (uyarılı)
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: Uyarılar vardı: temiz bir deneme daha uzun sürse de onun yerini alır. X siler
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: Kare: önceki ayarların daha iyiyse onlara dön. X: önerilenleri GitHub'dan yeniden al
+
+es: Vuelven los ajustes que tenías antes
+tr: Önceki ayarların geri geldi

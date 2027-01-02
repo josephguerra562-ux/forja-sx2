@@ -67,6 +67,10 @@ namespace ForjaAbiertas
 	Dicho LeerSigo(int http, std::string_view cuerpo, int& caduca_s, int& cada_s, std::vector<std::string>& llaman);
 	Dicho LeerEntrar(int http, std::string_view cuerpo, std::string& codigo);
 	Dicho LeerBien(int http, std::string_view cuerpo); // the ones that only say yes
+	Dicho LeerCorto(int http, std::string_view cuerpo, std::string& corto, std::string& llave, int& caduca_s, int& cada_s);
+	Dicho LeerNuevas(int http, std::string_view cuerpo, std::vector<Sala>& salas, int& cada_s);
+	// 645 in the app: five letters, as people read and write them: the short code of a room, and not its own one of sixteen.
+	bool EsCorto(std::string_view texto, std::string& corto);
 
 	// ------------------------------------------------------------------------------------------------------- which ones this console can go into
 
@@ -119,6 +123,7 @@ namespace ForjaAbiertas
 		bool guardado = false; // the number was already in the file
 		int avisado = 0; // what they know that strangers can see of their house: 1 going into a room, 2 with a room of theirs open too
 		bool hermana = false; // BiosTools.h's test of two BIOS that only differ in their region: only by hand, in the file
+		bool avisos = true; // 646 in the app: to be told of the new rooms
 	};
 	Mio LeerMio(const char* archivo, uint32_t azar); // numero is never 0
 	bool GuardarMio(const char* archivo, const Mio& mio);
@@ -134,16 +139,21 @@ namespace ForjaAbiertas
 		void (*hilo)() = nullptr; // when it begins: its name and its core
 		bool (*de_prueba)(std::string& base) = nullptr; // the lab's own server, instead of salas.txt
 		void (*vuelta)(const std::string& codigo) = nullptr; // a guest whose router needs the room to call first (ForjaEnLinea::Vuelta)
+		bool (*bios)(std::vector<MiBios>& bios) = nullptr; // 646: this player's, for the notices. False: not yet
+		const char* avisadas = nullptr; // 646: the file with the rooms that they were already told of
 	};
 	struct Plazos // ms; tests shorten them
 	{
 		int lista = 12000, sigo = 20000, minimo = 5000, otra_vez = 15000, ocioso = 8000, entre_vueltas = 6000, segundo = 1000;
+		int quieto = 300000, lista_quieto = 120000; // 700: the list left on the screen with nobody at the controller is asked for ten times less
+		int primer_aviso = 15000, entre_avisos = 300000; // 646: the first question after opening the app; the least between two notices
 	};
 	void Preparar(const Ganchos& ganchos, const std::string& donde, const Plazos& plazos = {}); // donde: salas.txt's address
 	void Parar(); // tests: the thread ends
 
 	void Buscar(); // whether there is a server and it answers: Servidor() and HayLista() say it later
 	void Mirar(bool si); // the list is on the screen: only then it's asked for
+	void Toco(); // 700: a button, with the list on the screen
 	struct Lista
 	{
 		bool buscando = true; // nothing has come yet
@@ -165,7 +175,20 @@ namespace ForjaAbiertas
 		No,
 	};
 	Entrada VerEntrada(std::string& codigo, Fallo& fallo); // Codigo and No, only once
-	void Llamar(const std::string& id, const std::string& codigo); // this guest's own, for the room to call it: it's told once, until Pedir
+	void PedirCorto(const std::string& corto); // 645: the code of the room with that short one; VerEntrada says it too
+	// This guest's own, for the room to call it: it's told once, until Pedir. corto: id is a short code.
+	void Llamar(const std::string& id, const std::string& codigo, bool corto = false);
+
+	// 645 in the app: the short code of this console's room, open or not. The server keeps the long one ciphered while the room is here, and nobody
+	// finds it in the list. It can be said at every turn of the menu; empty: there's no room any more, or it has begun.
+	void Invitar(const std::string& codigo, bool abierta);
+	struct Invitacion
+	{
+		std::string corto; // empty: there's none, and the long one is as good as always
+		bool pidiendo = false; // it's a matter of a moment: it isn't worth showing the long one yet
+		Fallo fallo = Fallo::Ninguno;
+	};
+	Invitacion VerInvitacion(const std::string& codigo); // of the room with that code
 
 	struct Anuncio // the host's, as its room is now
 	{
@@ -185,6 +208,19 @@ namespace ForjaAbiertas
 	};
 	EnLista VerAnuncio();
 
+	// 646 in the app: somebody opened a room of a game that this player has. The server says how often it can be asked: the free requests of a day are
+	// for every console. Only what this console can go into; each room once, though the app opens again.
+	void Avisar(bool si, const Yo& yo = {}); // yo.bios comes from the hook
+	void AvisosQuietos(bool si); // in a room or in a match: nothing is asked nor told
+	struct Aviso
+	{
+		std::string nombre, titulo; // who and the game, as it's called here
+		int cuantas = 1;
+	};
+	bool VerAviso(Aviso& a); // once each; it can be asked at every frame
+	bool LaUnica(Sala& sala, std::string& titulo); // the one that this console can go into, when there's only one: who opened it, its id and the game
+	int ParaMi(); // the open rooms that this console can go into, the last time that it looked; any thread
+
 	// ------------------------------------------------------------------------------------------------------------------------- for the tests
 
 	std::string CuerpoAbrir(const Anuncio& a);
@@ -192,4 +228,6 @@ namespace ForjaAbiertas
 	std::string CuerpoCerrar(const std::string& id, const std::string& llave);
 	std::string CuerpoEntrar(const std::string& id, int compilacion);
 	std::string CuerpoLlamar(const std::string& id, const std::string& codigo);
+	std::string CuerpoCorto(const std::string& codigo);
+	std::string CuerpoDeCorto(const std::string& corto, const char* que = nullptr, const std::string& valor = {});
 } // namespace ForjaAbiertas

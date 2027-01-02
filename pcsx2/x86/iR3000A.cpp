@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0+
 
 #include <atomic>
+#include <vector>
 #include "iR3000A.h"
 #include "R5900.h"
 #include "Host.h"
@@ -99,6 +100,11 @@ static EEINST* s_psaveInstInfo = nullptr;
 u32 s_psxBlockCycles = 0; // cycles of current block recompiling
 static u32 s_savenBlockCycles = 0;
 static bool s_recompilingDelaySlot = false;
+
+// 690 in the app (iR3000A.h). ps4/vm/main.cpp sets g_forja_iop_corto; it is taken at the recompiler's next reset.
+std::atomic<bool> g_forja_iop_corto{true};
+bool ForjaIopCorto::g_activo = false;
+static std::vector<ForjaIopCorto::Aparte> s_forja_apartes;
 
 static void iPsxBranchTest(u32 newpc, u32 cpuBranch);
 void psxRecompileNextInstruction(int delayslot);
@@ -271,6 +277,9 @@ static const void* _DynGen_EnterRecompiledCode()
 		xScopedStackFrame frame(false, true);
 #endif
 
+		if (ForjaIopCorto::g_activo) // 690 in the app: the IOP's RAM
+			xMOV64(rbp, reinterpret_cast<s64>(iopMem->Main));
+
 		xJMP((void*)iopDispatcherReg);
 
 		// Save an exit point
@@ -324,6 +333,96 @@ static void _DynGen_Dispatchers()
 	}
 
 	Perf::any.Register(start, xGetPtr() - start, "IOP Dispatcher");
+}
+
+// 690 in the app (iR3000A.h).
+void ForjaIopCorto::Pon(const Aparte& a)
+{
+	s_forja_apartes.push_back(a);
+}
+
+u32 ForjaIopCorto::Guardados(int menos)
+{
+	u32 m = 0;
+	for (u32 i = 0; i < iREGCNT_GPR; i++)
+		if (x86regs[i].inuse && xRegisterBase::IsCallerSaved(i) && static_cast<int>(i) != menos)
+			m |= 1u << i;
+	return m;
+}
+
+void ForjaIopCorto::Llama(void* funcion, u32 guardados)
+{
+	const bool impar = __builtin_popcount(guardados) & 1; // the call needs rsp as it was (16-byte aligned)
+	for (int i = 0; i < 16; i++)
+		if (guardados & (1u << i))
+			xPUSH(xRegister64(i));
+	if (impar)
+		xSUB(rsp, 8);
+	xFastCall(funcion);
+	if (impar)
+		xADD(rsp, 8);
+	for (int i = 15; i >= 0; i--)
+		if (guardados & (1u << i))
+			xPOP(xRegister64(i));
+}
+
+void ForjaIopCorto::Resultado(const Aparte& a)
+{
+	const xRegister32 d(a.dest < 0 ? eax.GetId() : a.dest);
+	if (a.bytes == 1)
+		a.signo ? xMOVSX(d, al) : xMOVZX(d, al);
+	else if (a.bytes == 2)
+		a.signo ? xMOVSX(d, ax) : xMOVZX(d, ax);
+	else
+		xMOV(d, eax);
+	if (a.dest < 0)
+		xMOV(ptr32[&psxRegs.GPR.r[a.gpr]], eax);
+}
+
+// The pieces of the block that ends here, after its last jump.
+static void ForjaIopApartes()
+{
+	using ForjaIopCorto::Aparte;
+	for (const Aparte& a : s_forja_apartes)
+	{
+		for (int i = 0; i < a.n; i++)
+			*a.saltos[i] = static_cast<s32>(xGetPtr() - (reinterpret_cast<u8*>(a.saltos[i]) + 4));
+		switch (a.tipo)
+		{
+			case Aparte::Carga:
+				ForjaIopCorto::Llama(a.bytes == 1 ? (void*)iopMemRead8 : a.bytes == 2 ? (void*)iopMemRead16 : (void*)iopMemRead32, a.guardados);
+				if (a.gpr != 0)
+					ForjaIopCorto::Resultado(a);
+				break;
+			case Aparte::Guarda:
+				if (a.fija)
+					xMOV(arg1regd, a.dir);
+				if (a.dest >= 0)
+					xMOV(arg2regd, xRegister32(a.dest));
+				else if (a.dest == -2)
+					xMOV(arg2regd, a.valor);
+				ForjaIopCorto::Llama(a.bytes == 1 ? (void*)iopMemWrite8 : a.bytes == 2 ? (void*)iopMemWrite16 : (void*)iopMemWrite32, a.guardados);
+				break;
+			case Aparte::Evento:
+				xFastCall((void*)iopEventTest);
+				if (a.valor == 0xffffffff)
+				{
+					xJMP(iopDispatcherReg);
+					continue;
+				}
+				xCMP(ptr32[&psxRegs.pc], a.valor);
+				xJNE(iopDispatcherReg);
+				break;
+			case Aparte::Torcida:
+				xFastCall(iopRecError, 1);
+				// Ideally iopRecERror should not return, but it might if the EE rec's
+				// ExitExecution deferred stopping until later
+				xJMP(iopExitRecompiledCode);
+				continue;
+		}
+		xJMP(a.vuelta);
+	}
+	s_forja_apartes.clear();
 }
 
 static void iopRecError(int err)
@@ -992,6 +1091,7 @@ static void recReserve()
 
 #if defined(PCSX2_PS4_VM_BOOT)
 extern u8 g_forja_iop_code_page[]; // 296 in the app (below, with ForjaIopMayHaveCode)
+extern u8 g_forja_iop_code_line[]; // 691 in the app (same place)
 #endif
 
 void recResetIOP()
@@ -1001,6 +1101,7 @@ void recResetIOP()
 #if defined(PCSX2_PS4_VM_BOOT)
 	ForjaForgetIopIdleLoops(); // Forja SX2 (compilation 67)
 	memset(g_forja_iop_code_page, 0, Ps2MemSize::TotalIopRam >> 12); // 296 in the app
+	memset(g_forja_iop_code_line, 0, Ps2MemSize::TotalIopRam >> 6); // 691 in the app
 #endif
 
 	if (CHECK_EXTRAMEM != extraRam)
@@ -1009,6 +1110,8 @@ void recResetIOP()
 		extraRam = !extraRam;
 	}
 
+	ForjaIopCorto::g_activo = g_forja_iop_corto.load(std::memory_order_relaxed) && CHECK_FASTMEM; // 690 in the app: rbp is free only with it
+	s_forja_apartes.clear();
 	xSetTextPtr(R3000A_TEXTPTR);
 	xSetPtr(SysMemory::GetIOPRec());
 	_DynGen_Dispatchers();
@@ -1202,6 +1305,10 @@ bool ForjaIopMayHaveCode(u32 mem)
 // Mode, set by main.cpp before the game's IOP code is translated: 0 the call as up to the 295; 1 inline; 2 A/B (HostVM.cpp switches
 // g_forja_iop_inline_on each Performance window: 0 = side A, the call).
 alignas(64) u8 g_forja_iop_code_page[Ps2MemSize::TotalIopRam >> 12];
+// 691 in the app, "Escrituras junto al código": the same, one byte per 64 bytes, for the stores of the 690 (ForjaIopGuarda). A module's data
+// is often in the page where its code ends, and each store there made the call, for nothing to clear: only the words of a translated block
+// have something in the blocks' table, and all of them are marked.
+alignas(64) u8 g_forja_iop_code_line[Ps2MemSize::TotalIopRam >> 6];
 int g_forja_iop_inline_mode = 0;
 u8 g_forja_iop_inline_on = 1;
 static void ForjaIopMarkCodePages(u32 start, u32 end)
@@ -1210,6 +1317,8 @@ static void ForjaIopMarkCodePages(u32 start, u32 end)
 		return;
 	for (u32 a = start & ~0xfffu; a < end; a += 0x1000)
 		g_forja_iop_code_page[(a & (Ps2MemSize::ExposedIopRam - 1)) >> 12] = 1;
+	for (u32 a = start & ~0x3fu; a < end; a += 0x40) // 691 in the app
+		g_forja_iop_code_line[(a & (Ps2MemSize::ExposedIopRam - 1)) >> 6] = 1;
 }
 #endif
 
@@ -1220,11 +1329,45 @@ static __fi void recClearIOP(u32 Addr, u32 Size)
 		pc += PSXREC_CLEARM(pc);
 }
 
+// 690 in the app: the end of a block: its cycles, out if the turn is over, and the event at the end of the block. Keeps eax.
+static void ForjaIopFinCorto(u32 newpc)
+{
+	const u32 ciclos = s_psxBlockCycles;
+	xMOV(rcx, ptr64[&psxRegs.cycle]);
+	xADD(rcx, ciclos);
+	xMOV(ptr64[&psxRegs.cycle], rcx);
+	xSUB(ptr32[&psxRegs.iopCycleEE], ciclos * 8);
+	xJLE(iopExitRecompiledCode);
+	xSUB(rcx, ptr64[&psxRegs.iopNextEventCycle]);
+	ForjaIopCorto::Aparte a{ForjaIopCorto::Aparte::Evento};
+	a.valor = newpc;
+	a.saltos[a.n++] = xJcc32(Jcc_Unsigned);
+	a.vuelta = xGetPtr();
+	ForjaIopCorto::Pon(a);
+}
+
 void psxSetBranchReg()
 {
 	psxbranch = 1;
 
 	xMOV(ptr32[&psxRegs.pc], eax);
+
+	if (ForjaIopCorto::g_activo && !(psxHu32(HW_ICFG) & (1 << 3))) // 690 in the app: and the dispatcher's jump here, each with its own guess
+	{
+		ForjaIopCorto::Aparte torcida{ForjaIopCorto::Aparte::Torcida};
+		xTEST(al, 3);
+		torcida.saltos[torcida.n++] = xJcc32(Jcc_NotZero);
+		ForjaIopCorto::Pon(torcida);
+
+		_psxFlushCall(FLUSH_EVERYTHING);
+		ForjaIopFinCorto(0xffffffff);
+
+		xMOV(edx, eax);
+		xSHR(edx, 16);
+		xMOV(rcx, ptrNative[xComplexAddress(rcx, psxRecLUT, rdx * wordsize)]);
+		xJMP(ptrNative[rax * (wordsize / 4) + rcx]);
+		return;
+	}
 
 	xTEST(eax, 3);
 	xForwardJNZ32 unaligned;
@@ -1313,6 +1456,8 @@ static void iPsxBranchTest(u32 newpc, u32 cpuBranch)
 			xJNE(iopDispatcherReg);
 		}
 	}
+	else if (ForjaIopCorto::g_activo && !(psxHu32(HW_ICFG) & (1 << 3))) // 690 in the app
+		ForjaIopFinCorto(newpc);
 	else
 	{
 		xMOV(r12, ptr64[&psxRegs.cycle]);
@@ -1932,6 +2077,8 @@ StartRecomp:
 			psxbranch = 3;
 		}
 	}
+
+	ForjaIopApartes(); // 690 in the app
 
 	pxAssert(xGetPtr() < SysMemory::GetIOPRecEnd());
 

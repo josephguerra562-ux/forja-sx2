@@ -28,7 +28,9 @@ bool PadBase::Freeze(StateWrapper& sw)
 		return false;
 
 	// Protected PadBase members
+	const u8 mine = unifiedSlot;
 	sw.Do(&unifiedSlot);
+	unifiedSlot = mine; // 671 in the app: it's where this one is, not what a file says
 	sw.Do(&isInConfig);
 	sw.Do(&currentMode);
 	sw.Do(&currentCommand);

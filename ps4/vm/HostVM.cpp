@@ -109,6 +109,7 @@ static void* ForjaEePcMeterThread(void*)
 	Bucket buckets[kBuckets] = {};
 	u32 samples = 0, dropped = 0, waiting = 0, total = 0;
 	u32 gs_phases[ForjaGsPhase::Count] = {};
+	u32 gs_steps[ForjaGsPhase::StepCount] = {}, gs_front[ForjaGsPhase::FrontCount] = {}; // 716 in the app
 	for (;;)
 	{
 		usleep(5000);
@@ -116,6 +117,9 @@ static void* ForjaEePcMeterThread(void*)
 			continue;
 		const int gs_phase = ForjaGsPhase::now.phase.load(std::memory_order_relaxed);
 		gs_phases[(gs_phase >= 0 && gs_phase < ForjaGsPhase::Count) ? gs_phase : ForjaGsPhase::Other]++;
+		if (gs_phase == ForjaGsPhase::Transfer)
+			gs_steps[static_cast<u32>(ForjaGsPhase::step.phase.load(std::memory_order_relaxed)) % ForjaGsPhase::StepCount]++;
+		gs_front[static_cast<u32>(ForjaGsPhase::front.phase.load(std::memory_order_relaxed)) % ForjaGsPhase::FrontCount]++;
 		if (g_orbis_ee_waiting.load(std::memory_order_relaxed) > 0)
 			waiting++;
 		else
@@ -175,8 +179,19 @@ static void* ForjaEePcMeterThread(void*)
 		ProbeLog("GS thread split: samples=%u wait_work=%u wait_vu=%u transfer=%u draw=%u readback=%u vsync=%u other=%u\n", total,
 			gs_phases[ForjaGsPhase::WaitWork], gs_phases[ForjaGsPhase::WaitVU], gs_phases[ForjaGsPhase::Transfer], gs_phases[ForjaGsPhase::Draw],
 			gs_phases[ForjaGsPhase::Readback], gs_phases[ForjaGsPhase::VSync], gs_phases[ForjaGsPhase::Other]);
+		if (gs_front[ForjaGsPhase::FrontWork] != total) // 716 in the app: "GS en dos hilos" has been running
+		{
+			ProbeLog("GS back transfer (716 in the app): samples=%u packet=%u draw_state=%u draw_copy=%u palette=%u upload_cache=%u upload_noted=%u upload_written=%u move=%u merged_draws=%u\n", total,
+				gs_steps[ForjaGsPhase::StepPacket], gs_steps[ForjaGsPhase::StepDraw], gs_steps[ForjaGsPhase::StepCopy], gs_steps[ForjaGsPhase::StepClut], gs_steps[ForjaGsPhase::StepCache], gs_steps[ForjaGsPhase::StepNoted],
+				gs_steps[ForjaGsPhase::StepWritten], gs_steps[ForjaGsPhase::StepMove], gs_steps[ForjaGsPhase::StepFunde]);
+			ProbeLog("GS front split (716 in the app): samples=%u wait_work=%u tags_vertices=%u draw=%u upload=%u wait_room=%u wait_vu=%u\n", total,
+				gs_front[ForjaGsPhase::FrontWork], gs_front[ForjaGsPhase::FrontTags], gs_front[ForjaGsPhase::FrontDraw], gs_front[ForjaGsPhase::FrontUpload],
+				gs_front[ForjaGsPhase::FrontRoom], gs_front[ForjaGsPhase::FrontVU]);
+		}
 		std::memset(buckets, 0, sizeof(buckets));
 		std::memset(gs_phases, 0, sizeof(gs_phases));
+		std::memset(gs_steps, 0, sizeof(gs_steps));
+		std::memset(gs_front, 0, sizeof(gs_front));
 		samples = dropped = waiting = total = 0;
 	}
 	return nullptr;
@@ -1251,7 +1266,7 @@ void Host::OnPerformanceMetricsUpdated()
 						 "depth_texture=%.0f same_base=%.0f no_color=%.0f no_texture=%.0f empty_rect=%.0f mipmap=%.0f other=%.0f misses_by: "
 						 "no_source=%.0f target_source=%.0f no_target=%.0f lod=%.0f cold=%.0f first_time=%.0f not_keepable=%.0f textures_made=%.0f "
 						 "hits_mipmap=%.0f kept_now=%u saved_second_pass=%llu saved_rta=%llu target_walks=%.0f straight=%.0f straight_back=%.0f "
-						 "brief=%.0f brief_made=%.0f brief_not=%llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu\n",
+						 "brief=%.0f brief_made=%.0f brief_not=%llu/%llu/%llu/%llu/%llu/%llu/%llu/%llu reads_target=%.0f saved_reads=%llu bare=%.0f saved_bare=%llu nothing=%.0f saved_nothing=%llu\n",
 					rm == 3 ? (rside ? 'B' : 'A') : '-', ps(d[Total]), ps(d[Draws]), ps(d[Hits]), ps(d[ClassSprite]), ps(d[ClassUntextured]),
 					ps(d[ClassLine]), ps(d[ClassShuffle]), ps(d[ClassAbCapture]), ps(d[ClassAbPiece]), ps(d[SpecialDate]), ps(d[SpecialAa1]),
 					ps(d[SpecialFrame16]), ps(d[SpecialDepthTex]), ps(d[SpecialSameBase]), ps(d[SpecialNoColor]), ps(d[SpecialNoTexture]),
@@ -1260,7 +1275,7 @@ void Host::OnPerformanceMetricsUpdated()
 					ull(d[SavedSecondPass]), ull(d[SavedRta]), ps(d[TargetWalks]), ps(d[Straight]), ps(d[StraightBack]),
 					ps(d[Brief]), ps(d[BriefMade]), ull(g_forja_rep_brief_miss[0]), ull(g_forja_rep_brief_miss[1]), ull(g_forja_rep_brief_miss[2]),
 					ull(g_forja_rep_brief_miss[3]), ull(g_forja_rep_brief_miss[4]), ull(g_forja_rep_brief_miss[5]), ull(g_forja_rep_brief_miss[6]),
-					ull(g_forja_rep_brief_miss[7])); // 592
+					ull(g_forja_rep_brief_miss[7]), ps(d[HitsReads]), ull(d[SavedReads]), ps(d[HitsBare]), ull(d[SavedBare]), ps(d[Nothing]), ull(d[SavedNothing])); // 592, 685-687
 				// 334: the conditions that kept draws from being kept, all of them and, after the slash, when it was the only one.
 				{
 					static u64 s_no[kNotKeptCount] = {}, s_only[kNotKeptCount] = {};

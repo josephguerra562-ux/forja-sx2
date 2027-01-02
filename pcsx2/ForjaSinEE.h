@@ -21,6 +21,16 @@ namespace ForjaSinEE
 	extern std::atomic<int> g_modo;
 	extern std::atomic<int> g_lado; // mode 3: 1 B (HostVM.cpp, each two windows)
 	extern std::atomic<u32> g_espera; // 366 in the app, [Forja] VifSinEEEspera: EE cycles a chain may be left waiting for its lists, the game going on (0: walked)
+	// 721 in the app, "Tope de la espera". A game only leaves each tag of its list alone until that tag would have been read: Need for Speed Most
+	// Wanted changes the second one (where the next frame's list is, half built) 0,3 ms after its chain starts. With the copy thread held up (a picture
+	// taken, 0,28 s) the chain was left waiting up to g_espera, and then the VIF1 went into the other list and the game stopped for good (3 of 3
+	// pictures, 2027-01-01). Now:
+	// - the game is left to go on only while its list is being copied: with no tag read in 40.960 of its cycles (0,14 ms), or 65.536 at the same tag,
+	//   the EE walks the rest of that chain;
+	// - the copy thread leaves a list the EE is walking ahead of it in (or is done with);
+	// - and in a chain that's only checked, a list copied that late may be different: it doesn't turn this off (64 times a session).
+	// Not in a game with VifSinEEEspera in its profile (Shadow, Bully): as before.
+	extern std::atomic<bool> g_tope_auto; // /data/ForjaSX2/vm-vif-tope-no
 	extern std::atomic<bool> g_gif; // 408 in the app, [Forja] VifSinEEGif: tramos of programs also while PATH3 sends
 	extern std::atomic<bool> g_bits_dt; // 448 in the app, [Forja] VifSinEEBitsDT: also in a game that sets the VU1's D or T bit
 	extern bool g_espera_gif; // 411 in the app: a tramo waits for PATH3's packet to end (the EE's thread only)

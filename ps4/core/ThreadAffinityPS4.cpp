@@ -405,6 +405,15 @@ namespace PS4ThreadAffinity
 	}
 
 	// 336 in the app, "IOP en paralelo".
+	int IopPlace()
+	{
+		const int core = IopCore();
+		if (core < 0)
+			return -1;
+		const int helpers = ResolveCore("AYUDANTES", -1);
+		return core + (VifCore() == core ? 8 : 0) + (helpers == core || (helpers < 0 && core < 2) ? 16 : 0) + (ResolveCore("GRABAR", -1) == core ? 32 : 0);
+	}
+
 	int IopCore()
 	{
 		if (!IsEnabled())

@@ -28,13 +28,14 @@ namespace ForjaVkSets
 	{
 		u32 tex, pal, tex2, pal2; // GSTextureVK::ForjaId: never the same for two textures, though one takes the other's memory
 		VkSampler sampler, sampler2;
+		u32 target = 0; // 685 in the app: the target the shader reads while it draws on it; 0 for none
 		__fi bool operator==(const Key& k) const
 		{
-			return ((tex ^ k.tex) | (pal ^ k.pal) | (tex2 ^ k.tex2) | (pal2 ^ k.pal2)) == 0 && sampler == k.sampler && sampler2 == k.sampler2;
+			return ((tex ^ k.tex) | (pal ^ k.pal) | (tex2 ^ k.tex2) | (pal2 ^ k.pal2) | (target ^ k.target)) == 0 && sampler == k.sampler && sampler2 == k.sampler2;
 		}
 		__fi u32 Hash() const
 		{
-			const u64 a = tex | (static_cast<u64>(pal) << 32);
+			const u64 a = (tex | (static_cast<u64>(pal) << 32)) ^ (static_cast<u64>(target) << 16);
 			const u64 b = (tex2 | (static_cast<u64>(pal2) << 32)) * 3 + reinterpret_cast<uintptr_t>(sampler) + reinterpret_cast<uintptr_t>(sampler2) * 5;
 			const u64 h = (a ^ (b * 0x9E3779B97F4A7C15ull)) * 0xD6E8FEB86659FD93ull;
 			return static_cast<u32>(h >> 40);

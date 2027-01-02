@@ -10,7 +10,7 @@ generation, PS2 DVD copying and an in-app updater. It is still in testing: every
 stutters, audio dropouts or crashes.
 
 - **Download:** the recommended version is the one marked **Latest** in
-  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.15.pkg`.
+  [Releases](https://github.com/josephguerra562-ux/forja-sx2/releases/latest), for example `ForjaSX2-Emulador-v1.16.pkg`.
   It has been tested on a PS4 Pro (stable channel). The "Pre-release" builds, titled "Versión de prueba, no usar", are
   published automatically with every change and may break (testing channel). Please do not use them unless you are helping test.
 - **Install and use:** the full guide is in Spanish, [LEEME_FORJA_SX2.md](LEEME_FORJA_SX2.md) (installation, folders,
@@ -27,7 +27,7 @@ This is an independent project, not affiliated with Sony or the PCSX2 team. Cred
 Measured on a single PS4 Pro with Boost Mode on, at 2x internal resolution unless stated otherwise; a base PS4 or a Slim is slower and has not been measured. The recommended settings ship
 in each game's factory profile (`resources/perfiles/`); whatever you change in the L3+R3 menu overrides them.
 
-| Status | Game | Region | How it runs (1.15) |
+| Status | Game | Region | How it runs (1.16) |
 |---|---|---|---|
 | Playable | Shadow of the Colossus | PAL (SCES-53326) | Temple stairs: 60 FPS at 100 % in a 60 Hz game, 50 FPS at 100 % if you choose 50 Hz when the game starts. Set to 3x, it lowers itself to 2x. Short stretches at 30 FPS while moving, and it takes a while to settle after each start. |
 | Playable | Battlefield 2: Modern Combat | USA (SLUS-21026) | 54-57 FPS at 98-100 % in the heavy fight measured (30 in 1.14), 60 FPS at 100 % looking at the sky. |
@@ -45,7 +45,7 @@ in each game's factory profile (`resources/perfiles/`); whatever you change in t
 | Playable | Black | PAL (SLES-53886) | 25 FPS at 100 % in the first mission, gunfights included, up to 4x: the game's own cap at 50 Hz. Choosing 60HZ when the game starts gives 30 FPS at 100 % in menus, videos and the start of the first mission; a long gunfight at 60 Hz has not been measured and may drop below 30. |
 | Playable | Mega Man X Command Mission | USA (SLUS-20903) | 30 FPS at 100 % in the first scenes. |
 
-What changed in 1.15: [CAMBIOS_1.15.md](CAMBIOS_1.15.md) (in Spanish). The previous versions: [CAMBIOS_1.14.md](CAMBIOS_1.14.md), [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) and [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
+What changed in 1.16: [CAMBIOS_1.16.md](CAMBIOS_1.16.md) (in Spanish). The previous versions: [CAMBIOS_1.15.md](CAMBIOS_1.15.md), [CAMBIOS_1.14.md](CAMBIOS_1.14.md), [CAMBIOS_1.13.md](CAMBIOS_1.13.md), [CAMBIOS_1.12.md](CAMBIOS_1.12.md), [CAMBIOS_1.11.md](CAMBIOS_1.11.md) and [CAMBIOS_1.10.md](CAMBIOS_1.10.md).
 
 Tried another game? Tell us in **#juegos-probados** on the [Discord](https://discord.gg/YVCQF5XFFd) or open an issue with the game, its region and serial, how it ran (FPS and speed from the overlay) and that
 session's `logs/sesiones` folder.

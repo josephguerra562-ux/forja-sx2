@@ -37,6 +37,8 @@ namespace PS4ThreadAffinity
 	// nucleos.txt, or the first one that is nobody's (0 with "Apoyo gráfico"). -1: none, or the affinity is off. And the VIF thread's
 	// core, to not share it: that one has the lowest priority and would never run.
 	int IopCore();
+	// 725 in the app: that core and who else has it (+8 the VIF's thread, +16 the helpers, +32 the GS's recorder), to know if two games ran alike. -1 as IopCore.
+	int IopPlace();
 	int VifCore();
 	// Pins the calling thread to `core` with the normal priority. Returns it, or -1.
 	int PinCurrentThreadToIop(int core);

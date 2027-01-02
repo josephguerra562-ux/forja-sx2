@@ -2,6 +2,7 @@
 // (AI-assisted) Linear Vulkan images registered directly with the PS4 VideoOut service.
 #include "VulkanVideoOut.h"
 #include "ForjaFlipThread.h" // 154 in the app
+#include "ForjaPantalla.h" // 643 in the app
 #include "ThreadAffinityPS4.h"
 
 #include <orbis/Sysmodule.h>
@@ -611,6 +612,7 @@ void PS4Port::VulkanVideoOut::FlipThreadMain()
 	std::int64_t held_arg = 0; // 223 in the app: the last flip that has to stay on screen more than one refresh
 	std::uint32_t held_for = 1;
 	std::uint64_t held_flipped_ns = 0;
+	ForjaPantalla::Vigia screen; // 643 in the app
 	std::unique_lock lock(m_flip_mutex);
 	for (;;)
 	{
@@ -646,6 +648,14 @@ void PS4Port::VulkanVideoOut::FlipThreadMain()
 				held_for = job.hold;
 				const std::uint64_t t_flip = ForjaFlipNowNs();
 				held_flipped_ns = t_flip;
+				if (ForjaPantalla::pedida.load(std::memory_order_relaxed)) // 643 in the app: how long this picture waits for its refresh
+				{
+					OrbisVideoOutFlipStatus status{};
+					const int millihz = g_output_millihz.load(std::memory_order_relaxed);
+					const std::uint32_t period = millihz > 1000 ? static_cast<std::uint32_t>(1000000000u / static_cast<unsigned>(millihz)) : 16683u;
+					if (sceVideoOutGetFlipStatus(m_handle, &status) == 0 && status.flipArg > 0 && status.flipArg < job.arg)
+						screen.Cambio(ForjaPantalla::Espera(sceKernelGetProcessTime(), status.ptime, static_cast<std::uint32_t>(job.arg - 1 - status.flipArg), period), period);
+				}
 				const int result = wait == VK_SUCCESS ?
 				                       sceVideoOutSubmitFlip(m_handle, static_cast<int>(job.buffer), ORBIS_VIDEO_OUT_FLIP_VSYNC, job.arg) :
 				                       -1;

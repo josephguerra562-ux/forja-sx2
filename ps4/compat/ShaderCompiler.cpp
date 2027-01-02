@@ -1,6 +1,6 @@
 // PS4 static adapter (derived from the earlier console port): the part of shaderc's C API that PCSX2's Vulkan renderer calls
 // (GS/Renderers/Vulkan/VKShaderCache.cpp, dyn_shaderc), implemented statically
-// over glslang's C interface. This PS4 target does not load shaderc_shared at run time,
+// over glslang's C++ interface. This PS4 target does not load shaderc_shared at run time,
 // and the port links glslang (PCSX2's own pin, 275822a / 16.3.0) instead.
 //
 // What differs from shaderc: no SPIRV-Tools, so optimization levels are accepted
@@ -9,18 +9,26 @@
 // 1.0 for Vulkan 1.0 out -- the target PCSX2 asks for (shaderc_target_env_vulkan,
 // version 0).
 //
+// 638 in the app, "Efectos en una pasada": the text goes to TShader::parse as it is, without glslang_shader_preprocess first. The C interface
+// asks for both, and each one sets up GLSL's built-in names and reads the text whole: half of what an effect cost. The SPIR-V is the
+// same, byte for byte (the lab's herramientas/efectos_pc, 2,263 effects of 44 games).
+//
 // Copyright (C) 2026 Spyros
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include <shaderc/shaderc.h>
 
-#include <glslang/Include/glslang_c_interface.h>
-#include <glslang/Public/resource_limits_c.h>
+#include "GlslActive.h"
+
+#include <glslang/Public/ResourceLimits.h>
+#include <glslang/Public/ShaderLang.h>
+#include <SPIRV/GlslangToSpv.h>
 
 #include <cstdio>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 struct shaderc_compiler
@@ -50,16 +58,16 @@ namespace
 	std::mutex s_glslang_lock;
 	int s_glslang_users = 0;
 
-	bool StageFor(shaderc_shader_kind kind, glslang_stage_t* stage)
+	bool StageFor(shaderc_shader_kind kind, EShLanguage* stage)
 	{
 		switch (kind)
 		{
-			case shaderc_vertex_shader: *stage = GLSLANG_STAGE_VERTEX; return true;
-			case shaderc_fragment_shader: *stage = GLSLANG_STAGE_FRAGMENT; return true;
-			case shaderc_compute_shader: *stage = GLSLANG_STAGE_COMPUTE; return true;
-			case shaderc_geometry_shader: *stage = GLSLANG_STAGE_GEOMETRY; return true;
-			case shaderc_tess_control_shader: *stage = GLSLANG_STAGE_TESSCONTROL; return true;
-			case shaderc_tess_evaluation_shader: *stage = GLSLANG_STAGE_TESSEVALUATION; return true;
+			case shaderc_vertex_shader: *stage = EShLangVertex; return true;
+			case shaderc_fragment_shader: *stage = EShLangFragment; return true;
+			case shaderc_compute_shader: *stage = EShLangCompute; return true;
+			case shaderc_geometry_shader: *stage = EShLangGeometry; return true;
+			case shaderc_tess_control_shader: *stage = EShLangTessControl; return true;
+			case shaderc_tess_evaluation_shader: *stage = EShLangTessEvaluation; return true;
 			default: return false;
 		}
 	}
@@ -93,7 +101,7 @@ extern "C" {
 shaderc_compiler_t shaderc_compiler_initialize(void)
 {
 	std::lock_guard<std::mutex> guard(s_glslang_lock);
-	if (s_glslang_users == 0 && !glslang_initialize_process())
+	if (s_glslang_users == 0 && !glslang::InitializeProcess())
 		return nullptr;
 	s_glslang_users++;
 	return new shaderc_compiler{1};
@@ -106,7 +114,7 @@ void shaderc_compiler_release(shaderc_compiler_t compiler)
 	delete compiler;
 	std::lock_guard<std::mutex> guard(s_glslang_lock);
 	if (--s_glslang_users == 0)
-		glslang_finalize_process();
+		glslang::FinalizeProcess();
 }
 
 shaderc_compile_options_t shaderc_compile_options_initialize(void)
@@ -154,7 +162,7 @@ shaderc_compilation_result_t shaderc_compile_into_spv(const shaderc_compiler_t c
 	if (!compiler)
 		return result;
 
-	glslang_stage_t stage;
+	EShLanguage stage;
 	if (!StageFor(shader_kind, &stage))
 	{
 		result->status = shaderc_compilation_status_invalid_stage;
@@ -171,77 +179,57 @@ shaderc_compilation_result_t shaderc_compile_into_spv(const shaderc_compiler_t c
 		return result;
 	}
 
-	// glslang reads a NUL-terminated string; PCSX2 passes a view.
-	const std::string source(source_text, source_text_size);
-	const glslang_input_t input = {
-		GLSLANG_SOURCE_GLSL,
-		stage,
-		GLSLANG_CLIENT_VULKAN,
-		GLSLANG_TARGET_VULKAN_1_0,
-		GLSLANG_TARGET_SPV,
-		GLSLANG_TARGET_SPV_1_0,
-		source.c_str(),
-		110, // shaderc's default version when the source names none
-		GLSLANG_NO_PROFILE,
-		0,
-		0,
-		static_cast<glslang_messages_t>(GLSLANG_MSG_SPV_RULES_BIT | GLSLANG_MSG_VULKAN_RULES_BIT),
-		glslang_default_resource(),
-		{},
-		nullptr,
-	};
+	// 638 in the app: only the part of the text its #if leave in.
+	const std::string source = ForjaGlslActive::Get(std::string_view(source_text, source_text_size));
+	const char* const strings = source.c_str();
+	constexpr EShMessages messages = static_cast<EShMessages>(EShMsgSpvRules | EShMsgVulkanRules);
+	constexpr int default_version = 110; // shaderc's default version when the source names none
 
-	glslang_shader_t* const shader = glslang_shader_create(&input);
-	if (!shader)
-	{
-		result->status = shaderc_compilation_status_internal_error;
-		result->errors = 1;
-		return result;
-	}
+	glslang::TShader shader(stage);
+	shader.setStrings(&strings, 1);
+	shader.setEnvInput(glslang::EShSourceGlsl, stage, glslang::EShClientVulkan, default_version);
+	shader.setEnvClient(glslang::EShClientVulkan, glslang::EShTargetVulkan_1_0);
+	shader.setEnvTarget(glslang::EShTargetSpv, glslang::EShTargetSpv_1_0);
 	if (entry_point_name && std::strcmp(entry_point_name, "main") != 0)
-		glslang_shader_set_entry_point(shader, entry_point_name);
+		shader.setEntryPoint(entry_point_name);
 
-	if (!glslang_shader_preprocess(shader, &input) || !glslang_shader_parse(shader, &input))
+	if (!shader.parse(GetDefaultResources(), default_version, ENoProfile, false, false, messages))
 	{
-		Append(&result->messages, glslang_shader_get_info_log(shader));
-		Append(&result->messages, glslang_shader_get_info_debug_log(shader));
+		Append(&result->messages, shader.getInfoLog());
+		Append(&result->messages, shader.getInfoDebugLog());
 		result->status = shaderc_compilation_status_compilation_error;
 		result->errors = CountPrefixed(result->messages, "ERROR:");
 		result->warnings = CountPrefixed(result->messages, "WARNING:");
-		glslang_shader_delete(shader);
 		return result;
 	}
 
-	glslang_program_t* const program = glslang_program_create();
-	glslang_program_add_shader(program, shader);
-	if (!glslang_program_link(program, GLSLANG_MSG_SPV_RULES_BIT | GLSLANG_MSG_VULKAN_RULES_BIT))
+	glslang::TProgram program; // goes before the shader, as glslang asks
+	program.addShader(&shader);
+	if (!program.link(messages))
 	{
-		Append(&result->messages, glslang_shader_get_info_log(shader));
-		Append(&result->messages, glslang_program_get_info_log(program));
+		Append(&result->messages, shader.getInfoLog());
+		Append(&result->messages, program.getInfoLog());
 		result->status = shaderc_compilation_status_compilation_error;
 		result->errors = CountPrefixed(result->messages, "ERROR:");
-		glslang_program_delete(program);
-		glslang_shader_delete(shader);
 		return result;
 	}
 
-	glslang_spv_options_t spv_options = {};
-	spv_options.generate_debug_info = additional_options && additional_options->generate_debug_info;
-	spv_options.disable_optimizer = true;
+	glslang::SpvOptions spv_options;
+	spv_options.generateDebugInfo = additional_options && additional_options->generate_debug_info;
+	spv_options.disableOptimizer = true;
 	spv_options.validate = false;
-	glslang_program_SPIRV_generate_with_options(program, stage, &spv_options);
+	spv::SpvBuildLogger logger;
+	std::vector<unsigned int> spirv;
+	glslang::GlslangToSpv(*program.getIntermediate(stage), spirv, &logger, &spv_options);
 
-	const size_t words = glslang_program_SPIRV_get_size(program);
+	const size_t words = spirv.size();
 	result->bytes.resize(words * sizeof(unsigned int));
 	if (words != 0)
-		glslang_program_SPIRV_get(program, reinterpret_cast<unsigned int*>(result->bytes.data()));
-	Append(&result->messages, glslang_shader_get_info_log(shader));
-	Append(&result->messages, glslang_program_SPIRV_get_messages(program));
+		std::memcpy(result->bytes.data(), spirv.data(), result->bytes.size());
+	Append(&result->messages, shader.getInfoLog());
+	Append(&result->messages, logger.getAllMessages().c_str());
 	result->warnings = CountPrefixed(result->messages, "WARNING:");
 	result->status = words != 0 ? shaderc_compilation_status_success : shaderc_compilation_status_internal_error;
-
-	glslang_program_delete(program);
-	glslang_shader_delete(shader);
 	return result;
 }
 

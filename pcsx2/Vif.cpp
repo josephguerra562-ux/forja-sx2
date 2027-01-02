@@ -50,6 +50,12 @@ bool SaveStateBase::vif0Freeze()
 	Freeze(vif0);
 
 	Freeze(nVif[0].bSize);
+	if (nVif[0].bSize > sizeof(nVif[0].buffer)) // 671 in the app: a damaged state
+	{
+		nVif[0].bSize = 0;
+		m_error = true;
+		return false;
+	}
 	FreezeMem(nVif[0].buffer, nVif[0].bSize);
 
 	return IsOkay();
@@ -77,6 +83,12 @@ bool SaveStateBase::vif1Freeze()
 	Freeze(vif1);
 
 	Freeze(nVif[1].bSize);
+	if (nVif[1].bSize > sizeof(nVif[1].buffer)) // 671 in the app: a damaged state
+	{
+		nVif[1].bSize = 0;
+		m_error = true;
+		return false;
+	}
 	FreezeMem(nVif[1].buffer, nVif[1].bSize);
 
 	return IsOkay();

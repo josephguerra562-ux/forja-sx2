@@ -3,6 +3,8 @@
 // recorder's queue without RenderHW: nothing to prepare or to find out, only what changed since the draw before. It does what RenderHW does for a
 // draw without barriers, feedback, blending in two passes or DATE, on the targets of the render pass that is already going, with its texture ready to be read.
 // Anything else returns false before touching anything, and RenderHW does it.
+// 685 in the app: also one whose shader reads the target it draws on, in a pass that already lets it: its set has the target, and the barrier goes before it.
+// 686 in the app: also one without a texture: the set bound stays (its shader reads none), or the empty one goes.
 // For a draw with two textures ("Material y luz en un dibujo"): ForjaTextureSet gives the set of up to two (the last three arguments, here none),
 // ForjaKeptPlace the place of a kept constant buffer, and ForjaVkRec::QueueHwDraw puts the draw in the queue, the state left as here.
 
@@ -66,19 +68,29 @@ bool GSDeviceVK::ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw
 	GSTextureVK* const rt = static_cast<GSTextureVK*>(config.rt);
 	GSTextureVK* const ds = m_current_depth_target; // the pass's: a draw without depth goes on in a pass with it, if it's of the same size
 	GSTextureVK* const none = m_null_texture.get();
-	GSTextureVK* const tex = static_cast<GSTextureVK*>(config.tex);
-	GSTextureVK* const pal = config.pal ? static_cast<GSTextureVK*>(config.pal) : none;
+	GSTextureVK* tex = static_cast<GSTextureVK*>(config.tex);
+	GSTextureVK* pal = config.pal ? static_cast<GSTextureVK*>(config.pal) : none;
 	const u32 feedback = m_current_framebuffer_feedback_loop;
+	const bool reads = config.require_one_barrier; // 685
 	const auto ready = [none](const GSTextureVK* t) {
 		return t == none || (t->GetLayout() == GSTextureVK::Layout::ShaderReadOnly && t->GetState() != GSTexture::State::Cleared);
 	};
+	const bool bare = !tex; // 686
+	if (bare)
+	{
+		tex = m_tfx_textures[TFX_TEXTURE_TEXTURE];
+		pal = m_tfx_textures[TFX_TEXTURE_PALETTE];
+		const auto stays = [&](const GSTextureVK* t) { return t && t != rt && t != ds && ready(t); };
+		if (!stays(tex) || !stays(pal))
+			tex = pal = none;
+	}
 	// The queue, the sets and the hardware draws' layout in place; the same targets, nothing of theirs to clear; what RenderHW leaves bound for them.
 	if (!ForjaVkRec::HwOne() || g_forja_vk_sets.load(std::memory_order_relaxed) == 0 || !ForjaVkSets::Ready() || ForjaGsTime::st.on ||
 		m_current_render_pass == VK_NULL_HANDLE || m_current_pipeline_layout != PipelineLayout::TFX || m_current_framebuffer == VK_NULL_HANDLE ||
 		m_current_render_target != rt || rt->GetState() != GSTexture::State::Dirty || (ds && ds->GetState() != GSTexture::State::Dirty) ||
 		(config.ds != ds && (config.ds || ds->GetSize() != rt->GetSize())) ||
 		(m_dirty_flags & (DIRTY_FLAG_INDEX_BUFFER | DIRTY_FLAG_VIEWPORT | DIRTY_FLAG_LINE_WIDTH)) != 0 ||
-		draw.last_level >= ForjaKeptUniform::kPlaces ||
+		draw.last_level >= ForjaKeptUniform::kPlaces || (reads && !(feedback & FeedbackLoopFlag_ReadAndWriteRT)) || config.require_full_barrier ||
 		m_tfx_textures[TFX_TEXTURE_RT] != ((feedback & FeedbackLoopFlag_ReadAndWriteRT) ? rt : none) ||
 		m_tfx_textures[TFX_TEXTURE_DEPTH] != ((feedback & FeedbackLoopFlag_ReadAndWriteDepth) ? ds : none) ||
 		m_tfx_textures[TFX_TEXTURE_RT_ROV] != none || m_tfx_textures[TFX_TEXTURE_DEPTH_ROV] != none ||
@@ -94,7 +106,7 @@ bool GSDeviceVK::ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw
 		kept.next_pipe = 0;
 		kept.gen = m_forja_kept_gen;
 	}
-	const VkSampler sampler = reinterpret_cast<VkSampler>(kept.sampler);
+	const VkSampler sampler = bare ? m_tfx_sampler : reinterpret_cast<VkSampler>(kept.sampler);
 	const u8 variant = static_cast<u8>(1 | (ds ? 2 : 0) | (feedback << 2));
 	const auto which = [&]() {
 		u32 i = 0;
@@ -112,14 +124,15 @@ bool GSDeviceVK::ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw
 	const VkPipeline pipeline = reinterpret_cast<VkPipeline>(kept.pipeline[at]);
 	// Everything that can fail, before anything is changed: the textures' set, the constants and the room for the vertices.
 	GSTextureVK::ForjaLastSet& last = tex->m_forja_last_set;
-	if (last.gen == ForjaVkSets::s_gen && last.pal == pal->ForjaId() && last.sampler == sampler) [[likely]]
+	const u32 target = reads ? rt->ForjaId() : 0;
+	if (last.gen == ForjaVkSets::s_gen && last.pal == pal->ForjaId() && last.sampler == sampler && last.target == target) [[likely]]
 		ForjaVkSets::Used(GetCurrentFenceCounter());
 	else
 	{
-		const VkDescriptorSet made = ForjaTextureSet(tex, sampler, pal, none, m_point_sampler, none);
+		const VkDescriptorSet made = ForjaTextureSet(tex, sampler, pal, none, m_point_sampler, none, reads ? rt : nullptr);
 		if (made == VK_NULL_HANDLE)
 			return false;
-		last = {made, sampler, pal->ForjaId(), ForjaVkSets::s_gen};
+		last = {made, sampler, pal->ForjaId(), ForjaVkSets::s_gen, target};
 	}
 	const VkDescriptorSet set = last.set;
 	const bool own_level = config.ps.manual_lod;
@@ -160,7 +173,8 @@ bool GSDeviceVK::ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw
 	m_tfx_textures[TFX_TEXTURE_TEXTURE2] = none;
 	m_tfx_textures[TFX_TEXTURE_PALETTE2] = none;
 	m_tfx_sampler = sampler;
-	m_tfx_sampler_sel = config.sampler.key;
+	if (!bare)
+		m_tfx_sampler_sel = config.sampler.key;
 	dirty = (dirty & ~static_cast<u32>(DIRTY_FLAG_TFX_TEXTURES)) | DIRTY_FLAG_TFX_UBO;
 	if (feedback != 0 || m_tfx_textures[TFX_TEXTURE_PRIMID] != none)
 		dirty |= DIRTY_FLAG_TFX_TEXTURE_RT | DIRTY_FLAG_TFX_TEXTURE_DEPTH | DIRTY_FLAG_TFX_TEXTURE_PRIMID;
@@ -194,11 +208,20 @@ bool GSDeviceVK::ForjaDrawKept(GSHWDrawConfig& config, const ForjaKeptDraw& draw
 	const s32 vertex_offset = static_cast<s32>(m_vertex.start);
 	// banco: dibujo directo
 	g_perfmon.Put(GSPerfMon::DrawCalls, draw.ps2 ? 2 : 1);
+	const auto barrier = [&]() { // 685: SendHWDraw's
+		g_perfmon.Put(GSPerfMon::Barriers, 1);
+		ForjaVkRec::CmdImageBarrier(m_current_command_buffer, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+			GetFeedbackBarrierDependencyFlags(), GetColorBufferFeedbackBarrier(rt), true);
+	};
+	if (reads)
+		barrier();
 	ForjaVkRec::QueueHwDraw(m_current_command_buffer, what, pipeline, set, uniforms, scissor, blend, config.nindices, m_index.start, vertex_offset);
 	if (draw.ps2) // the second alpha pass: the same vertices with its own pipeline and reference
 	{
 		const VkPipeline pipeline2 = reinterpret_cast<VkPipeline>(kept.pipeline2[at]);
 		m_current_pipeline = pipeline2;
+		if (config.alpha_second_pass.require_one_barrier)
+			barrier();
 		ForjaVkRec::QueueHwDraw(m_current_command_buffer, (pipeline2 != pipeline ? ForjaVkRec::HW_PIPELINE : 0) | (uniforms2[1] != uniforms[1] ? ForjaVkRec::HW_UNIFORMS : 0),
 			pipeline2, set, uniforms2, scissor, blend, config.nindices, m_index.start, vertex_offset);
 	}

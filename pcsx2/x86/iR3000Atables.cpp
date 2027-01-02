@@ -1075,8 +1075,170 @@ static void rpsxCalcStoreOperand()
 		xMOV(arg2regd, ptr32[&psxRegs.GPR.r[_Rt_]]);
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+extern u8 g_forja_iop_code_page[], g_forja_iop_code_line[];
+extern int g_forja_iop_inline_mode;
+extern u8 g_forja_iop_inline_on;
+
+// 690 in the app (iR3000A.h): the address in edi, from the register the base is in; it stays there if it is used again.
+static void ForjaIopDireccion()
+{
+	const int rs = rpsxAllocRegIfUsed(_Rs_, MODE_READ);
+	if (rs < 0)
+	{
+		xMOV(arg1regd, ptr32[&psxRegs.GPR.r[_Rs_]]);
+		if (_Imm_)
+			xADD(arg1regd, _Imm_);
+	}
+	else if (_Imm_) // true: one lea, not a mov and an add; the emitter has no form for r12 alone as the base
+		xLEA(arg1regd, ptr32[xAddressReg(rs) + _Imm_], (rs & 7) != 4);
+	else
+		xMOV(arg1regd, xRegister32(rs));
+}
+
+static void ForjaIopLee(const ForjaIopCorto::Aparte& a, const xAddressVoid& sitio)
+{
+	const xRegister32 d(a.dest < 0 ? eax.GetId() : a.dest);
+	if (a.bytes == 1)
+		a.signo ? xMOVSX(d, ptr8[sitio]) : xMOVZX(d, ptr8[sitio]);
+	else if (a.bytes == 2)
+		a.signo ? xMOVSX(d, ptr16[sitio]) : xMOVZX(d, ptr16[sitio]);
+	else
+		xMOV(d, ptr32[sitio]);
+	if (a.dest < 0)
+		xMOV(ptr32[&psxRegs.GPR.r[a.gpr]], eax);
+}
+
+// As rpsxLoad: address bit 28 clear is the RAM, anything else iopMemReadN. Same reads, same results.
+static void ForjaIopCarga(int size, bool sign)
+{
+	const bool fija = PSX_IS_CONST1(_Rs_);
+	const u32 dir = fija ? g_psxConstRegs[_Rs_] + _Imm_ : 0;
+	if (!fija)
+		ForjaIopDireccion();
+
+	ForjaIopCorto::Aparte a{ForjaIopCorto::Aparte::Carga};
+	a.bytes = static_cast<u8>(size / 8);
+	a.signo = sign;
+	a.gpr = _Rt_;
+	if (_Rt_ != 0)
+	{
+		PSX_DEL_CONST(_Rt_);
+		_deletePSXtoX86reg(_Rt_, DELETE_REG_FREE_NO_WRITEBACK);
+		a.dest = rpsxAllocRegIfUsed(_Rt_, MODE_WRITE); // before the jump: what it puts away is put away on both ways
+	}
+	a.guardados = ForjaIopCorto::Guardados(a.dest);
+
+	if (fija && !(dir & 0x10000000))
+	{
+		if (_Rt_ != 0)
+			ForjaIopLee(a, rbp + static_cast<s32>(dir & (Ps2MemSize::ExposedIopRam - 1)));
+		return;
+	}
+	if (fija)
+	{
+		xMOV(arg1regd, dir);
+		ForjaIopCorto::Llama(size == 8 ? (void*)iopMemRead8 : size == 16 ? (void*)iopMemRead16 : (void*)iopMemRead32, a.guardados);
+		if (_Rt_ != 0)
+			ForjaIopCorto::Resultado(a);
+		return;
+	}
+	xTEST(arg1regd, 0x10000000);
+	a.saltos[a.n++] = xJcc32(Jcc_NotZero);
+	if (_Rt_ != 0)
+	{
+		xAND(arg1regd, Ps2MemSize::ExposedIopRam - 1);
+		ForjaIopLee(a, rbp + arg1reg);
+	}
+	a.vuelta = xGetPtr();
+	ForjaIopCorto::Pon(a);
+}
+
+// As rpsxStoreInline (296), in fewer instructions: RAM without translated code by it and the cache not isolated, here; the rest, iopMemWriteN.
+static void ForjaIopGuarda(int bytes)
+{
+	const bool fija = PSX_IS_CONST1(_Rs_);
+	const u32 dir = fija ? g_psxConstRegs[_Rs_] + _Imm_ : 0;
+	if (!fija)
+		ForjaIopDireccion();
+
+	ForjaIopCorto::Aparte a{ForjaIopCorto::Aparte::Guarda};
+	a.bytes = static_cast<u8>(bytes);
+	if (PSX_IS_CONST1(_Rt_))
+	{
+		a.dest = -2;
+		a.valor = g_psxConstRegs[_Rt_];
+	}
+	else
+	{
+		a.dest = rpsxAllocRegIfUsed(_Rt_, MODE_READ);
+		if (a.dest < 0)
+			xMOV(arg2regd, ptr32[&psxRegs.GPR.r[_Rt_]]);
+	}
+	a.guardados = ForjaIopCorto::Guardados(-1);
+
+	if (fija && (dir & 0x1f800000))
+	{
+		xMOV(arg1regd, dir);
+		if (a.dest >= 0)
+			xMOV(arg2regd, xRegister32(a.dest));
+		else if (a.dest == -2)
+			xMOV(arg2regd, a.valor);
+		ForjaIopCorto::Llama(bytes == 1 ? (void*)iopMemWrite8 : bytes == 2 ? (void*)iopMemWrite16 : (void*)iopMemWrite32, a.guardados);
+		return;
+	}
+	const auto pon = [&](const xAddressVoid& sitio) {
+		const int r = a.dest < 0 ? arg2regd.GetId() : a.dest;
+		if (bytes == 1)
+			a.dest == -2 ? xMOV(ptr8[sitio], static_cast<u8>(a.valor)) : xMOV(ptr8[sitio], xRegister8(xRegister32(r)));
+		else if (bytes == 2)
+			a.dest == -2 ? xMOV(ptr16[sitio], static_cast<u16>(a.valor)) : xMOV(ptr16[sitio], xRegister16(xRegister32(r)));
+		else
+			a.dest == -2 ? xMOV(ptr32[sitio], a.valor) : xMOV(ptr32[sitio], xRegister32(r));
+	};
+	if (fija)
+	{
+		a.fija = true;
+		a.dir = dir;
+	}
+	else
+	{
+		xTEST(arg1regd, 0x1f800000);
+		a.saltos[a.n++] = xJcc32(Jcc_NotZero);
+	}
+	xTEST(ptr8[reinterpret_cast<u8*>(&psxRegs.CP0.n.Status) + 2], 1); // bit 16, the cache isolated
+	a.saltos[a.n++] = xJcc32(Jcc_NotZero);
+	if (fija)
+	{
+		const u32 sitio = dir & (Ps2MemSize::ExposedIopRam - 1);
+		xCMP(ptr8[&g_forja_iop_code_line[sitio >> 6]], 0);
+		a.saltos[a.n++] = xJcc32(Jcc_NotZero);
+		pon(rbp + static_cast<s32>(sitio));
+	}
+	else
+	{
+		xMOV(eax, arg1regd);
+		xSHR(eax, 6);
+		xAND(eax, (Ps2MemSize::ExposedIopRam - 1) >> 6);
+		xCMP(ptr8[xComplexAddress(rdx, g_forja_iop_code_line, rax)], 0); // 691 in the app: 64 bytes, not the 4 KB page
+		a.saltos[a.n++] = xJcc32(Jcc_NotZero);
+		xAND(arg1regd, Ps2MemSize::ExposedIopRam - 1);
+		pon(rbp + arg1reg);
+	}
+	a.vuelta = xGetPtr();
+	ForjaIopCorto::Pon(a);
+}
+#endif
+
 static void rpsxLoad(int size, bool sign)
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaIopCorto::g_activo) // 690 in the app
+	{
+		ForjaIopCarga(size, sign);
+		return;
+	}
+#endif
 	rpsxCalcAddressOperand();
 
 	if (_Rt_ != 0)
@@ -1190,9 +1352,6 @@ static void rpsxLW()
 }
 
 #if defined(PCSX2_PS4_VM_BOOT)
-extern u8 g_forja_iop_code_page[];
-extern int g_forja_iop_inline_mode;
-extern u8 g_forja_iop_inline_on;
 // 296 in the app, "Escrituras del IOP en línea" (the table: iR3000A.cpp). arg1 = the address, arg2 = the value, the caller-saved
 // registers already free (_psxFlushCall). RAM is what psxMemWLUT maps to iopMem->Main: (address & 0x1fffffff) below 8 MB (kuseg,
 // kseg0 and kseg1 mirrors), masked to the exposed RAM. iopMemWriteN stays for the rest: hardware, scratchpad, SIF, DEV9, the BIOS,
@@ -1252,6 +1411,13 @@ static void rpsxStoreInline(int bytes, void* slow)
 
 static void rpsxSB()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaIopCorto::g_activo && g_forja_iop_inline_mode == 1) // 690 in the app
+	{
+		ForjaIopGuarda(1);
+		return;
+	}
+#endif
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
 #if defined(PCSX2_PS4_VM_BOOT)
@@ -1267,6 +1433,13 @@ static void rpsxSB()
 
 static void rpsxSH()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaIopCorto::g_activo && g_forja_iop_inline_mode == 1) // 690 in the app
+	{
+		ForjaIopGuarda(2);
+		return;
+	}
+#endif
 	rpsxCalcAddressOperand();
 	rpsxCalcStoreOperand();
 #if defined(PCSX2_PS4_VM_BOOT)
@@ -1282,6 +1455,13 @@ static void rpsxSH()
 
 static void rpsxSW()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaIopCorto::g_activo && g_forja_iop_inline_mode == 1) // 690 in the app
+	{
+		ForjaIopGuarda(4);
+		return;
+	}
+#endif
 	u8* ptr = rpsxGetConstantAddressOperand(true);
 	if (ptr)
 	{

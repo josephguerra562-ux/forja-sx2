@@ -55,6 +55,7 @@ namespace ForjaVkRec
 	// GS thread: the draws' commands go to the queue now. Only FrameBoundary changes it, with the queue empty.
 	bool g_on = false;
 	std::atomic<bool> g_more{false}; // 383 in the app (GSDeviceVK.h)
+	std::atomic<bool> g_copies{true}; // 616 in the app (GSDeviceVK.h)
 	u32 g_direct = 0;
 
 	enum Op : u32
@@ -74,7 +75,7 @@ namespace ForjaVkRec
 		OP_DRAW_INDEXED,
 		OP_BEGIN_RENDER_PASS, // 383 in the app, "Grabador completo": these three
 		OP_END_RENDER_PASS,
-		OP_CLEAR_ATTACHMENTS,
+		OP_CALL, // the clears of attachments (383) and what 616 queues: the record says who makes it
 		OP_HW_DRAW, // 579 in the app
 		OP_COPY_PIECES, // 588 in the app, "El grabador copia" (GS/ForjaGsCopias.h): no command, the vertices and indices of the draws behind it
 		OP_COPY_WHOLE,
@@ -121,7 +122,12 @@ namespace ForjaVkRec
 	struct RDrawIndexed { Header h; u32 index_count, instance_count, first_index; s32 vertex_offset; u32 first_instance, pad; };
 	struct RBeginRenderPass { Header h; VkRenderPass pass; VkFramebuffer framebuffer; VkRect2D area; u32 clears; u32 pad[3]; }; // + VkClearValue[clears]
 	struct REndRenderPass { Header h; };
-	struct RClearAttachments { Header h; VkClearRect rect; u32 count; u32 pad; VkClearAttachment attachments[2]; };
+	// 616 in the app: the worker's switch has one case for all of these, a call, so that it keeps the shape the compiler's profile knows
+	// (ps4/vm/pgo: a function whose branches change goes without it).
+	using Make = void (*)(const Header* h);
+	struct RCall { Header h; Make make; }; // how all of them start
+	struct RClearAttachments { Header h; Make make; VkClearRect rect; u32 count; VkClearAttachment attachments[2]; };
+	struct RClearRect { Header h; Make make; VkClearRect rect; VkClearAttachment attachment; };
 
 	// 579 in the app, "Dibujo en un registro". index_count 0: only the state.
 	enum HwChange : u32
@@ -140,6 +146,10 @@ namespace ForjaVkRec
 	static_assert(sizeof(RCopyPieces) == 64);
 	struct RCopyWhole { Header h; void* vertices; void* indices; const GSVertex* verts; const u16* from; u32 nverts, nindices; };
 	static constexpr u32 MAX_COPY_PIECES = 4096; // (a sixteenth of the ring)
+	// 616 in the app, "Copias a la cola".
+	struct RCopyImage { Header h; Make make; VkImage src, dst; VkImageLayout src_layout, dst_layout; VkImageCopy region; };
+	struct RUploadImage { Header h; Make make; VkBuffer src; VkImage dst; VkBufferImageCopy region; VkImageLayout dst_layout; };
+	struct RClearImage { Header h; Make make; VkImage image; VkImageLayout layout; VkImageSubresourceRange range; VkClearValue value; };
 
 	// A Dragon Ball BT4 frame is ~2,150 draws of ~10 records (~250 bytes a draw): the ring holds about two, and every render
 	// pass change, upload or readback empties it anyway.
@@ -282,12 +292,9 @@ namespace ForjaVkRec
 			case OP_END_RENDER_PASS:
 				vkCmdEndRenderPass(h->cmd);
 				break;
-			case OP_CLEAR_ATTACHMENTS:
-			{
-				const auto* r = reinterpret_cast<const RClearAttachments*>(h);
-				vkCmdClearAttachments(h->cmd, r->count, r->attachments, 1, &r->rect);
+			case OP_CALL:
+				reinterpret_cast<const RCall*>(h)->make(h);
 				break;
-			}
 			case OP_HW_DRAW: // the order of ApplyTFXState and ApplyBaseState
 			{
 				const auto* r = reinterpret_cast<const RHwDraw*>(h);
@@ -847,7 +854,11 @@ namespace ForjaVkRec
 	}
 	static void CmdClearAttachments(VkCommandBuffer cmd, u32 count, const VkClearAttachment* attachments, const VkClearRect& rect)
 	{
-		RClearAttachments* r = Begin<RClearAttachments>(OP_CLEAR_ATTACHMENTS, cmd);
+		RClearAttachments* r = Begin<RClearAttachments>(OP_CALL, cmd);
+		r->make = [](const Header* h) {
+			const auto* r = reinterpret_cast<const RClearAttachments*>(h);
+			vkCmdClearAttachments(h->cmd, r->count, r->attachments, 1, &r->rect);
+		};
 		r->rect = rect;
 		r->count = count;
 		std::memcpy(r->attachments, attachments, count * sizeof(VkClearAttachment));
@@ -856,6 +867,64 @@ namespace ForjaVkRec
 	void QueueImageBarrier(VkCommandBuffer cmd, VkPipelineStageFlags src_stages, VkPipelineStageFlags dst_stages, const VkImageMemoryBarrier& barrier)
 	{
 		CmdImageBarrier(cmd, src_stages, dst_stages, 0, barrier, true);
+	}
+	// 616 in the app, "Copias a la cola". The record keeps the values; the images and buffers live until their command buffer is done, as for the
+	// commands the GS thread makes. A lone one does not wake the thread: the next draw, or whoever drains, does.
+	void QueueCopyImage(VkCommandBuffer cmd, VkImage src, VkImageLayout src_layout, VkImage dst, VkImageLayout dst_layout, const VkImageCopy& region)
+	{
+		RCopyImage* r = Begin<RCopyImage>(OP_CALL, cmd);
+		r->make = [](const Header* h) {
+			const auto* r = reinterpret_cast<const RCopyImage*>(h);
+			vkCmdCopyImage(h->cmd, r->src, r->src_layout, r->dst, r->dst_layout, 1, &r->region);
+		};
+		r->src = src;
+		r->dst = dst;
+		r->src_layout = src_layout;
+		r->dst_layout = dst_layout;
+		r->region = region;
+		Commit(r->h);
+	}
+	void QueueUploadImage(VkCommandBuffer cmd, VkBuffer src, VkImage dst, VkImageLayout dst_layout, const VkBufferImageCopy& region)
+	{
+		RUploadImage* r = Begin<RUploadImage>(OP_CALL, cmd);
+		r->make = [](const Header* h) {
+			const auto* r = reinterpret_cast<const RUploadImage*>(h);
+			vkCmdCopyBufferToImage(h->cmd, r->src, r->dst, r->dst_layout, 1, &r->region);
+		};
+		r->src = src;
+		r->dst = dst;
+		r->region = region;
+		r->dst_layout = dst_layout;
+		Commit(r->h);
+	}
+	void QueueClearImage(VkCommandBuffer cmd, VkImage image, VkImageLayout layout, const VkClearValue& value, const VkImageSubresourceRange& range)
+	{
+		RClearImage* r = Begin<RClearImage>(OP_CALL, cmd);
+		r->make = [](const Header* h) {
+			const auto* r = reinterpret_cast<const RClearImage*>(h);
+			if (r->range.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT)
+				vkCmdClearColorImage(h->cmd, r->image, r->layout, &r->value.color, 1, &r->range);
+			else
+				vkCmdClearDepthStencilImage(h->cmd, r->image, r->layout, &r->value.depthStencil, 1, &r->range);
+		};
+		r->image = image;
+		r->layout = layout;
+		r->range = range;
+		r->value = value;
+		Commit(r->h);
+	}
+	// A record and a function of its own: with a second caller, CmdClearAttachments would no longer be part of OMSetRenderTargets, which would
+	// change its shape (RCall).
+	__attribute__((noinline)) static void QueueClearRect(VkCommandBuffer cmd, const VkClearAttachment& attachment, const VkClearRect& rect)
+	{
+		RClearRect* r = Begin<RClearRect>(OP_CALL, cmd);
+		r->make = [](const Header* h) {
+			const auto* r = reinterpret_cast<const RClearRect*>(h);
+			vkCmdClearAttachments(h->cmd, 1, &r->attachment, 1, &r->rect);
+		};
+		r->rect = rect;
+		r->attachment = attachment;
+		Commit(r->h);
 	}
 
 	static void LogInterval(double seconds)

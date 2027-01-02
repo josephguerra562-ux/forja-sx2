@@ -14,6 +14,9 @@ namespace PS4GameMenu
 	{
 		// Partida
 		ROW_RESUME = 0,
+		ROW_GO_ON_WITHOUT, // 655 in the app: online, without the player who doesn't come (main.cpp, OnlineWaiting)
+		ROW_LEAVE_ROOM, // 655 in the app: out of the room, and the game goes on alone
+		ROW_COME_BACK, // 675 in the app: and back to it, when it was the network's fault
 		ROW_SAVE_STATE,
 		ROW_LOAD_STATE,
 		ROW_RESTART,
@@ -21,6 +24,13 @@ namespace PS4GameMenu
 		ROW_PLAYERS, // 563 in the app: how many play in this console (main.cpp, PublishPlayersText)
 		ROW_ACHIEVEMENTS, // 570 in the app: the game's in RetroAchievements (main.cpp, PublishAchievementsText)
 		ROW_BUTTONS, // 579 in the app: what each button of the controller does in this game (ForjaBotones.h)
+		ROW_STICK_DPAD, // 627 in the app: the d-pad and the left stick in each other's place (ditto)
+		ROW_VIBRATION, // 695 in the app: how much the controller vibrates (ForjaVibracion.h)
+		// 723 in the app: the speedrun timer (pcsx2/ForjaCrono.h), its buttons and the game's best run.
+		ROW_TIMER,
+		ROW_TIMER_BUTTONS,
+		ROW_TIMER_PLACE,
+		ROW_TIMER_BEST,
 		// Imagen
 		ROW_RESOLUTION,
 		ROW_ASPECT,
@@ -28,6 +38,10 @@ namespace PS4GameMenu
 		ROW_SHARPNESS, // compilation 44
 		ROW_DEINTERLACE, // compilation 104
 		ROW_TEXTURE_FILTER, // compilation 104
+		ROW_SCREEN_FILTER, // 663 in the app: PCSX2's TV shaders (main.cpp, ForjaScreenFilterSteps)
+		// 625 in the app (the players, 2026-12-31): PCSX2's texture packs. In No tocar from 59, hidden since the 405; back here once a pack that
+		// doesn't fit leaves the rest of the game as it is instead of closing the app (pcsx2/GS/Renderers/HW/ForjaTexturas.h).
+		ROW_TEXTURES,
 		// Compilation 61 (Joseph, 2026-10-20: "esa no le pongas como no tocar, déjale donde estaba antes"): back from No tocar.
 		ROW_FRAME_GEN,
 		// 229 in the app: "Cuadros generados" ([Forja] FGPase): Nuevos ("Generación v2", ps4/core/framegen/ForjaFrameGenV2.h) or Clásicos
@@ -63,10 +77,22 @@ namespace PS4GameMenu
 		// memory cheats from a collection on GitHub (PatchDownload.cpp, FetchCheats), and one of the player's own, with the console's keyboard.
 		ROW_CHEAT_FETCH,
 		ROW_CHEAT_WRITE,
+		// 626 in the app (the players, 2026-12-31): the 128 MB of a developers' PS2, that some mods ask for (pcsx2/Memory.cpp, memSetExtraMemMode).
+		ROW_BIG_MEMORY,
 		ROW_RECOMMENDED,
 		// Compilation 82: the Guitar Hero games' crowd, drawn in software once every N of its passes (main.cpp, PublishCrowdText).
 		// Compilation 83 (Joseph, 2026-10-24: "solo es para Guitar Hero, no es para todos los juegos"): in Extras, not Rendimiento.
 		ROW_CROWD,
+		ROW_ROOM, // 656 in the app: a room for this game, made from it (GameMenu.cpp, OnlineRoom)
+		ROW_OPEN_ROOMS, // 646 in the app: somebody opened a room of a game that this player has: to the library's list (main.cpp, PublishOpenRoomsText)
+		// 682 in the app, the voice of an online match's room (ForjaVozPS4.h): the microphone, how loud the others are, and each one of them. Only
+		// inside a room, and the four places' only for whoever is there.
+		ROW_VOICE_MIC,
+		ROW_VOICE_VOLUME,
+		ROW_VOICE_P1,
+		ROW_VOICE_P2,
+		ROW_VOICE_P3,
+		ROW_VOICE_P4,
 		// Compilation 144: playing on the network (main.cpp, PublishNetText): No / Internet (the game's own online, on a fans' server) /
 		// Sala LAN (its LAN mode with friends over the internet, ps4/vm/ForjaLan.cpp); the server's DNS; the room's host and key;
 		// and whether the router's port may be opened (UPnP).
@@ -76,13 +102,12 @@ namespace PS4GameMenu
 		ROW_NET_KEY,
 		ROW_NET_UPNP,
 		// No tocar (compilation 53, Joseph's name): the labs the games are measured with, apart so nobody takes them for settings.
-		// Compilation 59 (Joseph, 2026-10-19: "eso es por no tocar hasta no haber pulido"): frame skip and HD textures
+		// Compilation 59 (Joseph, 2026-10-19: "eso es por no tocar hasta no haber pulido"): frame skip and HD textures (in Imagen since the 625)
 		// too, until they are tested and polished; God of War II closed four times that day with them on. (Frame generation
 		// was here in 59 and 60.) Compilation 62: frame skip stays here with its new skip (Joseph: "es una opción de no tocar").
 		// (Frame skip was here from 59 to 74.)
 		ROW_VU1_FILTER,
 		ROW_GS_FILTER, // compilation 51
-		ROW_TEXTURES,
 		// Compilation 116: "Grabar dibujos en otro hilo", the GS recorder (GS/Renderers/Vulkan/ForjaVkRecorder.h), here until it is
 		// measured in the six test games ([Forja] GrabarEnOtroHilo).
 		ROW_DRAW_THREAD,
@@ -151,7 +176,7 @@ namespace PS4GameMenu
 	constexpr unsigned TAB_LAB = 5;     // compilation 53: "No tocar"
 	constexpr unsigned TAB_REPORTS = 6; // compilation 86: "Reportes"
 	// The first row of each tab, and ROW_COUNT after the last.
-	constexpr unsigned TAB_FIRST_ROW[TAB_COUNT + 1] = {ROW_RESUME, ROW_RESOLUTION, ROW_EE_RATE, ROW_PATCH, ROW_NET_MODE, ROW_VU1_FILTER,
+	constexpr unsigned TAB_FIRST_ROW[TAB_COUNT + 1] = {ROW_RESUME, ROW_RESOLUTION, ROW_EE_RATE, ROW_PATCH, ROW_ROOM, ROW_VU1_FILTER,
 		ROW_REPORT, ROW_RESET_PROFILE, ROW_COUNT};
 
 	constexpr unsigned TabOfRow(unsigned row)
@@ -172,6 +197,61 @@ namespace PS4GameMenu
 	inline std::atomic<bool> g_fpu_exact_offered{false}; // 439 in the app: the GameDB asks for it in this game, or it is on
 
 	inline std::atomic<bool> g_players_offered{true}; // 563 in the app: a PS2 game
+	inline std::atomic<bool> g_open_rooms_offered{false}; // 646 in the app: there is one that they can go into
+
+	// 655 in the app: a match with other consoles.
+	enum class Match : int
+	{
+		None,
+		On,
+		Alone, // the room ended and the game goes on
+	};
+	inline std::atomic<Match> g_match{Match::None};
+	inline std::atomic<bool> g_go_on_offered{false}; // somebody doesn't come, and there are more than two
+	inline std::atomic<bool> g_come_back_offered{false}; // 675: the room may be there yet
+	inline std::atomic<bool> g_room_offered{false}; // 656: this game can be played in a room
+	inline std::atomic<unsigned> g_timer_offered{0}; // 723: bit 0, the timer is on (its buttons); bit 1, there is a best run
+
+	// 568 in the app, 655 here: the rows that stay in a match. Only the picture's, the controller's, the reports and the way out. Of the rest, some
+	// would change the game in one console only (the PS2 CPU's speed, the cheats, a state, another disc, a new start), and others would do nothing
+	// now and stay in the player's own profile for later.
+	constexpr bool RowStaysInMatch(unsigned row)
+	{
+		switch (row)
+		{
+			case ROW_RESUME:
+			case ROW_GO_ON_WITHOUT:
+			case ROW_LEAVE_ROOM:
+			case ROW_COME_BACK:
+			case ROW_RESOLUTION:
+			case ROW_ASPECT:
+			case ROW_BUTTONS: // 579: each console sends what its controller does in the game, already changed
+			case ROW_STICK_DPAD: // 627: the same
+			case ROW_VIBRATION: // 695: nothing of it goes into the game
+			case ROW_BRIGHTNESS:
+			case ROW_SHARPNESS:
+			case ROW_DEINTERLACE:
+			case ROW_TEXTURE_FILTER:
+			case ROW_SCREEN_FILTER: // 663: only over the picture on this console's screen
+			case ROW_OVERLAY:
+			case ROW_VOICE_MIC: // 682: the voice isn't the game's
+			case ROW_VOICE_VOLUME:
+			case ROW_VOICE_P1:
+			case ROW_VOICE_P2:
+			case ROW_VOICE_P3:
+			case ROW_VOICE_P4:
+			case ROW_REPORT:
+			case ROW_REPORT_ISSUE:
+			case ROW_REPORT_COMMENT:
+			case ROW_REPORT_WHERE:
+			case ROW_LIBRARY:
+			case ROW_EXIT:
+				return true;
+			default:
+				return false;
+		}
+	}
+	inline std::atomic<unsigned> g_voice_offered{0}; // 682 in the app: bit 0, the microphone and the volume; 1-4, each place's voice
 
 	constexpr bool RowIsHiddenLab(unsigned row)
 	{
@@ -180,14 +260,31 @@ namespace PS4GameMenu
 
 	inline bool RowHidden(unsigned row)
 	{
+		const Match match = g_match.load(std::memory_order_relaxed);
+		if (row == ROW_GO_ON_WITHOUT)
+			return !g_go_on_offered.load(std::memory_order_relaxed);
+		if (row == ROW_COME_BACK)
+			return !g_come_back_offered.load(std::memory_order_relaxed);
+		if (row == ROW_LEAVE_ROOM)
+			return match != Match::On;
+		if (match != Match::None && !RowStaysInMatch(row))
+			return true;
+		if (row == ROW_ROOM)
+			return !g_room_offered.load(std::memory_order_relaxed);
+		if (row >= ROW_TIMER_BUTTONS && row <= ROW_TIMER_BEST) // 723 in the app
+			return !((g_timer_offered.load(std::memory_order_relaxed) >> (row - ROW_TIMER_BUTTONS)) & 1);
 		if (row == ROW_FREE_FRAME)
 			return !g_free_frame_offered.load(std::memory_order_relaxed);
 		if (row == ROW_CHEAT_GROUP)
 			return !g_cheat_groups_offered.load(std::memory_order_relaxed);
 		if (row == ROW_PLAYERS || row == ROW_ACHIEVEMENTS) // both, for the PS2's games
 			return !g_players_offered.load(std::memory_order_relaxed);
+		if (row >= ROW_VOICE_MIC && row <= ROW_VOICE_P4) // 682 in the app
+			return !((g_voice_offered.load(std::memory_order_relaxed) >> (row < ROW_VOICE_P1 ? 0 : row - ROW_VOICE_P1 + 1)) & 1);
 		if (row == ROW_FPU_EXACT)
 			return !g_fpu_exact_offered.load(std::memory_order_relaxed);
+		if (row == ROW_OPEN_ROOMS)
+			return !g_open_rooms_offered.load(std::memory_order_relaxed);
 		// 405 in the app (Joseph, 2026-12-22: people left filters on there and asked why some characters weren't drawn): all of "No tocar" is
 		// for the lab. What it left on in the players' files goes once (main.cpp, ForjaApplyNoTocar405).
 		if (TabOfRow(row) == TAB_LAB)
@@ -238,7 +335,7 @@ namespace PS4GameMenu
 		// Forja SX2 (compilation 44): 0 smooth (bilinear), 1 sharp bilinear, 2 AMD CAS, 3 strong CAS, 4 pixels (no filter).
 		unsigned sharpness = 0;
 		bool show_overlay = true;
-		int ee_rate = -1; // Forja SX2: EECycleRate, -6..3 (-4..-6 since compilation 36)
+		int ee_rate = -1; // Forja SX2: the step of the PS2 CPU's speed, -6..5 (ForjaCpuPs2.h, 628 in the app; up to the 627, EECycleRate)
 		// Forja SX2: the game's profile. video: 0 off, 1 100 %, 2 75 %, 3 60 %, 4 50 %, 5 36 %, 6 auto (EE rate during movies).
 		unsigned video = 4;
 		unsigned frame_gen = 0; // 0 no, 1 yes, 2 fluid (compilation 40), 3 "30 fijos" (540 in the app)
@@ -308,8 +405,8 @@ namespace PS4GameMenu
 			(static_cast<std::uint64_t>(std::min(value.cpu_auto, 6u)) << 45) |
 			(static_cast<std::uint64_t>(std::min(value.cpu_auto_steps, 15u)) << 48) |
 			(static_cast<std::uint64_t>(std::min(value.cpu_auto_origin, 2u)) << 52) |
-			// Compilation 36: the EE rate in four bits of its own, -6..3 (it had three at bit 21, -3..3).
-			(static_cast<std::uint64_t>(std::clamp(value.ee_rate, -6, 3) + 6) << 54) |
+			// Compilation 36: the EE rate in four bits of its own (it had three at bit 21, -3..3); 628 in the app: -6..5.
+			(static_cast<std::uint64_t>(std::clamp(value.ee_rate, -6, 5) + 6) << 54) |
 			(static_cast<std::uint64_t>(std::min(value.sharpness, 4u)) << 58) | // compilation 44
 			(value.gs_skip_active ? (std::uint64_t{1} << 61) : 0u) | // compilation 47
 			(static_cast<std::uint64_t>(std::min(value.gs_skip_origin, 2u)) << 62);
@@ -329,7 +426,7 @@ namespace PS4GameMenu
 		state.max_upscale = limit;
 		state.aspect = std::min((low >> 16) & 0x07u, 4u);
 		state.show_overlay = (low & (1u << 20)) != 0;
-		state.ee_rate = static_cast<int>(std::min(static_cast<unsigned>((value >> 54) & 0x0fu), 9u)) - 6;
+		state.ee_rate = static_cast<int>(std::min(static_cast<unsigned>((value >> 54) & 0x0fu), 11u)) - 6;
 		state.video = std::min((low >> 24) & 0x07u, 6u);
 		state.video_origin = std::min((low >> 27) & 0x03u, 2u);
 		state.frame_gen = (low & (1u << 29)) == 0 ? ((low & (1u << 21)) != 0 ? 3u : 0u) : (low & (1u << 21)) != 0 ? 2u : 1u;

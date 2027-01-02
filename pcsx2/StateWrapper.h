@@ -203,6 +203,8 @@ public:
 	{
 		u32 length = static_cast<u32>(data->size());
 		Do(&length);
+		if (m_mode == Mode::Read && length > 16 * 1024 * 1024) // 671 in the app: a damaged state
+			m_error = true, length = 0;
 		if (m_mode == Mode::Read)
 			data->resize(length);
 		DoArray(data->data(), data->size());
@@ -216,7 +218,7 @@ public:
 		if (m_mode == Mode::Read)
 		{
 			data->clear();
-			for (u32 i = 0; i < length; i++)
+			for (u32 i = 0; i < length && !m_error; i++)
 			{
 				T value;
 				Do(&value);

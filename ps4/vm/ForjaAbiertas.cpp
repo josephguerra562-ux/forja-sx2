@@ -3,6 +3,7 @@
 #include "ForjaAbiertas.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdarg>
@@ -477,10 +478,9 @@ namespace ForjaAbiertas
 		return false;
 	}
 
-	Dicho LeerSalas(int http, std::string_view cuerpo, std::vector<Sala>& salas)
+	static Dicho LeerSalas(int http, std::string_view cuerpo, std::vector<Sala>& salas, Valor& v)
 	{
 		salas.clear();
-		Valor v;
 		Dicho d = Abre(http, cuerpo, kMaxLista, v);
 		if (d.fallo != Fallo::Ninguno)
 			return d;
@@ -523,6 +523,37 @@ namespace ForjaAbiertas
 		return d;
 	}
 
+	Dicho LeerSalas(int http, std::string_view cuerpo, std::vector<Sala>& salas)
+	{
+		Valor v;
+		return LeerSalas(http, cuerpo, salas, v);
+	}
+
+	Dicho LeerNuevas(int http, std::string_view cuerpo, std::vector<Sala>& salas, int& cada_s)
+	{
+		Valor v;
+		const Dicho d = LeerSalas(http, cuerpo, salas, v);
+		if (d.fallo == Fallo::Ninguno)
+			Plazo(v, "cada_s", 60, 86400, cada_s);
+		return d;
+	}
+
+	bool EsCorto(std::string_view texto, std::string& corto)
+	{
+		corto.clear();
+		for (char c : texto)
+		{
+			if (c == ' ' || c == '-')
+				continue;
+			c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 32 : c);
+			c = c == 'O' ? '0' : c == 'I' || c == 'L' ? '1' : c == 'U' ? 'V' : c; // as ForjaEnLinea::LeerCodigo
+			if (corto.size() == 5 || !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z')))
+				return corto.clear(), false;
+			corto += c;
+		}
+		return corto.size() == 5 || (corto.clear(), false);
+	}
+
 	Dicho LeerAbrir(int http, std::string_view cuerpo, std::string& id, std::string& llave, int& caduca_s, int& cada_s)
 	{
 		Valor v;
@@ -535,6 +566,25 @@ namespace ForjaAbiertas
 			return d;
 		}
 		id = v.Palabras("id");
+		llave = v.Palabras("llave");
+		Plazo(v, "caduca_s", 30, 3600, caduca_s);
+		Plazo(v, "cada_s", 10, 600, cada_s);
+		return d;
+	}
+
+	Dicho LeerCorto(int http, std::string_view cuerpo, std::string& corto, std::string& llave, int& caduca_s, int& cada_s)
+	{
+		corto.clear();
+		Valor v;
+		Dicho d = Abre(http, cuerpo, kMaxRespuesta, v);
+		if (d.fallo != Fallo::Ninguno)
+			return d;
+		if (!EsLlave(v.Palabras("llave")) || !EsCorto(v.Palabras("corto"), corto) || corto != v.Palabras("corto"))
+		{
+			corto.clear();
+			d.fallo = Fallo::NoContesta;
+			return d;
+		}
 		llave = v.Palabras("llave");
 		Plazo(v, "caduca_s", 30, 3600, caduca_s);
 		Plazo(v, "cada_s", 10, 600, cada_s);
@@ -679,6 +729,8 @@ namespace ForjaAbiertas
 					m.avisado = valor == "2" ? 2 : valor == "1" ? 1 : 0;
 				else if (clave == "bios_hermana")
 					m.hermana = valor == "1";
+				else if (clave == "avisos")
+					m.avisos = valor != "0";
 			}
 			std::fclose(f);
 		}
@@ -694,8 +746,8 @@ namespace ForjaAbiertas
 		std::FILE* const f = std::fopen(nuevo.c_str(), "w");
 		if (!f)
 			return false;
-		bool bien = std::fprintf(f, "numero=%04d\nnombre=%s\navisado=%d\nbios_hermana=%d\n", m.numero, Limpia(m.nombre, kNombre).c_str(), m.avisado,
-						m.hermana ? 1 : 0) > 0;
+		bool bien = std::fprintf(f, "numero=%04d\nnombre=%s\navisado=%d\nbios_hermana=%d\navisos=%d\n", m.numero, Limpia(m.nombre, kNombre).c_str(), m.avisado,
+						m.hermana ? 1 : 0, m.avisos ? 1 : 0) > 0;
 		bien = std::fclose(f) == 0 && bien;
 		bien = bien && std::rename(nuevo.c_str(), archivo) == 0;
 		if (!bien)
@@ -755,6 +807,22 @@ namespace ForjaAbiertas
 		return t + "}";
 	}
 
+	std::string CuerpoCorto(const std::string& codigo)
+	{
+		std::string t;
+		Escribe(t, "codigo", codigo);
+		return t + "}";
+	}
+
+	std::string CuerpoDeCorto(const std::string& corto, const char* que, const std::string& valor)
+	{
+		std::string t;
+		Escribe(t, "corto", corto);
+		if (que)
+			Escribe(t, que, valor);
+		return t + "}";
+	}
+
 	// --------------------------------------------------------------------------------------------------------------------------- the thread
 
 	namespace
@@ -779,10 +847,14 @@ namespace ForjaAbiertas
 
 		bool s_mirando = false, s_busca = false;
 		Punto s_lista_desde{}, s_lista_antes{}, s_lista_bien{}; // s_lista_bien: the last time that it came
+		// 700 in the app: a console left on the list asked 7,200 times a day, and some 14 of them took the server's whole day from everybody.
+		Punto s_toco{};
+		bool Quieto() { return Reloj::now() - s_toco > ms(s_plazos.quieto); }
 		int s_lista_fallos = 0;
 		Lista s_lista;
 
-		std::string s_pide; // a room's id
+		std::string s_pide; // a room's id, or its short code
+		bool s_pide_corto = false, s_llama_corto = false;
 		int s_pide_compilacion = 0;
 		uint32_t s_pide_vez = 0;
 		Entrada s_entrada = Entrada::Nada;
@@ -805,9 +877,42 @@ namespace ForjaAbiertas
 		Punto s_anuncio_desde{}; // not before
 		Fallo s_anuncio_fallo = Fallo::Ninguno;
 		bool s_anuncio_basta = false; // it said no for good, until the room is another one
-		std::vector<std::pair<std::string, std::string>> s_cerrar; // id, key
+		struct Cierre
+		{
+			std::string id, llave;
+			bool corto = false; // it's a short code
+		};
+		std::vector<Cierre> s_cerrar;
 		int s_cerrar_veces = 0;
 		Punto s_cerrar_desde{};
+
+		bool s_sin_v2 = false; // 645: the server is the one of before: it has neither short codes nor notices
+		std::string s_invita; // the host's room's code; empty: none
+		bool s_invita_abierta = false;
+		Punto s_invita_en{}; // since when
+		struct
+		{
+			std::string corto, llave, codigo; // what the server gave, and the code it was given for
+			int caduca_s = 150, cada_s = 20;
+			Punto dicho{};
+		} s_corta;
+		Punto s_corta_desde{}; // not before
+		Fallo s_corta_fallo = Fallo::Ninguno;
+		bool s_corta_basta = false;
+		int s_corta_fallos = 0;
+
+		bool s_avisa = false; // 646: the notices
+		std::atomic<bool> s_avisa_quieto{false}, s_hay_aviso{false};
+		std::atomic<int> s_para_mi{0};
+		std::atomic<int64_t> s_para_mi_hasta{0}; // ms: a room lasts minutes, and the next look can be an hour away
+		Yo s_avisa_yo;
+		Punto s_avisa_desde{}, s_aviso_en{}; // when it asks; the last notice
+		int s_avisa_fallos = 0;
+		std::vector<std::string> s_avisadas; // the rooms that the player was told of, or saw in the list
+		bool s_avisadas_leidas = false;
+		Aviso s_aviso;
+		Sala s_unica; // the first one for this player, and its game as it's called here
+		std::string s_unica_titulo;
 
 		std::deque<std::string> s_vueltas;
 		Punto s_vuelta_desde{};
@@ -861,9 +966,81 @@ namespace ForjaAbiertas
 		void DejaLaMia(bool cerrarla)
 		{
 			if (cerrarla && !s_mia.id.empty() && s_cerrar.size() < 4)
-				s_cerrar.emplace_back(s_mia.id, s_mia.llave);
+				s_cerrar.push_back({s_mia.id, s_mia.llave});
 			Quita(s_mia.llave);
 			s_mia = {};
+		}
+
+		void DejaLaCorta(bool cerrarla)
+		{
+			if (cerrarla && !s_corta.corto.empty() && s_cerrar.size() < 4)
+				s_cerrar.push_back({s_corta.corto, s_corta.llave, true});
+			Quita(s_corta.llave), Quita(s_corta.codigo);
+			s_corta = {};
+		}
+
+		int64_t Milis() { return std::chrono::duration_cast<ms>(Reloj::now().time_since_epoch()).count(); }
+
+		// 646: which ones are for this player. vistas: they are looking at the list, there's nothing to tell.
+		void MiraNuevas(const std::vector<Sala>& salas, bool vistas)
+		{
+			if (!s_avisa || !s_ganchos.bios || !s_ganchos.bios(s_avisa_yo.bios))
+				return;
+			if (!std::exchange(s_avisadas_leidas, true) && s_ganchos.avisadas)
+				if (std::FILE* const f = std::fopen(s_ganchos.avisadas, "r"))
+				{
+					char id[40];
+					while (s_avisadas.size() < kMaxSalas && std::fscanf(f, "%39s", id) == 1)
+						if (EsId(id))
+							s_avisadas.push_back(id);
+					std::fclose(f);
+				}
+			const Punto ahora = Reloj::now();
+			std::vector<std::string> nuevas;
+			Aviso aviso;
+			int para_mi = 0;
+			for (const Sala& sala : salas)
+			{
+				if (sala.id == s_mia.id)
+					continue;
+				const Fila f = Mira(sala, s_avisa_yo, {});
+				if (f.puede != Puede::Si)
+					continue;
+				if (para_mi++ == 0)
+					s_unica = sala, s_unica_titulo = f.titulo;
+				if (std::find(s_avisadas.begin(), s_avisadas.end(), sala.id) != s_avisadas.end())
+					continue;
+				if (nuevas.empty())
+					aviso.nombre = sala.nombre, aviso.titulo = f.titulo;
+				nuevas.push_back(sala.id);
+			}
+			s_para_mi = para_mi;
+			s_para_mi_hasta = Milis() + 600ll * s_plazos.segundo;
+			// Somebody who opens rooms all the time doesn't fill the screen: what isn't told now is told later, if it's still there.
+			if (nuevas.empty() || (!vistas && s_aviso_en != Punto{} && ahora - s_aviso_en < ms(s_plazos.entre_avisos)))
+				return;
+			aviso.cuantas = static_cast<int>(nuevas.size());
+			s_avisadas.insert(s_avisadas.end(), nuevas.begin(), nuevas.end());
+			if (s_avisadas.size() > kMaxSalas)
+				s_avisadas.erase(s_avisadas.begin(), s_avisadas.end() - kMaxSalas);
+			if (std::FILE* const f = s_ganchos.avisadas ? std::fopen(s_ganchos.avisadas, "w") : nullptr) // of the last ones: they last minutes
+			{
+				for (size_t i = s_avisadas.size() > 40 ? s_avisadas.size() - 40 : 0; i < s_avisadas.size(); i++)
+					std::fprintf(f, "%s\n", s_avisadas[i].c_str());
+				std::fclose(f);
+			}
+			if (vistas)
+				return;
+			s_aviso = std::move(aviso);
+			s_aviso_en = ahora;
+			s_hay_aviso = true; // the last thing: the game's thread looks at it
+		}
+
+		// From one time to the next, a bit more each console: they don't ask all at once.
+		Punto AvisoEn(int64_t dentro_ms)
+		{
+			const int64_t azar = Reloj::now().time_since_epoch().count() / 100 * 7919 % 1000;
+			return Reloj::now() + ms(dentro_ms + dentro_ms * azar / 10000);
 		}
 
 		void BuscaServidor(std::unique_lock<std::mutex>& candado)
@@ -891,6 +1068,7 @@ namespace ForjaAbiertas
 			{
 				s_base_desde = Luego({}, s_base_fallos++);
 				s_base_antes = Pronto({});
+				s_avisa_desde = std::max(s_avisa_desde, AvisoEn(600ll * s_plazos.segundo)); // a console without Internet doesn't knock all day
 				s_busca = false;
 				return;
 			}
@@ -911,10 +1089,11 @@ namespace ForjaAbiertas
 			s_lista.buscando = s_busca = false;
 			if (d.fallo == Fallo::Ninguno)
 			{
+				MiraNuevas(salas, true);
 				s_lista.salas = std::move(salas);
 				s_lista_fallos = 0;
 				s_lista_bien = Reloj::now();
-				s_lista_desde = s_lista_bien + ms(s_plazos.lista);
+				s_lista_desde = s_lista_bien + ms(Quieto() ? s_plazos.lista_quieto : s_plazos.lista);
 			}
 			else
 				s_lista_desde = Luego(d, s_lista_fallos++);
@@ -924,12 +1103,12 @@ namespace ForjaAbiertas
 
 		void PideEntrada(std::unique_lock<std::mutex>& candado)
 		{
-			const std::string cuerpo_va = CuerpoEntrar(s_pide, s_pide_compilacion);
+			const std::string cuerpo_va = s_pide_corto ? CuerpoDeCorto(s_pide) : CuerpoEntrar(s_pide, s_pide_compilacion);
 			const uint32_t vez = s_pide_vez;
 			int http = 0;
 			std::string cuerpo, codigo;
 			s_pide.clear();
-			Pide(candado, "/v1/entrar", &cuerpo_va, kMaxRespuesta, http, cuerpo);
+			Pide(candado, s_pide_corto ? "/v2/entrar" : "/v1/entrar", &cuerpo_va, kMaxRespuesta, http, cuerpo);
 			const Dicho d = LeerEntrar(http, cuerpo, codigo);
 			Quita(cuerpo);
 			if (vez != s_pide_vez) // the player asked for another one, or for none
@@ -945,11 +1124,12 @@ namespace ForjaAbiertas
 
 		void PideLlamar(std::unique_lock<std::mutex>& candado)
 		{
-			const std::string id = std::exchange(s_llama_id, {}), cuerpo_va = CuerpoLlamar(id, s_llama_codigo);
+			const std::string id = std::exchange(s_llama_id, {});
+			const std::string cuerpo_va = s_llama_corto ? CuerpoDeCorto(id, "codigo", s_llama_codigo) : CuerpoLlamar(id, s_llama_codigo);
 			std::string codigo = std::exchange(s_llama_codigo, {});
 			int http = 0;
 			std::string cuerpo;
-			Pide(candado, "/v1/llamar", &cuerpo_va, kMaxRespuesta, http, cuerpo);
+			Pide(candado, s_llama_corto ? "/v2/llamar" : "/v1/llamar", &cuerpo_va, kMaxRespuesta, http, cuerpo);
 			const Dicho d = LeerBien(http, cuerpo);
 			// Others were already waiting for that room to call them, and it takes them at its next word: again in a moment, if this guest still wants to.
 			if (d.fallo == Fallo::Despacio && d.espera_s <= 30 && s_llamada == id && s_llama_id.empty())
@@ -961,18 +1141,18 @@ namespace ForjaAbiertas
 
 		void Cierra(std::unique_lock<std::mutex>& candado)
 		{
-			auto [id, llave] = s_cerrar.front();
-			const std::string cuerpo_va = CuerpoCerrar(id, llave);
+			auto [id, llave, corto] = s_cerrar.front();
+			const std::string cuerpo_va = corto ? CuerpoDeCorto(id, "llave", llave) : CuerpoCerrar(id, llave);
 			int http = 0;
 			std::string cuerpo;
-			Pide(candado, "/v1/cerrar", &cuerpo_va, kMaxRespuesta, http, cuerpo);
+			Pide(candado, corto ? "/v2/cerrar" : "/v1/cerrar", &cuerpo_va, kMaxRespuesta, http, cuerpo);
 			const Dicho d = LeerBien(http, cuerpo);
 			const bool otra_vez = (d.fallo == Fallo::NoContesta || d.fallo == Fallo::Despacio) && ++s_cerrar_veces < 3;
 			if (otra_vez)
 				s_cerrar_desde = Luego(d, 0);
 			else // it goes away by itself otherwise
 			{
-				Quita(s_cerrar.front().second);
+				Quita(s_cerrar.front().llave);
 				s_cerrar.erase(s_cerrar.begin());
 				s_cerrar_veces = 0;
 			}
@@ -1053,6 +1233,106 @@ namespace ForjaAbiertas
 			}
 		}
 
+		// 645: the same room's short code: asked once, and then a word now and then so that it lives.
+		void Corta(std::unique_lock<std::mutex>& candado)
+		{
+			const std::string codigo = s_invita, corto = s_corta.corto;
+			int http = 0;
+			std::string cuerpo;
+			if (corto.empty())
+			{
+				const std::string cuerpo_va = CuerpoCorto(codigo);
+				std::string nuevo, llave;
+				int caduca_s = 150, cada_s = 20;
+				Pide(candado, "/v2/corto", &cuerpo_va, kMaxRespuesta, http, cuerpo);
+				const Dicho d = LeerCorto(http, cuerpo, nuevo, llave, caduca_s, cada_s);
+				Quita(cuerpo);
+				s_corta_desde = Reloj::now() + ms(s_plazos.minimo);
+				if (d.fallo == Fallo::Ninguno)
+				{
+					s_corta.corto = nuevo, s_corta.llave = llave, s_corta.codigo = codigo;
+					s_corta.caduca_s = caduca_s, s_corta.cada_s = cada_s;
+					s_corta.dicho = Reloj::now();
+					s_corta_fallos = 0;
+					if (s_invita != codigo) // meanwhile the room was closed, or it has another code
+						return DejaLaCorta(true);
+				}
+				else if (s_invita != codigo)
+					return;
+				else
+				{
+					s_sin_v2 = s_sin_v2 || d.fallo == Fallo::SinServidor;
+					s_corta_basta = d.fallo == Fallo::SinServidor || d.fallo == Fallo::OtraDireccion || d.fallo == Fallo::Nuestro;
+					s_corta_desde = Luego(d, ++s_corta_fallos);
+					if (d.fallo == Fallo::Nuestro)
+						Registro("Salas abiertas: corto was asked wrong (%s)", d.campo.c_str());
+				}
+				s_corta_fallo = d.fallo;
+				return;
+			}
+			const std::string cuerpo_va = CuerpoDeCorto(corto, "llave", s_corta.llave);
+			std::vector<std::string> llaman;
+			int caduca_s = s_corta.caduca_s, cada_s = s_corta.cada_s;
+			Pide(candado, "/v2/sigo", &cuerpo_va, kMaxRespuesta, http, cuerpo);
+			const Dicho d = LeerSigo(http, cuerpo, caduca_s, cada_s, llaman);
+			Quita(cuerpo);
+			if (s_corta.corto != corto)
+				return;
+			s_corta_desde = Reloj::now() + ms(s_plazos.minimo);
+			if (d.fallo == Fallo::Ninguno)
+			{
+				s_corta.caduca_s = caduca_s, s_corta.cada_s = cada_s;
+				s_corta.dicho = Reloj::now();
+				for (std::string& uno : llaman)
+					if (s_vueltas.size() < 8)
+						s_vueltas.push_back(std::move(uno));
+			}
+			else if (d.fallo == Fallo::NoEsta)
+				DejaLaCorta(false); // another one, if the room is still here
+			else
+			{
+				s_corta_desde = Luego(d, 0);
+				if (Reloj::now() - s_corta.dicho > ms(static_cast<int64_t>(s_corta.caduca_s) * s_plazos.segundo))
+				{
+					DejaLaCorta(false); // the server has forgotten it by now
+					s_corta_fallo = d.fallo;
+				}
+			}
+		}
+
+		bool TocaCorta(Punto& cuando)
+		{
+			if (s_invita.empty() || s_corta_basta)
+				return false;
+			cuando = s_corta_desde;
+			// Its word brings the ones who can't come in, too; an open room has another one for that.
+			if (!s_corta.corto.empty())
+				cuando = std::max(cuando, s_corta.dicho + ms(static_cast<int64_t>(s_invita_abierta ? std::max(s_corta.cada_s, 60) : s_corta.cada_s) * s_plazos.segundo));
+			return true;
+		}
+
+		void Nuevas(std::unique_lock<std::mutex>& candado) // 646
+		{
+			int http = 0, cada_s = 120;
+			std::string cuerpo;
+			std::vector<Sala> salas;
+			const std::string ruta = "/v2/nuevas?c=" + std::to_string(s_avisa_yo.compilacion);
+			Pide(candado, ruta.c_str(), nullptr, kMaxLista, http, cuerpo);
+			const Dicho d = LeerNuevas(http, cuerpo, salas, cada_s);
+			if (d.fallo == Fallo::Ninguno)
+			{
+				s_avisa_fallos = 0;
+				if (!s_avisa_quieto && !s_quiere && s_invita.empty()) // it didn't become a host meanwhile
+					MiraNuevas(salas, false);
+			}
+			else
+			{
+				s_sin_v2 = s_sin_v2 || d.fallo == Fallo::SinServidor;
+				cada_s = std::max(600 << std::min(s_avisa_fallos++, 3), d.espera_s);
+			}
+			s_avisa_desde = AvisoEn(static_cast<int64_t>(cada_s) * s_plazos.segundo);
+		}
+
 		// When the host's room has something to say. Playing, once: nothing of this runs during a match.
 		bool TocaAnunciar(Punto& cuando)
 		{
@@ -1080,7 +1360,7 @@ namespace ForjaAbiertas
 			while (!s_fin)
 			{
 				const Punto ahora = Reloj::now();
-				Punto cuando = Punto::max(), otro{};
+				Punto cuando = Punto::max(), otro{}, otra{};
 				void (*que)(std::unique_lock<std::mutex>&) = nullptr;
 				const auto Toca = [&](bool si, Punto desde, void (*esto)(std::unique_lock<std::mutex>&)) {
 					if (!si || que)
@@ -1106,16 +1386,22 @@ namespace ForjaAbiertas
 					}
 					cuando = std::min(cuando, s_vuelta_desde);
 				}
-				const bool anunciar = TocaAnunciar(otro);
+				const bool anunciar = TocaAnunciar(otro), cortar = !s_sin_v2 && TocaCorta(otra);
+				const bool avisar = s_avisa && !s_sin_v2 && !s_avisa_quieto && !s_mirando && !s_quiere && s_invita.empty();
 				if (!s_sabe)
-					Toca(s_mirando || s_busca || !s_pide.empty() || anunciar, s_base_desde, BuscaServidor);
+				{
+					Toca(s_mirando || s_busca || !s_pide.empty() || anunciar || cortar, s_base_desde, BuscaServidor);
+					Toca(avisar, std::max(s_base_desde, s_avisa_desde), BuscaServidor);
+				}
 				else if (!s_base.empty())
 				{
 					Toca(!s_pide.empty(), Punto{}, PideEntrada);
 					Toca(!s_llama_id.empty(), s_llama_desde, PideLlamar);
 					Toca(!s_cerrar.empty(), s_cerrar_desde, Cierra);
 					Toca(anunciar, otro, Anuncia);
+					Toca(cortar, otra, Corta);
 					Toca(s_mirando || s_busca, s_lista_desde, PideLista);
+					Toca(avisar, s_avisa_desde, Nuevas);
 				}
 				if (que)
 				{
@@ -1132,6 +1418,8 @@ namespace ForjaAbiertas
 						s_pide.clear(), s_entrada = Entrada::No, s_entrada_fallo = por;
 					if (s_quiere)
 						s_anuncio_fallo = por;
+					if (!s_invita.empty())
+						s_corta_fallo = por;
 					if (s_lista.buscando || s_lista.fallo != por)
 						s_lista.buscando = false, s_lista.fallo = por, s_lista.vez++;
 				}
@@ -1199,6 +1487,12 @@ namespace ForjaAbiertas
 			pthread_join(s_hilo, nullptr);
 		std::lock_guard candado(s_llave_hilo);
 		s_vivo = s_fin = s_sabe = s_mirando = s_busca = s_quiere = s_anuncio_basta = false;
+		s_sin_v2 = s_pide_corto = s_llama_corto = s_corta_basta = s_avisa = s_avisadas_leidas = false;
+		s_avisa_quieto = s_hay_aviso = false;
+		s_invita.clear(), s_corta = {}, s_avisadas.clear();
+		s_corta_fallo = Fallo::Ninguno;
+		s_para_mi = s_avisa_fallos = s_corta_fallos = 0;
+		s_corta_desde = s_avisa_desde = s_aviso_en = {};
 		s_base.clear();
 		s_base_desde = s_base_antes = s_lista_desde = s_lista_antes = s_lista_bien = s_llama_desde = s_anuncio_desde = s_cerrar_desde = s_vuelta_desde = {};
 		s_base_fallos = s_lista_fallos = s_cerrar_veces = 0;
@@ -1228,12 +1522,24 @@ namespace ForjaAbiertas
 		if (s_mirando == si)
 			return;
 		s_mirando = si;
+		s_toco = Reloj::now();
 		if (si)
 		{
 			s_lista_desde = std::min(s_lista_desde, s_lista_antes);
 			s_base_desde = std::min(s_base_desde, s_base_antes);
 			Despierta();
 		}
+	}
+
+	void Toco()
+	{
+		std::lock_guard candado(s_llave_hilo);
+		const bool vuelve = s_mirando && Quieto();
+		s_toco = Reloj::now();
+		if (!vuelve)
+			return;
+		s_lista_desde = std::min(s_lista_desde, s_lista_antes);
+		Despierta();
 	}
 
 	uint32_t VezLista()
@@ -1260,19 +1566,25 @@ namespace ForjaAbiertas
 		return !s_base.empty() && !s_lista.buscando && s_lista.fallo == Fallo::Ninguno;
 	}
 
-	void Pedir(const std::string& id, int compilacion)
+	static void Pedir(const std::string& id, int compilacion, bool corto)
 	{
 		std::lock_guard candado(s_llave_hilo);
 		s_pide_vez++;
 		Quita(s_entrada_codigo);
 		s_pide = id;
 		s_pide_compilacion = compilacion;
+		s_pide_corto = corto;
 		s_entrada = id.empty() ? Entrada::Nada : Entrada::Pidiendo; // empty: the player doesn't want it any more
 		s_llamada.clear(), s_llama_id.clear();
 		Quita(s_llama_codigo);
-		if (!id.empty())
-			Despierta();
+		if (id.empty())
+			return;
+		if (corto) // the player wrote it now: it's looked for once more, though it didn't answer a while ago
+			s_base_desde = std::min(s_base_desde, s_base_antes);
+		Despierta();
 	}
+	void Pedir(const std::string& id, int compilacion) { Pedir(id, compilacion, false); }
+	void PedirCorto(const std::string& corto) { Pedir(corto, 0, true); }
 
 	Entrada VerEntrada(std::string& codigo, Fallo& fallo)
 	{
@@ -1288,13 +1600,14 @@ namespace ForjaAbiertas
 		return e;
 	}
 
-	void Llamar(const std::string& id, const std::string& codigo)
+	void Llamar(const std::string& id, const std::string& codigo, bool corto)
 	{
 		std::lock_guard candado(s_llave_hilo);
 		if (id.empty() || codigo.empty() || s_llamada == id)
 			return;
 		s_llamada = s_llama_id = id;
 		s_llama_codigo = codigo;
+		s_llama_corto = corto;
 		s_llama_desde = {};
 		Despierta();
 	}
@@ -1345,5 +1658,89 @@ namespace ForjaAbiertas
 	{
 		std::lock_guard candado(s_llave_hilo);
 		return {s_quiere, !s_mia.id.empty(), s_anuncio_fallo, s_mia.id};
+	}
+
+	void Invitar(const std::string& codigo, bool abierta)
+	{
+		std::lock_guard candado(s_llave_hilo);
+		s_invita_abierta = abierta;
+		if (s_invita == codigo)
+			return;
+		const bool habia = !s_corta.corto.empty();
+		DejaLaCorta(true);
+		Quita(s_invita);
+		s_invita = codigo;
+		s_invita_en = Reloj::now();
+		s_corta_fallo = Fallo::Ninguno;
+		s_corta_basta = false;
+		s_corta_fallos = 0;
+		s_corta_desde = {};
+		if (!codigo.empty())
+			s_base_desde = std::min(s_base_desde, s_base_antes);
+		if (habia || (!codigo.empty() && !s_sin_v2))
+			Despierta();
+	}
+
+	Invitacion VerInvitacion(const std::string& codigo)
+	{
+		std::lock_guard candado(s_llave_hilo);
+		Invitacion i;
+		if (codigo.empty() || s_invita != codigo)
+			return i;
+		i.fallo = s_sin_v2 ? Fallo::SinServidor : s_corta_fallo;
+		if (s_corta.codigo == codigo)
+			i.corto = s_corta.corto;
+		i.pidiendo = i.corto.empty() && i.fallo == Fallo::Ninguno && Reloj::now() - s_invita_en < ms(6 * s_plazos.segundo);
+		return i;
+	}
+
+	void Avisar(bool si, const Yo& yo)
+	{
+		std::lock_guard candado(s_llave_hilo);
+		if (si && !s_avisa)
+			s_avisa_desde = std::max(s_avisa_desde, AvisoEn(s_plazos.primer_aviso));
+		s_avisa = si;
+		s_avisa_yo = yo;
+		if (si)
+			Despierta();
+		else
+			s_para_mi = 0, s_hay_aviso = false;
+	}
+
+	void AvisosQuietos(bool si)
+	{
+		if (s_avisa_quieto.exchange(si) == si)
+			return;
+		std::lock_guard candado(s_llave_hilo);
+		if (si)
+			s_hay_aviso = false;
+		s_hay.notify_all();
+	}
+
+	bool VerAviso(Aviso& a)
+	{
+		if (!s_hay_aviso.load(std::memory_order_relaxed))
+			return false;
+		const std::unique_lock candado(s_llave_hilo, std::try_to_lock); // a game's frame doesn't wait for this
+		if (!candado.owns_lock() || !s_hay_aviso.exchange(false) || Reloj::now() - s_aviso_en > ms(180ll * s_plazos.segundo)) // it waited for a movie: by now it may be full
+			return false;
+		a = std::move(s_aviso);
+		return true;
+	}
+
+	bool LaUnica(Sala& sala, std::string& titulo)
+	{
+		std::lock_guard candado(s_llave_hilo);
+		if (ParaMi() != 1)
+			return false;
+		sala = s_unica;
+		titulo = s_unica_titulo;
+		return true;
+	}
+
+	int ParaMi()
+	{
+		const int cuantas = s_para_mi.load(std::memory_order_relaxed);
+		return cuantas > 0 && Milis() < s_para_mi_hasta.load(std::memory_order_relaxed) ? cuantas : 0;
 	}
 } // namespace ForjaAbiertas

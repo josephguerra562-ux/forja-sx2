@@ -456,6 +456,7 @@ protected:
 	SourceMap m_src;
 	u64 m_source_memory_usage = 0;
 	HashCacheMap m_hash_cache;
+	u32 m_forja_hash_vsyncs = 0; // 715 in the app: since the last AgeHashCache
 	u64 m_hash_cache_memory_usage = 0;
 	u64 m_hash_cache_replacement_memory_usage = 0;
 

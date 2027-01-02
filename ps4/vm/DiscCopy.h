@@ -23,7 +23,9 @@ namespace PS4DiscCopy
 	// when a copy is running already or the thread can't start. A disc copied before (same file at full size) is done at once.
 	bool Start(std::unique_ptr<PS4Disc::Reader> reader, const std::string& title, std::string& error);
 	bool Busy();
-	// The running copy stops at its next read and its .part file goes.
+	// How far an unfinished copy of this disc goes, in percent (Start goes on from there): 0 without one. 703 in the app.
+	unsigned Unfinished(const PS4Disc::Info& info, const std::string& title);
+	// The running copy stops at its next read and its .part file goes. In its second look at what didn't read, it ends with what there is (703 in the app).
 	void Cancel();
 	State GetState();
 	// True once after each copy ends (done, failed or cancelled): the library scans roms again.

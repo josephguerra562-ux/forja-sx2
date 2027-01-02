@@ -96,7 +96,8 @@ void V_Core::LogAutoDMA(FILE* fp)
 
 void V_Core::AutoDMAReadBuffer(int mode) //mode: 0= split stereo; 1 = do not split stereo
 {
-	ForjaSPU2CatchUp();
+	if (!ForjaSPU2InputApart()) // 711 in the app
+		ForjaSPU2CatchUp(1);
 	u32 spos = InputPosWrite & 0x100; // Starting position passed by TSA
 	bool leftbuffer = !(InputPosWrite & 0x80);
 
@@ -240,7 +241,9 @@ void V_Core::PlainDMAWrite(u16* pMem, u32 size)
 
 void V_Core::FinishDMAwrite()
 {
-	ForjaSPU2CatchUp();
+	const bool notas = ForjaSPU2NotasValen(); // 714 in the app
+	ForjaSPU2CatchUp(2);
+	ForjaSPU2NotasYa(notas);
 	if (DMAPtr == nullptr)
 	{
 		DMAPtr = (u16*)iopPhysMem(MADR);
@@ -361,7 +364,12 @@ void V_Core::FinishDMAwrite()
 
 void V_Core::FinishDMAread()
 {
-	ForjaSPU2CatchUp(); // Forja SX2: the copy below reads what the mixing thread writes (the output areas, the reverb)
+	if (!ForjaSPU2LecturaLibre(ActiveTSA, std::min(ReadSize, (u32)0x100 + std::abs(DMAICounter / CYCLES_PER_WORD)))) // 714 in the app
+	{
+		const bool notas = ForjaSPU2NotasValen();
+		ForjaSPU2CatchUp(3); // Forja SX2: the copy below reads what the mixing thread writes (the output areas, the reverb)
+		ForjaSPU2NotasYa(notas);
+	}
 	u32 buff1end = ActiveTSA + std::min(ReadSize, (u32)0x100 + std::abs(DMAICounter / CYCLES_PER_WORD));
 	u32 buff2end = 0;
 

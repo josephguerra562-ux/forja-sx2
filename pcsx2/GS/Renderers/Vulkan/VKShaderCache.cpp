@@ -6,6 +6,7 @@
 #include "GS/Renderers/Vulkan/GSDeviceVK.h"
 #include "GS/Renderers/Vulkan/VKBuilders.h"
 #include "GS/Renderers/Vulkan/VKShaderCache.h"
+#include "GS/Renderers/Vulkan/ForjaSpirv.h" // 635 in the app
 #include "GS/Renderers/Vulkan/VKOrbisTiming.h" // vk-285-38: [shaders]
 #if defined(PCSX2_PS4_VM_BOOT)
 #include "ps4/core/ThreadAffinityPS4.h"
@@ -26,10 +27,15 @@
 #include "fmt/format.h"
 #include "shaderc/shaderc.h"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <memory>
 #include <thread>
+#if defined(PCSX2_PS4)
+#include <unistd.h> // 727 in the app
+#endif
 
 // TODO: store the driver version and stuff in the shader header
 
@@ -377,10 +383,57 @@ void VKShaderCache::Destroy()
 	g_vulkan_shader_cache.reset();
 }
 
+#if defined(PCSX2_PS4)
+extern void ProbeLog(const char* format, ...);
+// 639 in the app, "Efectos ya traducidos": where the effects' SPIR-V came from, for the log (GS thread).
+static u32 s_forja_spv_packed = 0, s_forja_spv_stored = 0, s_forja_spv_translated = 0;
+static u32 s_forja_spv_memory = 0; // 727 in the app: of the stored ones, the ones that came with another
+static double s_forja_spv_disk_ms = 0.0, s_forja_spv_disk_worst = 0.0;
+
+void ForjaSpirvCounts()
+{
+	ProbeLog("Translated effects (639 in the app): %u from the package, %u from the console's cache, %u translated here\n", s_forja_spv_packed,
+		s_forja_spv_stored, s_forja_spv_translated);
+	if (s_forja_spv_stored != 0)
+		ProbeLog("Stored effects (727): %u were in a piece already read; %u readings of the disk in %.1f ms, the slowest %.1f ms\n", s_forja_spv_memory,
+			s_forja_spv_stored - s_forja_spv_memory, s_forja_spv_disk_ms, s_forja_spv_disk_worst);
+}
+
+// 727 in the app, "Efectos guardados de un tirón". An effect that this console had translated before was read from the disk on its own when it was asked
+// for, on the GS thread and with the picture stopped: 2 to 13 ms the mean on a PS4 Pro and 258 the worst (2027-01-01), nearly all of it the disk's head
+// going there. A game's effects were added to the file together, so now the first one brings the piece that follows it, and the next ones are in it.
+bool VKShaderCache::ForjaReadStored(u32 offset, void* to, size_t size, bool* from_disk)
+{
+	static constexpr size_t PIECE = 256 * 1024;
+	*from_disk = false;
+	if (offset < m_forja_piece_at || offset - m_forja_piece_at + static_cast<u64>(size) > m_forja_piece.size())
+	{
+		*from_disk = true;
+		static const bool s_alone = access("/data/ForjaSX2/vm-efectos-del-disco", F_OK) == 0; // to compare: only the one asked for, as before
+		m_forja_piece.resize(s_alone ? size : std::max(size, PIECE));
+		m_forja_piece_at = offset;
+		const size_t got = std::fseek(m_blob_file, offset, SEEK_SET) == 0 ? std::fread(m_forja_piece.data(), 1, m_forja_piece.size(), m_blob_file) : 0;
+		m_forja_piece.resize(got); // the file's end, or nothing. What is added later isn't here: m_spv_memory_cache has it
+		if (got < size)
+			return false;
+	}
+	std::memcpy(to, m_forja_piece.data() + (offset - m_forja_piece_at), size);
+	return true;
+}
+#endif
+
 void VKShaderCache::Open()
 {
 	if (!GSConfig.DisableShaderCache)
 	{
+#if defined(PCSX2_PS4)
+		const std::string pack = Path::Combine(EmuFolders::Resources, "efectos/traducidos.fjsp");
+		if (m_forja_pack.Open(pack.c_str()))
+			ProbeLog("Translated effects (639 in the app): %zu in the package (code %016llx)\n", m_forja_pack.Count(),
+				static_cast<unsigned long long>(m_forja_pack.Code()));
+		else
+			ProbeLog("Translated effects (639 in the app): the package has none that can be read, each new effect is translated here\n");
+#endif
 		m_pipeline_cache_filename = GetPipelineCacheBaseFileName(GSConfig.UseDebugDevice);
 
 		const std::string base_filename = GetShaderCacheBaseFileName(GSConfig.UseDebugDevice);
@@ -500,19 +553,15 @@ bool VKShaderCache::ReadExistingShaderCache(const std::string& index_filename, c
 
 	std::fseek(m_blob_file, 0, SEEK_END);
 	const u32 blob_file_size = static_cast<u32>(std::ftell(m_blob_file));
+	u32 past_end = 0;
 
 	for (;;)
 	{
 		CacheIndexEntry entry;
-#ifdef ORBIS_VULKAN
 		// vk-285-115 (AI-assisted): blob_size counts SPIR-V words, file_offset bytes; compare bytes (in 64 bits), so an
-		// entry past the end of a shortened blob file marks the cache as corrupt.
-		if (std::fread(&entry, sizeof(entry), 1, m_index_file) != 1 ||
-			(static_cast<u64>(entry.file_offset) + static_cast<u64>(entry.blob_size) * sizeof(SPIRVCodeType)) > blob_file_size)
-#else
-		if (std::fread(&entry, sizeof(entry), 1, m_index_file) != 1 ||
-			(entry.file_offset + entry.blob_size) > blob_file_size)
-#endif
+		// entry past the end of a shortened blob file is noticed. 635 in the app: here too (the PS4's build had the check of
+		// before, and an entry past the end later pointed at another shader's bytes), and only that entry is left out.
+		if (std::fread(&entry, sizeof(entry), 1, m_index_file) != 1)
 		{
 			if (std::feof(m_index_file))
 				break;
@@ -526,21 +575,48 @@ bool VKShaderCache::ReadExistingShaderCache(const std::string& index_filename, c
 			return false;
 		}
 
-		const CacheIndexKey key{entry.source_hash_low, entry.source_hash_high, entry.source_length, entry.shader_type};
-		const CacheIndexData data{entry.file_offset, entry.blob_size};
-		m_index.emplace(key, data);
+		if (static_cast<u64>(entry.file_offset) + static_cast<u64>(entry.blob_size) * sizeof(SPIRVCodeType) > blob_file_size)
+		{
+			past_end++;
+			continue;
+		}
+
+		// 635 in the app: the blob's checksum goes over the shader's type, and a shader's last entry is the good one.
+		const CacheIndexKey key{entry.source_hash_low, entry.source_hash_high, entry.source_length, entry.shader_type & 0xffu};
+		const CacheIndexData data{entry.file_offset, entry.blob_size, entry.shader_type >> 8};
+		m_index.insert_or_assign(key, data);
 	}
 
 	// ensure we don't write before seeking
+	// 635 in the app: at the end of the last whole entry. An index cut in the middle of one (the power went) left the new ones after that piece, out of
+	// step: none of them could be read at the next start, and each start translated them and added them again. Now the first one goes over it.
 	std::fseek(m_index_file, 0, SEEK_END);
+	const long index_start = static_cast<long>(sizeof(file_version) + sizeof(header));
+	const long cut = (std::ftell(m_index_file) - index_start) % static_cast<long>(sizeof(CacheIndexEntry));
+	if (cut > 0)
+	{
+		Console.Warning("Checked effects (635 in the app): the last entry was cut, %ld bytes", cut);
+		std::fseek(m_index_file, -cut, SEEK_END);
+	}
 
 	Console.WriteLn("Read %zu entries from '%s'", m_index.size(), index_filename.c_str());
+#if defined(PCSX2_PS4)
+	m_forja_piece.clear();
+#endif
+	if (past_end != 0)
+		Console.Warning("Checked effects (635 in the app): %u entries past the end of the file, left out", past_end);
 	return true;
 }
 
 void VKShaderCache::CloseShaderCache()
 {
 	m_spv_memory_cache.clear();
+#if defined(PCSX2_PS4)
+	if (s_forja_spv_packed + s_forja_spv_stored + s_forja_spv_translated != 0)
+		ForjaSpirvCounts();
+	m_forja_pack.Close();
+	m_forja_piece = {};
+#endif
 	if (m_index_file)
 	{
 		std::fclose(m_index_file);
@@ -735,6 +811,52 @@ bool VKShaderCache::FlushPipelineCacheInBackground()
 	return true;
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+// 696 in the app, "Traductor listo": the first effect glslang translates in a session also pays for its tables of GLSL's built-in names,
+// once: 195 ms against 0.6 for the next ones on the PC, 530 to 590 ms on a PS4 Slim (reports F-8341, F-885C and F-DF2C, 2026-12-31), on
+// the GS thread and with the game stopped. With the effects that come translated (639) it was left for the first unknown one, in the
+// middle of the game. A helper pays it while the game starts. glslang has its own lock for those tables: an effect that comes before
+// they are ready waits for what's left, about what it paid before. 18 MB of heap, the same as with the first effect.
+void ForjaWarmTranslator()
+{
+	static bool s_started = false; // GS thread only
+	if (s_started)
+		return;
+	s_started = true;
+	pthread_t thread{};
+	pthread_attr_t attr;
+	int result = pthread_attr_init(&attr);
+	if (result == 0)
+	{
+		pthread_attr_setstacksize(&attr, 1024 * 1024);
+		pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+		result = pthread_create(&thread, &attr, [](void*) -> void* {
+			PS4ThreadAffinity::PinCurrentThreadToHelpers("effects translator");
+			// The same version line as the effects': the tables are kept per version.
+			static constexpr std::string_view source = "#version 460 core\nvoid main() { gl_Position = vec4(0.0); }\n";
+			const auto started = std::chrono::steady_clock::now();
+			bool ok = false;
+			// This compiler is never released: the tables go with the last one.
+			if (const shaderc_compiler_t compiler = ::shaderc_compiler_initialize())
+			{
+				const shaderc_compile_options_t options = ::shaderc_compile_options_initialize();
+				const shaderc_compilation_result_t made = ::shaderc_compile_into_spv(
+					compiler, source.data(), source.size(), shaderc_vertex_shader, "source", "main", options);
+				ok = made && ::shaderc_result_get_compilation_status(made) == shaderc_compilation_status_success;
+				::shaderc_result_release(made);
+				::shaderc_compile_options_release(options);
+			}
+			Console.WriteLn("Forja SX2: effects translator (696) %s in %.0f ms, off the GS thread", ok ? "ready" : "NOT ready",
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+			return nullptr;
+		}, nullptr);
+		pthread_attr_destroy(&attr);
+	}
+	if (result != 0)
+		Console.Error("Forja SX2: the effects translator's helper could not start (error %d); the first effect sets it up", result);
+}
+#endif
+
 void VKShaderCache::ClosePipelineCache()
 {
 	if (m_pipeline_cache == VK_NULL_HANDLE)
@@ -788,38 +910,19 @@ void VKShaderCache::GetCacheKey(u32 type, std::string_view shader_code, CacheInd
 	key.shader_type = type;
 }
 
-#ifdef ORBIS_VULKAN
-// PS5 port (vk-285-115, AI-assisted): whether a blob from the shader cache is SPIR-V with an entry point of the stage
-// asked for. One console's cache gave its utility pipelines a blob the driver refused ("vertex stage: not well-formed
-// SPIR-V with an entry point "main"", 30 starts in a row, "Failed to compile utility pipelines"): the index's first
-// entry for a key wins on every load, so a bad blob came back each time.
-static bool OrbisSpirvMatchesStage(const std::vector<u32>& spv, u32 type)
+// 635 in the app, "Efectos revisados": a stored blob has to be whole and of the stage asked for (ForjaSpirv.h).
+static bool ForjaBlobIsWhole(const std::vector<u32>& spv, u32 type, u32 checksum)
 {
-	constexpr u32 kMagic = 0x07230203u, kOpEntryPoint = 15, kOpFunction = 54;
-	if (spv.size() < 6 || spv[0] != kMagic)
-		return false;
-	u32 model;
+	if (checksum != 0)
+		return !spv.empty() && ForjaSpirvSuma(spv.data(), spv.size()) == checksum;
 	switch (type)
 	{
-		case shaderc_glsl_vertex_shader: model = 0; break;   // ExecutionModel Vertex
-		case shaderc_glsl_fragment_shader: model = 4; break; // Fragment
-		case shaderc_glsl_compute_shader: model = 5; break;  // GLCompute
+		case shaderc_glsl_vertex_shader: return ForjaSpirvEntero(spv.data(), spv.size(), 0);   // ExecutionModel Vertex
+		case shaderc_glsl_fragment_shader: return ForjaSpirvEntero(spv.data(), spv.size(), 4); // Fragment
+		case shaderc_glsl_compute_shader: return ForjaSpirvEntero(spv.data(), spv.size(), 5);  // GLCompute
 		default: return true;
 	}
-	for (size_t i = 5; i < spv.size();)
-	{
-		const u32 count = spv[i] >> 16, op = spv[i] & 0xffffu;
-		if (count == 0 || i + count > spv.size())
-			return false;
-		if (op == kOpEntryPoint && count >= 3 && spv[i + 1] == model)
-			return true;
-		if (op == kOpFunction)
-			return false; // the code starts: no entry point of this stage
-		i += count;
-	}
-	return false;
 }
-#endif
 
 std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::GetShaderSPV(u32 type, std::string_view shader_code)
 {
@@ -836,36 +939,56 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::GetShaderSPV(u32 ty
 	if (mem_iter != m_spv_memory_cache.end())
 		return mem_iter->second;
 
+#if defined(PCSX2_PS4)
+	// 639 in the app: the package's goes before the console's own cache, which a power cut can damage. It isn't copied to that one: each game's
+	// start finds it here again, and there is no writing to the disk in the middle of a game.
+	if (SPIRVCodeVector packed; m_forja_pack.Find(key.source_hash_low, key.source_hash_high, key.source_length, type, packed))
+	{
+		s_forja_spv_packed++;
+		m_spv_memory_cache.emplace(key, packed);
+		return packed;
+	}
+#endif
+
 	auto iter = m_index.find(key);
 	if (iter == m_index.end())
 		return CompileAndAddShaderSPV(key, shader_code);
 
 	std::optional<SPIRVCodeVector> spv = SPIRVCodeVector(iter->second.blob_size);
 
+#if defined(PCSX2_PS4)
+	const auto began = std::chrono::steady_clock::now();
+	bool from_disk; // 727 in the app
+	if (!ForjaReadStored(iter->second.file_offset, spv->data(), spv->size() * sizeof(SPIRVCodeType), &from_disk))
+#else
 	if (std::fseek(m_blob_file, iter->second.file_offset, SEEK_SET) != 0 ||
 		std::fread(spv->data(), sizeof(SPIRVCodeType), iter->second.blob_size, m_blob_file) != iter->second.blob_size)
+#endif
 	{
 		Console.Error("Read blob from file failed, recompiling");
-		spv = CompileShaderToSPV(type, shader_code, GSConfig.UseDebugDevice);
+		return CompileAndAddShaderSPV(key, shader_code); // 635 in the app: kept, instead of failing at every start
 	}
-#ifdef ORBIS_VULKAN
-	else if (!OrbisSpirvMatchesStage(*spv, type))
+	else if (!ForjaBlobIsWhole(*spv, type, iter->second.checksum))
 	{
-		// vk-285-115: a new cache rather than one recompile, so the next start doesn't read the bad entry again.
-		Console.Error("VK: the shader cache's blob for this shader (%u words at %u) isn't its SPIR-V: starting a new "
-					  "shader cache", iter->second.blob_size, iter->second.file_offset);
-		m_index.clear();
-		m_spv_memory_cache.clear();
-		CloseShaderCache();
-		const std::string base_filename = GetShaderCacheBaseFileName(GSConfig.UseDebugDevice);
-		if (!CreateNewShaderCache(base_filename + ".idx", base_filename + ".bin"))
-			Console.Error("VK: no new shader cache; shaders are compiled each time");
+		// Only this one is made again; its new entry goes after the bad one, and the last one counts.
+		Console.Error("Checked effects (635 in the app): the stored effect of %u words at %u is damaged, making it again",
+			iter->second.blob_size, iter->second.file_offset);
 		return CompileAndAddShaderSPV(key, shader_code);
 	}
-#endif
 
 	if (spv.has_value())
 		m_spv_memory_cache.emplace(key, *spv);
+#if defined(PCSX2_PS4)
+	s_forja_spv_stored++;
+	if (!from_disk)
+		s_forja_spv_memory++;
+	else
+	{
+		const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+		s_forja_spv_disk_ms += ms;
+		s_forja_spv_disk_worst = std::max(s_forja_spv_disk_worst, ms);
+	}
+#endif
 
 	return spv;
 }
@@ -911,6 +1034,9 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileAndAddShader
 	std::optional<SPIRVCodeVector> spv = CompileShaderToSPV(key.shader_type, shader_code, GSConfig.UseDebugDevice);
 	if (!spv.has_value())
 		return {};
+#if defined(PCSX2_PS4)
+	s_forja_spv_translated++; // 639 in the app
+#endif
 
 	if (!m_blob_file || std::fseek(m_blob_file, 0, SEEK_END) != 0)
 		return spv;
@@ -920,12 +1046,13 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileAndAddShader
 	CacheIndexData data;
 	data.file_offset = static_cast<u32>(std::ftell(m_blob_file));
 	data.blob_size = static_cast<u32>(spv->size());
+	data.checksum = ForjaSpirvSuma(spv->data(), spv->size());
 
 	CacheIndexEntry entry = {};
 	entry.source_hash_low = key.source_hash_low;
 	entry.source_hash_high = key.source_hash_high;
 	entry.source_length = key.source_length;
-	entry.shader_type = static_cast<u32>(key.shader_type);
+	entry.shader_type = static_cast<u32>(key.shader_type) | (data.checksum << 8); // 635 in the app
 	entry.blob_size = data.blob_size;
 	entry.file_offset = data.file_offset;
 
@@ -937,6 +1064,6 @@ std::optional<VKShaderCache::SPIRVCodeVector> VKShaderCache::CompileAndAddShader
 		return spv;
 	}
 
-	m_index.emplace(key, data);
+	m_index.insert_or_assign(key, data);
 	return spv;
 }

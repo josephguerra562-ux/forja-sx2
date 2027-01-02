@@ -32,6 +32,7 @@ namespace ForjaSinEE
 std::atomic<int> g_modo{0};
 std::atomic<int> g_lado{0};
 std::atomic<u32> g_espera{0};
+std::atomic<bool> g_tope_auto{false}; // 721
 std::atomic<bool> g_gif{false};
 std::atomic<bool> g_bits_dt{false};
 std::atomic<int> g_seguidas{1};
@@ -56,7 +57,7 @@ namespace
 	// What the copy thread did (written by it).
 	struct alignas(64) CuentaCopia
 	{
-		u64 n = 0, ticks = 0, palabras = 0, pasos = 0, tramos = 0, etiquetas = 0, en_tramos = 0, falla[8] = {}, raras[RARA_TOPE] = {};
+		u64 n = 0, ticks = 0, palabras = 0, pasos = 0, tramos = 0, etiquetas = 0, en_tramos = 0, falla[8] = {}, raras[RARA_TOPE] = {}, tardias = 0;
 	};
 	CuentaCopia s_cc;
 
@@ -127,6 +128,10 @@ namespace
 		// 366 in the app: the cycles left to the game so far, the ones the clock still has to take back, when it was left last (host ticks), and
 		// whether the game had nothing to do with them.
 		u32 esperado = 0, credito = 0;
+		// 721: the tags copied at the last wait, the cycles left to the game since then without one more, and the ones at this same tag (before tramo
+		// parada_k). Mode 1: the first tag (+ 1) the EE went through with it not copied yet, and when; atras: that was long before.
+		u32 va = 0, quieta = 0, parada = 0, parada_k = 0, sin_leer = 0, sin_leer_c = 0;
+		bool atras = false;
 		u64 t_espera = 0;
 		bool ociosa = false;
 		u32 direct_qw = 0, gs_qw = 0; // its DIRECTs' quadwords compared, and the ones the game had changed since the copy
@@ -154,6 +159,9 @@ namespace
 	std::atomic<float> s_K{0.9f};
 	double s_kx = 0, s_kr = 0; // EE
 	constexpr u32 kTope = 12288; // the most the clock jumps at once: under an hblank (the programs' own jumps, one by one, are under 3.000)
+	constexpr u32 kDetras = 64; // 721: tags: nothing changes in the time the EE walks them
+	constexpr u32 kPerdones = 64; // 721: the lists of a session that may be different because they were copied late (a fault here shows in the others)
+	u32 s_perdones = 0;
 
 	// Why a tag of a chain without the EE was walked.
 	enum Andada : u32
@@ -197,7 +205,7 @@ namespace
 		u64 gsd_cadenas = 0, gsd_qw = 0; // chains, and quadwords for the GS, the game changed after the copy (tolerated)
 		// Modes 2 and 3.
 		u64 usadas = 0, u_etiquetas = 0, u_sin_ee = 0, u_tramos = 0, u_programas = 0, u_andadas[AND_TOPE] = {}, u_avisos = 0, u_ticks = 0;
-		u64 u_esperas = 0, u_ociosas = 0, u_giros = 0, u_giro_ticks = 0; // 366: times the game went on; chains it had nothing to do in; the lists waited for here
+		u64 u_esperas = 0, u_ociosas = 0, u_giros = 0, u_giro_ticks = 0, u_quietas = 0, perdones = 0; // 366: times the game went on; chains it had nothing to do in; the lists waited for here
 		u64 u_gif[GIF_TOPE] = {}, u_p3 = 0, u_p3_tramos = 0, u_esp_gif = 0; // 408: the tags walked for the GIF, by why; the ones taken with PATH3 sending
 		u64 u_pagos = 0, u_cambiadas = 0; // the skip paid in more than one go; chains whose last tag wasn't the copied one any more
 	};
@@ -280,8 +288,22 @@ namespace
 
 	const char* const kDif[DIF_TOPE] = {"registros", "orden para el VU1", "datos para el VU1", "orden para el GS", "datos para el GS", "lista"};
 
+	// 721 in the app: this list was copied long after the EE went through it: the game had changed it by then. It isn't compared, and says nothing
+	// of the others.
+	bool Perdona()
+	{
+		if (!s.atras || s_perdones >= kPerdones)
+			return false;
+		s_perdones++;
+		c.perdones++;
+		s.rota = true;
+		return true;
+	}
+
 	void Diferencia(u32 cual, const Tramo& t, u32 a, u32 b, u32 d, u32 e)
 	{
+		if (Perdona())
+			return;
 		c.dif[cual]++;
 		s.rota = true;
 		s_vetada.store(true, std::memory_order_relaxed);
@@ -296,6 +318,8 @@ namespace
 
 	void DiferenciaReg(const Tramo& t, const Reg& lista, const Reg& real, const char* donde)
 	{
+		if (Perdona())
+			return;
 		if (s_avisos_log < 8)
 		{
 			const u32 x[2][19] = {{lista.tadr, lista.madr, lista.asr0, lista.asr1, lista.cycle, lista.mask, lista.code, lista.tops, lista.base,
@@ -325,6 +349,7 @@ void Enciende(int modo, u32 juego)
 		return;
 	g_lado.store(0, std::memory_order_relaxed);
 	s_vetada.store(false, std::memory_order_relaxed);
+	s_perdones = 0;
 	Rearma();
 	s_K.store(0.9f, std::memory_order_relaxed);
 	s_avisos_log = s_avisos_gs = 0;
@@ -534,6 +559,7 @@ void Encarga(u32 k, u32 seq, int que)
 	b.e.salto16 = VU_Thread::ForjaSalto16();
 	b.e.media = Media();
 	b.e.max_ciclos = kMaxCiclos;
+	b.e.tope = g_tope_auto.load(std::memory_order_relaxed); // 721
 	b.e.max_qw = kMaxQw;
 	b.e.numeros = &s_numeros;
 	s = {};
@@ -552,16 +578,36 @@ u32 Copia(u32 k, u32 max_tags)
 	Armador& armador = s_armador;
 	armador.Empieza(b.l, b.e, &b.vida.pub);
 	u32 words = 0, tags = 0;
-	// 366 in the app: on the IOP's core, that thread's turn. 397: only when it has something to do (looked at every ~4 us).
-	u32 vueltas = 0;
-	const bool cede = PS4ThreadAffinity::VifSharesIop();
-	const auto mapa = [&](u32 addr, u32 bytes, bool& spr) {
-		if (cede && (++vueltas & 15) == 0 && ForjaIop::QuiereNucleo())
-			PS4ThreadAffinity::YieldCore();
-		return ForjaCadMap(addr, bytes, spr);
+	struct Mapa
+	{
+		Lista& b;
+		const bool cede, tope;
+		u32 vueltas = 0, leidas = 0;
+		bool tardia = false; // 721: the EE is ahead: the game may have changed what it read
+		const u32* operator()(u32 addr, u32 bytes, bool& spr)
+		{
+			// 366 in the app: on the IOP's core, that thread's turn. 397: only when it has something to do (looked at every ~4 us).
+			if (cede && (++vueltas & 15) == 0 && ForjaIop::QuiereNucleo())
+				PS4ThreadAffinity::YieldCore();
+			return ForjaCadMap(addr, bytes, spr);
+		}
+		const u32* Etiqueta(u32 addr, bool& spr) // 721
+		{
+			const u32* const p = (*this)(addr, 16, spr);
+			if (!tope)
+				return p;
+			if (b.vida.ee.load(std::memory_order_relaxed) > leidas + kDetras) [[unlikely]]
+			{
+				tardia = true;
+				return nullptr;
+			}
+			b.vida.va.store(++leidas, std::memory_order_relaxed);
+			return p;
+		}
 	};
+	Mapa mapa{b, PS4ThreadAffinity::VifSharesIop(), b.e.tope};
 	const u32 st = CopiaYArma(b.e, armador, buf, max_words, max_tags, mapa, words, tags);
-	s_rep->Acaba(k, armador.Usado(), words, st != 4);
+	s_rep->Acaba(k, armador.Usado(), words, st != 4, !mapa.tardia);
 	s_cc.n++;
 	s_cc.ticks += __builtin_ia32_rdtsc() - t0;
 	s_cc.palabras += words;
@@ -571,11 +617,13 @@ u32 Copia(u32 k, u32 max_tags)
 	s_cc.en_tramos += armador.etiquetas_en_tramos;
 	for (u32 i = 0; i < RARA_TOPE; i++)
 		s_cc.raras[i] += armador.raras[i];
-	if (st != 1)
+	if (mapa.tardia)
+		s_cc.tardias++;
+	else if (st != 1)
 		s_cc.falla[st & 7]++;
 	// 543 in the app: a list that points outside the memory: the game had written over the chain before it was copied. The second time in a session the
 	// game is left to go on over its chain a quarter of what it was (g_espera, 366). Need for Speed Most Wanted stopped after one (2026-12-26).
-	if (static std::atomic<u32> s_fuera{0}; st == 6 && s_fuera.fetch_add(1, std::memory_order_relaxed) + 1 == 2)
+	if (static std::atomic<u32> s_fuera{0}; st == 6 && !mapa.tardia && s_fuera.fetch_add(1, std::memory_order_relaxed) + 1 == 2)
 	{
 		const u32 antes = g_espera.load(std::memory_order_relaxed);
 		if (antes > 1000000)
@@ -872,6 +920,36 @@ namespace
 		VU0.cycle += ciclos;
 	}
 
+	void AvisaCopia(u32 etiqueta) // 721
+	{
+		if (s.b->e.tope && !s.b->vida.hecho.load(std::memory_order_relaxed))
+			s.b->vida.ee.store(etiqueta, std::memory_order_relaxed);
+	}
+
+	// 721, mode 1, at each tag and at the end: did the game have kQuieta cycles or more since the EE went through a tag that wasn't copied yet? (The
+	// one the copy thread is in counts as read before it is.)
+	constexpr s32 kEspera = 8192;
+	constexpr u32 kQuieta = 5 * kEspera, kParada = 8 * kEspera;
+	void Atras(u32 etiqueta)
+	{
+		if (!s.b->e.tope || s.atras)
+			return;
+		const u32 ahora = static_cast<u32>(cpuRegs.cycle);
+		if (s.sin_leer && ahora - s.sin_leer_c >= kQuieta)
+		{
+			s.atras = true;
+			return;
+		}
+		const u32 leidas = s.b->vida.hecho.load(std::memory_order_relaxed) ? ~0u : s.b->vida.va.load(std::memory_order_relaxed);
+		if (leidas > s.sin_leer)
+			s.sin_leer = 0;
+		if (!s.sin_leer && leidas < etiqueta + 2)
+		{
+			s.sin_leer = etiqueta + 1;
+			s.sin_leer_c = ahora;
+		}
+	}
+
 	// What's left of a tramo's skip, a step at a time with the event test in between (as the programs' own jumps, one by one), and before the
 	// chain goes on: nothing piles up for its end.
 	void Paga()
@@ -887,13 +965,13 @@ namespace
 	// there first for 82 % of the tags. The game doesn't look at the VIF1 until millions of cycles after a chain, so it goes on kEspera
 	// cycles at a time and the chain's clock takes them back later (credito). A game with nothing to do (it's waiting for something: those cycles
 	// went by in no time) would only lose them: then the EE waits here for the next tramo, which the copy thread writes sooner than the EE walks it.
-	constexpr s32 kEspera = 8192;
 	constexpr u64 kOciosa = 4800, kGiro = 128000; // host ticks: 3 us, 80 us
 	enum : u32
 	{
 		TARDE_YA, // written meanwhile
 		TARDE_LUEGO, // the next step is scheduled
 		TARDE_ANDA,
+		TARDE_CORTA, // 721: and the whole chain: the game had time to change what's not copied yet
 	};
 	u32 Espera(const Vida& v)
 	{
@@ -906,9 +984,27 @@ namespace
 			s.ociosa = true;
 			c.u_ociosas++;
 		}
-		if (!s.ociosa && s.esperado < tope)
+		bool quieta = false;
+		if (s.b->e.tope) // 721 in the app
+		{
+			if (const u32 va = v.va.load(std::memory_order_relaxed); va != s.va)
+			{
+				s.va = va;
+				s.quieta = 0;
+			}
+			if (s.k != s.parada_k)
+			{
+				s.parada_k = s.k;
+				s.parada = 0;
+			}
+			quieta = s.quieta >= kQuieta || s.parada >= kParada;
+			c.u_quietas += quieta;
+		}
+		if (!s.ociosa && !quieta && s.esperado < tope)
 		{
 			s.esperado += kEspera;
+			s.quieta += kEspera;
+			s.parada += kEspera;
 			s.credito += kEspera;
 			s.t_espera = ahora;
 			c.u_esperas++;
@@ -925,7 +1021,7 @@ namespace
 			t = __builtin_ia32_rdtsc();
 		} while (!ya && t - ahora < kGiro);
 		c.u_giro_ticks += t - ahora;
-		return ya ? TARDE_YA : TARDE_ANDA;
+		return ya ? TARDE_YA : quieta ? TARDE_CORTA : TARDE_ANDA;
 	}
 
 	// 411 in the app: a tramo that has to wait for PATH3 (a texture going up). It was walked whole, tag by tag, up to the one that waits
@@ -959,6 +1055,7 @@ namespace
 			return false;
 		}
 		c.u_etiquetas++;
+		AvisaCopia(etiqueta);
 		if (etiqueta < s.hasta) // inside a tramo that couldn't be taken
 			return Anda(s.por);
 		Lista& b = *s.b;
@@ -974,6 +1071,11 @@ namespace
 			{
 				c.u_etiquetas--; // it comes back
 				return true;
+			}
+			if (que == TARDE_CORTA)
+			{
+				Corta(true);
+				return Anda(AND_TARDE);
 			}
 			if (que == TARDE_YA)
 			{
@@ -1093,6 +1195,7 @@ bool Etiqueta(u32 etiqueta)
 {
 	if (s.que == 2)
 		return Usa(etiqueta);
+	Atras(etiqueta);
 	if (etiqueta == s.fotos)
 	{
 		Fotografia(etiqueta);
@@ -1119,6 +1222,7 @@ void Fin(u32 etiquetas)
 {
 	if (s.que == 2)
 	{
+		s.b->vida.ee.store(~0u, std::memory_order_relaxed); // 721
 		g_forja_sinee_viva = false;
 		c.usadas++;
 		Suelta();
@@ -1131,6 +1235,7 @@ void Fin(u32 etiquetas)
 	}
 	Fotografia(etiquetas);
 	s.fotos++;
+	Atras(etiquetas);
 	// The copy is done long before a chain's end; if it isn't, up to 10 ms.
 	Vida& v = s.b->vida;
 	if (!v.hecho.load(std::memory_order_acquire))
@@ -1140,6 +1245,7 @@ void Fin(u32 etiquetas)
 		while (!v.hecho.load(std::memory_order_acquire) && __builtin_ia32_rdtsc() - t0 < 16000000ull)
 			__builtin_ia32_pause();
 	}
+	v.ee.store(~0u, std::memory_order_relaxed); // 721
 	ComparaHasta(etiquetas);
 	// See DatosGS. Too much: over 1/16 of the chain's DIRECT data (and 64 quadwords), or half of it in a small one.
 	if (!s.rota && s.gs_qw > 16 && (s.gs_qw > std::max(64u, s.direct_qw / 16) || s.gs_qw * 2 > s.direct_qw))
@@ -1179,6 +1285,7 @@ void Corta(bool paga)
 {
 	g_forja_sinee_viva = false;
 	g_espera_gif = false;
+	s.b->vida.ee.store(~0u, std::memory_order_relaxed); // 721
 	c.cortadas++;
 	if (paga)
 		Reloj(std::min(s.debe, kTope));
@@ -1316,10 +1423,13 @@ bool Linea(u32 n, char* out, size_t size, double seg)
 		resta(d.u_pagos, p.u_pagos);
 		resta(d.u_esperas, p.u_esperas);
 		resta(d.u_ociosas, p.u_ociosas);
+		resta(d.u_quietas, p.u_quietas);
+		resta(d.perdones, p.perdones);
 		resta(d.u_giros, p.u_giros);
 		resta(d.u_giro_ticks, p.u_giro_ticks);
 		resta(d.u_cambiadas, p.u_cambiadas);
 		resta(dc.n, pc.n);
+		resta(dc.tardias, pc.tardias);
 		resta(dc.ticks, pc.ticks);
 		resta(dc.palabras, pc.palabras);
 		resta(dc.pasos, pc.pasos);
@@ -1414,8 +1524,9 @@ bool Linea(u32 n, char* out, size_t size, double seg)
 			return true;
 		case 4: // 408 in the app
 			std::snprintf(out, size,
-				"[sinee] GIF (408): con PATH3 mandando, sin el EE=%.1f%% de las etiquetas en %.0f tramos por cadena | andadas: parado=%.1f%% PATH2=%.1f%% PATH1=%.1f%% "
+				"[sinee] tope (721): %s; la copia quieta y el EE sigue solo=%llu, copias tardias=%llu, cambiadas antes de copiarlas=%llu | GIF (408): con PATH3 mandando, sin el EE=%.1f%% de las etiquetas en %.0f tramos por cadena | andadas: parado=%.1f%% PATH2=%.1f%% PATH1=%.1f%% "
 				"FLUSHA=%.1f%% FLUSH=%.1f%% DIRECT=%.1f%% cortable=%.1f%% apagado=%.1f%% PATH3_quieto=%.1f%% | esperas a PATH3 (411)=%.1f por cadena\n",
+				g_tope_auto.load(std::memory_order_relaxed) ? "si" : "no", u(d.u_quietas), u(dc.tardias), u(d.perdones),
 				100.0 * por(d.u_p3, d.u_etiquetas), por(d.u_p3_tramos, d.usadas), 100.0 * por(d.u_gif[GIF_PARADO], d.u_etiquetas),
 				100.0 * por(d.u_gif[GIF_P2], d.u_etiquetas), 100.0 * por(d.u_gif[GIF_P1], d.u_etiquetas), 100.0 * por(d.u_gif[GIF_P3_FLUSHA], d.u_etiquetas),
 				100.0 * por(d.u_gif[GIF_P3_ESPERA], d.u_etiquetas), 100.0 * por(d.u_gif[GIF_P3_DIRECT], d.u_etiquetas),

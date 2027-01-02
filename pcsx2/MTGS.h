@@ -64,6 +64,12 @@ namespace MTGS
 	// Forja SX2 (196 in the app, "VIF en su hilo"): EE thread; wakes the GS thread if anything was queued since it last was (the EE
 	// waiting for the VIF thread sends it PATH1 turns that it must take for the VU thread to go on).
 	void ForjaWake();
+	// Forja SX2 (699 in the app, "El grafico no se duerme con avisos"): EE thread, before it waits long for the VU1's. A simple packet (the
+	// notice of a VU1 program is one) is only counted, it wakes nobody; and WaitGS wakes the GS thread once, before it goes to wait. So the EE
+	// could leave a notice in the ring and wait for the VU1, the VU1 wait for the GS thread to read its packets, and the GS thread sleep with
+	// that notice in front of it: the game stopped for good. Seen on the PC in Parejo with Bully and few free cores, in the 1.15 too
+	// (the lab, 2026-12-31).
+	void ForjaWakeForVu();
 	// Forja SX2 (248 in the app, "Avisos del VU1 en tandas"; ps4/vm/main.cpp sets s_forja_mtvu_cap): EE thread. The VU1 programs' GS
 	// packet notices (Command::MTVUGSPacket, one per program: ~420,000 a second in Shadow of the Colossus' heavy view) are held and sent
 	// as one command with their count. Any other send, a wait on the GS thread or on the VU thread and a VIF1 chain's end send them first,

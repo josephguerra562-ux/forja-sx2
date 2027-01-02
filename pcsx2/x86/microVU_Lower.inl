@@ -1097,6 +1097,14 @@ mVUop(mVU_MOVE)
 	pass1 { mVUanalyzeMOVE(mVU, _Fs_, _Ft_); }
 	pass2
 	{
+		if (ForjaLanesOn(mVU) && !_XYZW_PS && _Ft_) // 612 in the app
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			mVU.regAlloc->ForjaMerge(_Ft_, src, ForjaBlendMask(_X_Y_Z_W), false);
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opMOVE);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, _Ft_, _X_Y_Z_W);
 		mVU.regAlloc->clearNeeded(Fs);
 		mVU.profiler.EmitOp(opMOVE);
@@ -1109,6 +1117,20 @@ mVUop(mVU_MR32)
 	pass1 { mVUanalyzeMR32(mVU, _Fs_, _Ft_); }
 	pass2
 	{
+		if (ForjaLanesOn(mVU) && _Ft_) // 612 in the app
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			const int lane = ForjaLane(_X_Y_Z_W);
+			if (!_XYZW_SS || !mVU.regAlloc->ForjaInsertLane(_Ft_, src, (lane + 1) & 3, lane))
+			{
+				const xmm& t = mVU.regAlloc->allocReg();
+				xPSHUF.D(t, src, 0x39);
+				mVU.regAlloc->ForjaMerge(_Ft_, t, ForjaBlendMask(_X_Y_Z_W), true);
+			}
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opMR32);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_);
 		const xmm& Ft = mVU.regAlloc->allocReg(-1, _Ft_, _X_Y_Z_W);
 		if (_XYZW_SS)
@@ -1134,6 +1156,19 @@ mVUop(mVU_MTIR)
 	}
 	pass2
 	{
+		if (ForjaLanesOn(mVU)) // 612 in the app
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			const xRegister32& dst = mVU.regAlloc->allocGPR(-1, _It_, mVUlow.backupVI);
+			if (_Fsf_)
+				xPEXTR.D(dst, src, _Fsf_); // all 32 bits, as MOVD leaves them: FMEQ compares the whole register
+			else
+				xMOVD(dst, src);
+			mVU.regAlloc->clearNeeded(dst);
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opMTIR);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, 0, (1 << (3 - _Fsf_)));
 		const xRegister32& regT = mVU.regAlloc->allocGPR(-1, _It_, mVUlow.backupVI);
 		xMOVD(regT, Fs);
@@ -1161,7 +1196,7 @@ mVUop(mVU_ILW)
 	pass2
 	{
 		void* ptr = mVU.regs().Mem + offsetSS;
-		std::optional<xAddressVoid> optaddr(EmuConfig.Gamefixes.IbitHack ? std::nullopt : mVUoptimizeConstantAddr(mVU, _Is_, _Imm11_, offsetSS));
+		std::optional<xAddressVoid> optaddr(ForjaVUAddr(mVU, _Is_, _Imm11_, offsetSS)); // 610 in the app
 		if (!optaddr.has_value())
 		{
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
@@ -1202,7 +1237,14 @@ mVUop(mVU_ILWR)
 	pass2
 	{
 		void* ptr = mVU.regs().Mem + offsetSS;
-		if (_Is_)
+		if (ForjaAddrShort(mVU)) // 610 in the app
+		{
+			const std::optional<xAddressVoid> addr(ForjaVUAddr(mVU, _Is_, 0, offsetSS));
+			const xRegister32& regT = mVU.regAlloc->allocGPR(-1, _It_, mVUlow.backupVI);
+			xMOVZX(regT, ptr16[addr.value()]);
+			mVU.regAlloc->clearNeeded(regT);
+		}
+		else if (_Is_)
 		{
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
 			mVUaddrFix (mVU, gprT1q, gprT2q);
@@ -1249,7 +1291,7 @@ mVUop(mVU_ISW)
 	}
 	pass2
 	{
-		std::optional<xAddressVoid> optaddr(EmuConfig.Gamefixes.IbitHack ? std::nullopt : mVUoptimizeConstantAddr(mVU, _Is_, _Imm11_, 0));
+		std::optional<xAddressVoid> optaddr(ForjaVUAddr(mVU, _Is_, _Imm11_, 0)); // 610 in the app
 		if (!optaddr.has_value())
 		{
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
@@ -1292,6 +1334,18 @@ mVUop(mVU_ISWR)
 	}
 	pass2
 	{
+		if (ForjaAddrShort(mVU)) // 610 in the app
+		{
+			const std::optional<xAddressVoid> addr(ForjaVUAddr(mVU, _Is_, 0, 0));
+			const xRegister32& regT = mVU.regAlloc->allocGPR(_It_, -1, false, true);
+			if (_X) xMOV(ptr32[addr.value()], regT);
+			if (_Y) xMOV(ptr32[addr.value() + 4], regT);
+			if (_Z) xMOV(ptr32[addr.value() + 8], regT);
+			if (_W) xMOV(ptr32[addr.value() + 12], regT);
+			mVU.regAlloc->clearNeeded(regT);
+			mVU.profiler.EmitOp(opISWR);
+			return;
+		}
 		void* base = mVU.regs().Mem;
 		xAddressReg is = xEmptyReg;
 		if (_Is_)
@@ -1352,7 +1406,7 @@ mVUop(mVU_LQ)
 	pass1 { mVUanalyzeLQ(mVU, _Ft_, _Is_, false); }
 	pass2
 	{
-		const std::optional<xAddressVoid> optaddr(EmuConfig.Gamefixes.IbitHack ? std::nullopt : mVUoptimizeConstantAddr(mVU, _Is_, _Imm11_, 0));
+		const std::optional<xAddressVoid> optaddr(ForjaVUAddr(mVU, _Is_, _Imm11_, 0)); // 610 in the app
 		if (!optaddr.has_value())
 		{
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
@@ -1372,6 +1426,12 @@ mVUop(mVU_LQ)
 			mVUaddrFix(mVU, gprT1q, gprT2q);
 		}
 
+		if (ForjaLanesOn(mVU) && optaddr.has_value() && !_XYZW_PS && _Ft_) // 612 in the app
+		{
+			mVU.regAlloc->ForjaMergeMem(_Ft_, optaddr.value(), ForjaBlendMask(_X_Y_Z_W));
+			mVU.profiler.EmitOp(opLQ);
+			return;
+		}
 		const xmm& Ft = mVU.regAlloc->allocReg(-1, _Ft_, _X_Y_Z_W);
 		mVUloadReg(Ft, optaddr.has_value() ? optaddr.value() : ForjaVUMemAddr(mVU, mVU.regs().Mem, gprT1q), _X_Y_Z_W);
 		mVU.regAlloc->clearNeeded(Ft);
@@ -1391,6 +1451,16 @@ mVUop(mVU_LQD)
 		{
 			const xRegister32& regS = mVU.regAlloc->allocGPR(_Is_, _Is_, mVUlow.backupVI);
 			xDEC(regS);
+			if (_Is_ && ForjaAddrShort(mVU)) // 610 in the app
+			{
+				if (!mVUlow.noWriteVF)
+					ForjaAddrFromReg(regS, 0);
+				mVU.regAlloc->clearNeeded(regS);
+				if (!mVUlow.noWriteVF)
+					ForjaLoadLanes(mVU, _Ft_, ForjaMemQuad(mVU, 0, false), _X_Y_Z_W);
+				mVU.profiler.EmitOp(opLQD);
+				return;
+			}
 			xMOVSX(gprT1, xRegister16(regS)); // TODO: Confirm
 			mVU.regAlloc->clearNeeded(regS);
 			mVUaddrFix(mVU, gprT1q, gprT2q);
@@ -1431,6 +1501,17 @@ mVUop(mVU_LQI)
 		if (_Is_)
 		{
 			const xRegister32& regS = mVU.regAlloc->allocGPR(_Is_, _Is_, mVUlow.backupVI);
+			if (ForjaAddrShort(mVU)) // 610 in the app
+			{
+				if (!mVUlow.noWriteVF)
+					ForjaAddrFromReg(regS, 0);
+				xINC(regS);
+				mVU.regAlloc->clearNeeded(regS);
+				if (!mVUlow.noWriteVF)
+					ForjaLoadLanes(mVU, _Ft_, ForjaMemQuad(mVU, 0, false), _X_Y_Z_W);
+				mVU.profiler.EmitOp(opLQI);
+				return;
+			}
 			xMOVSX(gprT1, xRegister16(regS)); // TODO: Confirm
 			xINC(regS);
 			mVU.regAlloc->clearNeeded(regS);
@@ -1465,7 +1546,7 @@ mVUop(mVU_SQ)
 	pass1 { mVUanalyzeSQ(mVU, _Fs_, _It_, false); }
 	pass2
 	{
-		const std::optional<xAddressVoid> optptr(EmuConfig.Gamefixes.IbitHack ? std::nullopt : mVUoptimizeConstantAddr(mVU, _It_, _Imm11_, 0));
+		const std::optional<xAddressVoid> optptr(ForjaVUAddr(mVU, _It_, _Imm11_, 0)); // 610 in the app
 		if (!optptr.has_value())
 		{
 			mVU.regAlloc->moveVIToGPR(gprT1, _It_);
@@ -1485,6 +1566,14 @@ mVUop(mVU_SQ)
 			mVUaddrFix(mVU, gprT1q, gprT2q);
 		}
 
+		if (ForjaLanesOn(mVU) && optptr.has_value()) // 612 in the app
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			ForjaStoreLanes(mVU, src, optptr.value(), _X_Y_Z_W);
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opSQ);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, _XYZW_PS ? -1 : 0, _X_Y_Z_W);
 		mVUsaveReg(Fs, optptr.has_value() ? optptr.value() : ForjaVUMemAddr(mVU, mVU.regs().Mem, gprT1q), _X_Y_Z_W, 1);
 		mVU.regAlloc->clearNeeded(Fs);
@@ -1504,6 +1593,14 @@ mVUop(mVU_SQD)
 		{
 			const xRegister32& regT = mVU.regAlloc->allocGPR(_It_, _It_, mVUlow.backupVI);
 			xDEC(regT);
+			if (_It_ && ForjaAddrShort(mVU)) // 610 in the app
+			{
+				ForjaAddrFromReg(regT, 0);
+				mVU.regAlloc->clearNeeded(regT);
+				ForjaStoreFs(mVU, ForjaMemQuad(mVU, 0, false));
+				mVU.profiler.EmitOp(opSQD);
+				return;
+			}
 			xMOVZX(gprT1, xRegister16(regT));
 			mVU.regAlloc->clearNeeded(regT);
 			mVUaddrFix(mVU, gprT1q, gprT2q);
@@ -1538,6 +1635,15 @@ mVUop(mVU_SQI)
 		if (_It_)
 		{
 			const xRegister32& regT = mVU.regAlloc->allocGPR(_It_, _It_, mVUlow.backupVI);
+			if (ForjaAddrShort(mVU)) // 610 in the app
+			{
+				ForjaAddrFromReg(regT, 0);
+				xINC(regT);
+				mVU.regAlloc->clearNeeded(regT);
+				ForjaStoreFs(mVU, ForjaMemQuad(mVU, 0, false));
+				mVU.profiler.EmitOp(opSQI);
+				return;
+			}
 			xMOVZX(gprT1, xRegister16(regT));
 			xINC(regT);
 			mVU.regAlloc->clearNeeded(regT);
@@ -2076,6 +2182,11 @@ mVUop(mVU_IBEQ)
 	pass1 { mVUanalyzeCondBranch2(mVU, _Is_, _It_); }
 	pass2
 	{
+		if (!mVUlow.memReadIs && !mVUlow.memReadIt && (_Is_ == 0 || _It_ == 0) && ForjaBranchVI(mVU, _Is_ ? _Is_ : _It_)) // 613 in the app: against vi00
+		{
+			mVU.profiler.EmitOp(opIBEQ);
+			return;
+		}
 		if (mVUlow.memReadIs)
 			xMOV(gprT1, ptr32[&mVU.VIbackup]);
 		else
@@ -2105,11 +2216,14 @@ mVUop(mVU_IBGEZ)
 	pass1 { mVUanalyzeCondBranch1(mVU, _Is_); }
 	pass2
 	{
+		const bool stored = !mVUlow.memReadIs && ForjaBranchVI(mVU, _Is_); // 613 in the app
 		if (mVUlow.memReadIs)
 			xMOV(gprT1, ptr32[&mVU.VIbackup]);
-		else
+		else if (!stored)
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
-		if (!(isBadOrEvil))
+		if (stored)
+			;
+		else if (!(isBadOrEvil))
 			xMOV(ptr32[&mVU.branch], gprT1);
 		else
 			condEvilBranch(mVU, Jcc_GreaterOrEqual);
@@ -2124,11 +2238,14 @@ mVUop(mVU_IBGTZ)
 	pass1 { mVUanalyzeCondBranch1(mVU, _Is_); }
 	pass2
 	{
+		const bool stored = !mVUlow.memReadIs && ForjaBranchVI(mVU, _Is_); // 613 in the app
 		if (mVUlow.memReadIs)
 			xMOV(gprT1, ptr32[&mVU.VIbackup]);
-		else
+		else if (!stored)
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
-		if (!(isBadOrEvil))
+		if (stored)
+			;
+		else if (!(isBadOrEvil))
 			xMOV(ptr32[&mVU.branch], gprT1);
 		else
 			condEvilBranch(mVU, Jcc_Greater);
@@ -2143,11 +2260,14 @@ mVUop(mVU_IBLEZ)
 	pass1 { mVUanalyzeCondBranch1(mVU, _Is_); }
 	pass2
 	{
+		const bool stored = !mVUlow.memReadIs && ForjaBranchVI(mVU, _Is_); // 613 in the app
 		if (mVUlow.memReadIs)
 			xMOV(gprT1, ptr32[&mVU.VIbackup]);
-		else
+		else if (!stored)
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
-		if (!(isBadOrEvil))
+		if (stored)
+			;
+		else if (!(isBadOrEvil))
 			xMOV(ptr32[&mVU.branch], gprT1);
 		else
 			condEvilBranch(mVU, Jcc_LessOrEqual);
@@ -2162,11 +2282,14 @@ mVUop(mVU_IBLTZ)
 	pass1 { mVUanalyzeCondBranch1(mVU, _Is_); }
 	pass2
 	{
+		const bool stored = !mVUlow.memReadIs && ForjaBranchVI(mVU, _Is_); // 613 in the app
 		if (mVUlow.memReadIs)
 			xMOV(gprT1, ptr32[&mVU.VIbackup]);
-		else
+		else if (!stored)
 			mVU.regAlloc->moveVIToGPR(gprT1, _Is_);
-		if (!(isBadOrEvil))
+		if (stored)
+			;
+		else if (!(isBadOrEvil))
 			xMOV(ptr32[&mVU.branch], gprT1);
 		else
 			condEvilBranch(mVU, Jcc_Less);
@@ -2181,6 +2304,11 @@ mVUop(mVU_IBNE)
 	pass1 { mVUanalyzeCondBranch2(mVU, _Is_, _It_); }
 	pass2
 	{
+		if (!mVUlow.memReadIs && !mVUlow.memReadIt && (_Is_ == 0 || _It_ == 0) && ForjaBranchVI(mVU, _Is_ ? _Is_ : _It_)) // 613 in the app: against vi00
+		{
+			mVU.profiler.EmitOp(opIBNE);
+			return;
+		}
 		if (mVUlow.memReadIs)
 			xMOV(gprT1, ptr32[&mVU.VIbackup]);
 		else

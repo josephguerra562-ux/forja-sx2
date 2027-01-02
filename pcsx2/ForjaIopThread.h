@@ -85,6 +85,13 @@ namespace ForjaIop
 	// rest of the session. The random stops of the 1.12 (God Hand, Gran Turismo 4, Guitar Hero III) came with the thread, and in most games the EE
 	// has time to spare: nothing was gained there.
 	extern std::atomic<bool> g_hace_falta;
+	// 722 in the app: mode 6 leaves the thread when it costs the EE more than it saves (/data/ForjaSX2/vm-iop-coste-no: not).
+	extern std::atomic<bool> g_mirar_coste;
+	// 725 in the app: what the 722 found, for the game's next starts. Here only numbers; main.cpp reads and writes the file, out of the game's threads.
+	// Where the last sessions found that it costs more than it saves (PS4ThreadAffinity::IopPlace; -1: not known): mode 6 doesn't try it there.
+	extern std::atomic<int> g_coste_recordado;
+	extern std::atomic<int> g_coste_decidido; // found now, and where (-1: nothing to write down)
+	extern std::atomic<bool> g_coste_usado; // this session went by g_coste_recordado
 	// 542 in the app: the thread did something that stops games: main.cpp writes it down for the next start.
 	extern std::atomic<bool> g_dejar_marca;
 	// 542 in the app: the EE sent something to the IOP (a SIF1 DMA): for 1 ms of game the IOP follows it closely. A second call to the same RPC server

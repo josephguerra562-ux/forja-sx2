@@ -12,6 +12,11 @@
 #include "common/Console.h"
 #include "common/BitUtils.h"
 
+#if defined(PCSX2_PS4_VM_BOOT)
+#include <atomic>
+#include <unistd.h>
+#endif
+
 #ifdef ORBIS_VULKAN
 #include "GS/Renderers/Vulkan/VKOrbisTiming.h" // vk-285-113: the readback counters
 // vk-285-14: GPU-hang forensics ring (GSDeviceVK.cpp).
@@ -89,6 +94,32 @@ GSTextureVK::~GSTextureVK()
 	Destroy(true);
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+// 617 in the app, "Sin repaso de borrado". RADV gives every colour target over 512x512 a CMASK, for fast clears, and then each time the target
+// stops being one (to be read as a texture, copied, or read by its own draw) it records a pass over the whole of it, to write out a fast clear
+// that may be pending: a pipeline, a view and a draw more on the recorder's thread, the state set again behind it, and a full screen for the
+// graphics card. PCs skip that draw with a predicate; the PS4's command processor hangs on it, so here it always runs (mesa's
+// radv_process_color_image). The PS2's games turn targets into textures many times a frame (Battlefield 2: 206 of those passes to 99 fast
+// clears, that are drawn instead): no CMASK. RADV leaves it
+// out of the images shared between queues, and with the graphics queue as the only one named nothing else changes for them. Clears are the same
+// colours, drawn. The depth ones stay as they were. Off until it's seen on a console: no PC can show whether the picture is the same.
+// vm-gs-sin-repaso turns it on, once each time the app opens.
+extern void ProbeLog(const char* format, ...);
+std::atomic<int> g_forja_vk_no_cmask{-1}; // -1: not asked yet
+
+static bool ForjaNoCmask()
+{
+	int v = g_forja_vk_no_cmask.load(std::memory_order_relaxed);
+	if (v < 0)
+	{
+		v = GSDeviceVK::GetInstance()->ForjaIsRadv() && access("/data/ForjaSX2/vm-gs-sin-repaso", F_OK) == 0;
+		g_forja_vk_no_cmask.store(v, std::memory_order_relaxed);
+		ProbeLog("Colour targets without CMASK (617 in the app): %s\n", v ? "on" : "off (vm-gs-sin-repaso)");
+	}
+	return v != 0;
+}
+#endif
+
 std::unique_ptr<GSTextureVK> GSTextureVK::Create(Usage usage, Format format, int width, int height, int levels)
 {
 	pxAssert(ValidateUsageAndFormat(usage, format));
@@ -141,6 +172,16 @@ std::unique_ptr<GSTextureVK> GSTextureVK::Create(Usage usage, Format format, int
 	{
 		ici.usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 	}
+
+#if defined(PCSX2_PS4_VM_BOOT)
+	const u32 forja_queues[2] = {GSDeviceVK::GetInstance()->GetGraphicsQueueFamilyIndex(), GSDeviceVK::GetInstance()->GetGraphicsQueueFamilyIndex()};
+	if (IsRenderTarget(usage) && !IsDepthStencil(usage) && ForjaNoCmask()) // 617 in the app
+	{
+		ici.sharingMode = VK_SHARING_MODE_CONCURRENT;
+		ici.queueFamilyIndexCount = 2;
+		ici.pQueueFamilyIndices = forja_queues;
+	}
+#endif
 
 	// Use dedicated allocations for typical RT size
 	if (IsRenderTargetOrDepthStencil(usage) && width >= 512 && height >= 448)
@@ -267,12 +308,35 @@ void* GSTextureVK::GetNativeHandle() const
 	return const_cast<GSTextureVK*>(this);
 }
 
+#if defined(PCSX2_PS4_VM_BOOT)
+// 383 in the app, "Grabador completo": TransitionToLayout(layout)'s goes to the recorder's queue. 616: and what an upload or a clear writes in
+// the draws' command buffer, all of it.
+static bool s_forja_queue_barrier = false;
+
+namespace
+{
+	struct ForjaQueued
+	{
+		const bool was = s_forja_queue_barrier;
+		explicit ForjaQueued(VkCommandBuffer cmdbuf)
+		{
+			s_forja_queue_barrier = cmdbuf == GSDeviceVK::GetInstance()->ForjaCommandBufferNoWait() && ForjaVkRec::Copies();
+		}
+		~ForjaQueued() { s_forja_queue_barrier = was; }
+	};
+} // namespace
+#endif
+
 VkCommandBuffer GSTextureVK::GetCommandBufferForUpdate()
 {
 	if (!IsTexture() || m_use_fence_counter == GSDeviceVK::GetInstance()->GetCurrentFenceCounter())
 	{
 		// Console.WriteLn("Texture update within frame, can't use do beforehand");
 		GSDeviceVK::GetInstance()->EndRenderPass();
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (ForjaVkRec::Copies()) // 616 in the app: the caller holds a ForjaQueued, and asks it
+			return GSDeviceVK::GetInstance()->ForjaCommandBufferNoWait();
+#endif
 		return GSDeviceVK::GetInstance()->GetCurrentCommandBuffer();
 	}
 
@@ -335,6 +399,11 @@ void GSTextureVK::UpdateFromBuffer(VkCommandBuffer cmdbuf, int level, u32 x, u32
 		{VK_IMAGE_ASPECT_COLOR_BIT, static_cast<u32>(level), 0u, 1u}, {static_cast<s32>(x), static_cast<s32>(y), 0},
 		{width, height, 1u}};
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (s_forja_queue_barrier) // 616 in the app
+		ForjaVkRec::QueueUploadImage(cmdbuf, buffer, m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, bic);
+	else
+#endif
 	vkCmdCopyBufferToImage(cmdbuf, buffer, m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &bic);
 
 	if (old_layout != Layout::TransferDst && old_layout != Layout::Undefined)
@@ -395,6 +464,9 @@ bool GSTextureVK::Update(const GSVector4i& r, const void* data, int pitch, int l
 	}
 
 	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
+#if defined(PCSX2_PS4_VM_BOOT)
+	const ForjaQueued forja_queued(cmdbuf); // 616 in the app
+#endif
 	GL_PUSH("GSTextureVK::Update({%d,%d} %dx%d Lvl:%u", r.x, r.y, r.width(), r.height(), layer);
 
 	// first time the texture is used? don't leave it undefined
@@ -476,6 +548,9 @@ void GSTextureVK::Unmap()
 	buffer.CommitMemory(required_size);
 
 	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
+#if defined(PCSX2_PS4_VM_BOOT)
+	const ForjaQueued forja_queued(cmdbuf); // 616 in the app
+#endif
 	GL_PUSH("GSTextureVK::Update({%d,%d} %dx%d Lvl:%u", m_map_area.x, m_map_area.y, m_map_area.width(),
 		m_map_area.height(), m_map_level);
 
@@ -503,6 +578,9 @@ void GSTextureVK::Unmap()
 
 void GSTextureVK::GenerateMipmap()
 {
+#if defined(PCSX2_PS4_VM_BOOT)
+	const ForjaVkRec::DirectScope forja_direct; // 616 in the app: its blits are not for the queue
+#endif
 	const VkCommandBuffer cmdbuf = GetCommandBufferForUpdate();
 
 	if (m_layout == Layout::Undefined)
@@ -556,6 +634,15 @@ void GSTextureVK::CommitClear()
 
 	GSDeviceVK::GetInstance()->EndRenderPass();
 
+#if defined(PCSX2_PS4_VM_BOOT)
+	if (ForjaVkRec::Copies()) // 616 in the app
+	{
+		const VkCommandBuffer cmdbuf = GSDeviceVK::GetInstance()->ForjaCommandBufferNoWait();
+		const ForjaQueued forja_queued(cmdbuf);
+		CommitClear(cmdbuf);
+		return;
+	}
+#endif
 	CommitClear(GSDeviceVK::GetInstance()->GetCurrentCommandBuffer());
 }
 
@@ -570,6 +657,11 @@ void GSTextureVK::CommitClear(VkCommandBuffer cmdbuf)
 	{
 		const VkClearDepthStencilValue cv = {m_clear_value.depth};
 		const VkImageSubresourceRange srr = {VK_IMAGE_ASPECT_DEPTH_BIT, 0u, 1u, 0u, 1u};
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (s_forja_queue_barrier) // 616 in the app
+			ForjaVkRec::QueueClearImage(cmdbuf, m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VkClearValue{.depthStencil = cv}, srr);
+		else
+#endif
 		vkCmdClearDepthStencilImage(cmdbuf, m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cv, 1, &srr);
 	}
 	else if (IsRenderTarget())
@@ -577,6 +669,11 @@ void GSTextureVK::CommitClear(VkCommandBuffer cmdbuf)
 		alignas(16) VkClearColorValue cv;
 		GSVector4::store<true>(cv.float32, GetClearForFormat());
 		const VkImageSubresourceRange srr = {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 1u, 0u, 1u};
+#if defined(PCSX2_PS4_VM_BOOT)
+		if (s_forja_queue_barrier) // 616 in the app
+			ForjaVkRec::QueueClearImage(cmdbuf, m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VkClearValue{.color = cv}, srr);
+		else
+#endif
 		vkCmdClearColorImage(cmdbuf, m_image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &cv, 1, &srr);
 	}
 	else
@@ -591,10 +688,6 @@ void GSTextureVK::OverrideImageLayout(Layout new_layout)
 {
 	m_layout = new_layout;
 }
-
-#if defined(PCSX2_PS4_VM_BOOT)
-static bool s_forja_queue_barrier = false; // 383 in the app, "Grabador completo": TransitionToLayout(layout)'s goes to the recorder's queue
-#endif
 
 void GSTextureVK::TransitionToLayout(Layout layout)
 {

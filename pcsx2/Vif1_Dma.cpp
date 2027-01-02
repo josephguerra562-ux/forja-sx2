@@ -1158,10 +1158,27 @@ static __fi bool OrbisVif1Fuse()
 		   dmacRegs.ctrl.DMAE && !(psHu8(DMAC_ENABLER + 2) & 1) && g_orbis_vif1_fuse.load(std::memory_order_relaxed);
 }
 
+#if defined(PCSX2_PS4)
+#include "ForjaVifRacha.inl" // 605 in the app, "Racha de etiquetas"
+#endif
+
 __fi void vif1Interrupt()
 {
+#if defined(PCSX2_PS4)
+  const bool racha = RachaEntra(); // 605 in the app
+#endif
   for (;;) // vk-285-100: the passes OrbisVif1Fuse lets go on in place
   {
+#if defined(PCSX2_PS4)
+	if (racha) // 605 in the app: as many passes as go the simple way, in one loop
+	{
+		const int r = ForjaVif1Racha();
+		if (r == RachaFuera)
+			return;
+		if (r == RachaSigue)
+			continue;
+	}
+#endif
 	VIF_LOG("vif1Interrupt: %8.8llx chcr %x, done %x, qwc %x", cpuRegs.cycle, vif1ch.chcr._u32, vif1.done, vif1ch.qwc);
 	g_orbis_ee_vif1ints.store(g_orbis_ee_vif1ints.load(std::memory_order_relaxed) + 1, std::memory_order_relaxed);
 

@@ -28,6 +28,9 @@
 #include <span>
 
 extern bool g_forja_build_casa; // 159 in the app (ps4/vm/PatchDownload.cpp): a build made on the PC reads its package's patches
+// 660 in the app (x86/ix86-32/iR5900.cpp)
+extern void ForjaPatchWrote(u32 addr, u32 bytes) __attribute__((weak));
+extern bool ForjaCodeOnDisc(u32 addr, u32* word) __attribute__((weak));
 #include <sstream>
 #include <type_traits>
 #include <vector>
@@ -118,6 +121,9 @@ namespace Patch
 	static constexpr std::string_view WS_PATCH_NAME = "Widescreen 16:9";
 	static constexpr std::string_view NI_PATCH_NAME = "No-Interlacing";
 	static constexpr std::string_view PATCHES_ZIP_NAME = "patches.zip";
+	// 661 in the app: the cheats of a file with no [group] at all, one more in the list: before, they went on with the first cheat that was
+	// turned on, and with none the menu said there weren't any. ps4/vm/ForjaTrucos.h has the same name.
+	static constexpr const char* UNNAMED_CHEATS = "(sin nombre)";
 
 	const char* PATCHES_CONFIG_SECTION = "Patches";
 	const char* CHEATS_CONFIG_SECTION = "Cheats";
@@ -143,6 +149,45 @@ namespace Patch
 	static u32 s_patches_crc;
 	static std::optional<float> s_override_aspect_ratio;
 	static std::optional<GSInterlaceMode> s_override_interlace_mode;
+
+	// 660 in the app: what the cheats and patches write goes to the recompiler too, only when it changes something (ForjaPatchWrote), and what
+	// one that is turned off left in the game's code goes back to the disc's. /data/ForjaSX2/vm-trucos-codigo-no: as until the 1.15.
+	static bool s_forja_code_notice = true;
+	class ForjaPatchMemory final : public MemoryInterface
+	{
+		EEMemoryInterface ee;
+		static bool Told(u32 address, u32 size, bool written)
+		{
+			if (s_forja_code_notice && ForjaPatchWrote)
+				ForjaPatchWrote(address, size);
+			return written;
+		}
+
+	public:
+		u8 Read8(u32 address, bool* valid = nullptr) override { return ee.Read8(address, valid); }
+		u16 Read16(u32 address, bool* valid = nullptr) override { return ee.Read16(address, valid); }
+		u32 Read32(u32 address, bool* valid = nullptr) override { return ee.Read32(address, valid); }
+		u64 Read64(u32 address, bool* valid = nullptr) override { return ee.Read64(address, valid); }
+		u128 Read128(u32 address, bool* valid = nullptr) override { return ee.Read128(address, valid); }
+		bool ReadBytes(u32 address, void* dest, u32 size) override { return ee.ReadBytes(address, dest, size); }
+		bool Write8(u32 address, u8 value) override { return Told(address, 1, ee.Write8(address, value)); }
+		bool Write16(u32 address, u16 value) override { return Told(address, 2, ee.Write16(address, value)); }
+		bool Write32(u32 address, u32 value) override { return Told(address, 4, ee.Write32(address, value)); }
+		bool Write64(u32 address, u64 value) override { return Told(address, 8, ee.Write64(address, value)); }
+		bool Write128(u32 address, u128 value) override { return Told(address, 16, ee.Write128(address, value)); }
+		bool WriteBytes(u32 address, const void* src, u32 size) override { return Told(address, size, ee.WriteBytes(address, src, size)); }
+		bool CompareBytes(u32 address, const void* src, u32 size) override { return ee.CompareBytes(address, src, size); }
+	};
+	struct ForjaCodeWrite
+	{
+		u32 address, value, bytes;
+		bool operator==(const ForjaCodeWrite&) const = default;
+	};
+	static std::vector<ForjaCodeWrite> s_forja_writes; // of the ones that are on
+	static std::vector<ForjaCodeWrite> s_forja_left; // of the ones turned off: what the game hasn't run since, so it isn't known yet whether it is code
+	static size_t s_forja_left_at = 0;
+	static std::vector<ForjaCodeWrite> ForjaActiveWrites();
+	static void ForjaPutCodeBack(const std::vector<ForjaCodeWrite>& before);
 
 	static const PatchTextTable s_patch_commands[] = {
 		{0, "patch", &Patch::PatchFunc::patch},
@@ -266,6 +311,11 @@ u32 Patch::LoadPatchesFromString(std::vector<PatchGroup>* patch_list, const std:
 				Console.Error(fmt::format("Malformed patch line: {}", line.c_str()));
 				continue;
 			}
+
+			// 661 in the app: the collections of cheats write a [group] again for each line of a code. It is still the same one; as a second
+			// one of that name it was left out, and with it all the cheat but its first line.
+			if (!current_patch_group.name.empty() && line.compare(1, line.length() - 2, current_patch_group.name) == 0)
+				continue;
 
 			if (!current_patch_group.name.empty() || !current_patch_group.patches.empty() || !current_patch_group.dpatches.empty())
 			{
@@ -606,6 +656,9 @@ std::string_view Patch::PatchInfo::GetNameParentPart() const
 std::vector<Patch::PatchInfo> Patch::GetPatchInfo(const std::string_view serial, u32 crc, bool cheats, bool showAllCRCS, u32* num_unlabelled_patches)
 {
 	std::vector<PatchInfo> ret;
+	u32 unnamed = 0;
+	if (cheats && !num_unlabelled_patches)
+		num_unlabelled_patches = &unnamed;
 
 	if (num_unlabelled_patches)
 		*num_unlabelled_patches = 0;
@@ -615,6 +668,11 @@ std::vector<Patch::PatchInfo> Patch::GetPatchInfo(const std::string_view serial,
 			ExtractPatchInfo(&ret, pnach_data, num_unlabelled_patches);
 		});
 
+	if (cheats && unnamed > 0)
+	{
+		PatchInfo& info = ret.emplace_back();
+		info.name = UNNAMED_CHEATS;
+	}
 	return ret;
 }
 
@@ -737,7 +795,7 @@ u32 Patch::EnablePatches(const std::vector<PatchGroup>* patches, const std::vect
 				if (!apply_immediately)
 					continue;
 
-				EEMemoryInterface ee;
+				ForjaPatchMemory ee;
 				IOPMemoryInterface iop;
 				ExtendedState state;
 
@@ -758,6 +816,12 @@ u32 Patch::EnablePatches(const std::vector<PatchGroup>* patches, const std::vect
 void Patch::ReloadPatches(const std::string& serial, u32 crc, bool reload_files, bool reload_enabled_list, bool verbose,
 	bool verbose_if_changed)
 {
+	if (s_patches_crc != crc)
+	{
+		s_forja_writes.clear(); // another program: what the old one had is gone
+		s_forja_left.clear();
+	}
+	s_forja_code_notice = !ForjaParejo::Marca("/data/ForjaSX2/vm-trucos-codigo-no");
 	reload_files |= (s_patches_crc != crc);
 	s_patches_crc = crc;
 
@@ -791,6 +855,9 @@ void Patch::ReloadPatches(const std::string& serial, u32 crc, bool reload_files,
 		EnumeratePnachFiles(
 			serial, s_patches_crc, true, false, [](const std::string& filename, const std::string& pnach_data) {
 				const u32 patch_count = LoadPatchesFromString(&s_cheat_patches, pnach_data);
+				for (PatchGroup& group : s_cheat_patches)
+					if (group.name.empty())
+						group.name = UNNAMED_CHEATS;
 				if (patch_count > 0)
 					Console.WriteLn(Color_Green, fmt::format("Found {} cheats in {}.", patch_count, filename));
 			});
@@ -820,7 +887,7 @@ void Patch::UpdateActivePatches(bool reload_enabled_list, bool verbose, bool ver
 			message.append(TRANSLATE_PLURAL_STR("Patch", "%n GameDB patches are active.", "OSD Message", gp_count));
 	}
 
-	const u32 p_count = EnablePatches(
+	const u32 p_count = ForjaParejo::g_speedrun.load(std::memory_order_relaxed) ? 0 : EnablePatches( // 723 in the app
 		&s_game_patches, s_enabled_patches, apply_new_patches ? &s_just_enabled_patches : nullptr);
 	s_patches_counts = p_count;
 	if (p_count > 0)
@@ -832,6 +899,7 @@ void Patch::UpdateActivePatches(bool reload_enabled_list, bool verbose, bool ver
 		c_count = EnablePatches(
 			&s_cheat_patches, s_enabled_cheats, apply_new_patches ? &s_just_enabled_cheats : nullptr);
 	s_cheats_counts = c_count;
+	ForjaPutCodeBack(std::exchange(s_forja_writes, ForjaActiveWrites())); // 660
 	if (c_count > 0)
 		message.append_format("{}{}", message.empty() ? "" : "\n",
 			TRANSLATE_PLURAL_STR("Patch", "%n cheat patches are active.", "OSD Message", c_count));
@@ -914,6 +982,8 @@ void Patch::UnloadPatches()
 	s_override_interlace_mode = {};
 	s_override_aspect_ratio = {};
 	s_patches_crc = 0;
+	s_forja_writes = {};
+	s_forja_left = {};
 	s_active_patches = {};
 	s_active_pnach_dynamic_patches = {};
 	s_active_gamedb_dynamic_patches = {};
@@ -1139,9 +1209,87 @@ void Patch::PatchFunc::dpatch(PatchGroup* group, const std::string_view cmd, con
 	group->dpatches.push_back(dpatch);
 }
 
+// 660 in the app: the simple writes of what is on, by address. The lines that go on from the one before aren't one.
+std::vector<Patch::ForjaCodeWrite> Patch::ForjaActiveWrites()
+{
+	std::vector<ForjaCodeWrite> writes;
+	u32 more = 0;
+	bool pointers = false;
+	for (const PatchCommand* p : s_active_patches)
+	{
+		if (!p)
+		{
+			more = 0;
+			pointers = false;
+			continue;
+		}
+		if (p->cpu != CPU_EE)
+			continue;
+		const u32 value = static_cast<u32>(p->data);
+		if (p->type == WORD_T)
+			writes.push_back({p->addr & 0x1fffffffu, value, 4});
+		else if (p->type == SHORT_T)
+			writes.push_back({p->addr & 0x1fffffffu, value & 0xffffu, 2});
+		else if (p->type == BYTE_T)
+			writes.push_back({p->addr & 0x1fffffffu, value & 0xffu, 1});
+		if (p->type != EXTENDED_T)
+			continue;
+		if (pointers)
+		{
+			pointers = false;
+			more = (p->addr & 0xffffu) / 2;
+			continue;
+		}
+		if (more > 0)
+		{
+			more--;
+			continue;
+		}
+		const u32 kind = p->addr >> 28, where = p->addr & 0x0fffffffu;
+		if (kind <= 2)
+			writes.push_back({where, kind == 2 ? value : kind == 1 ? value & 0xffffu : value & 0xffu, 1u << kind});
+		else if (kind == 4 || kind == 5 || (p->addr >> 20) == 0x304u || (p->addr >> 20) == 0x305u)
+			more = 1;
+		pointers = kind == 6;
+	}
+	return writes;
+}
+
+void Patch::ForjaPutCodeBack(const std::vector<ForjaCodeWrite>& before)
+{
+	if (!s_forja_code_notice || !ForjaCodeOnDisc || before.empty())
+		return;
+	ForjaPatchMemory ee;
+	u32 back = 0;
+	for (const ForjaCodeWrite& w : before)
+	{
+		u32 disc = 0;
+		if (w.address >= Ps2MemSize::MainRam || w.address % w.bytes != 0 ||
+			std::find(s_forja_writes.begin(), s_forja_writes.end(), w) != s_forja_writes.end())
+			continue;
+		const u32 shift = (w.address & 3) * 8, mask = w.bytes == 4 ? 0xffffffffu : (1u << (w.bytes * 8)) - 1;
+		const u32 now = ee.Read32(w.address & ~3u);
+		if (((now >> shift) & mask) != w.value)
+			continue;
+		if (!ForjaCodeOnDisc(w.address, &disc))
+		{
+			// What the cheat wrote threw its block away, and the game may not have run it again: looked at later (ApplyVsyncPatches).
+			if (s_forja_left.size() < 4096)
+				s_forja_left.push_back(w);
+			continue;
+		}
+		if (((disc >> shift) & mask) == w.value)
+			continue;
+		ee.Write32(w.address & ~3u, (now & ~(mask << shift)) | (disc & (mask << shift)));
+		back++;
+	}
+	if (back > 0)
+		Console.WriteLn(Color_Gray, fmt::format("Patch: {} of the game's instructions are the disc's again.", back));
+}
+
 void Patch::ApplyBootPatches()
 {
-	EEMemoryInterface ee;
+	ForjaPatchMemory ee;
 	IOPMemoryInterface iop;
 	ApplyPatches(s_active_patches, PPT_ONCE_ON_LOAD, ee, iop);
 	ApplyPatches(s_active_patches, PPT_COMBINED_0_1, ee, iop);
@@ -1150,7 +1298,23 @@ void Patch::ApplyBootPatches()
 
 void Patch::ApplyVsyncPatches()
 {
-	EEMemoryInterface ee;
+	if (!s_forja_left.empty())
+	{
+		// 64 of them in each refresh: only what a cheat turned off left, and hardly ever more than a few.
+		std::vector<ForjaCodeWrite> some;
+		for (size_t i = std::min<size_t>(s_forja_left.size(), 64); i > 0; i--)
+		{
+			s_forja_left_at = s_forja_left_at < s_forja_left.size() ? s_forja_left_at : 0;
+			some.push_back(s_forja_left[s_forja_left_at]);
+			s_forja_left[s_forja_left_at] = s_forja_left.back();
+			s_forja_left.pop_back();
+			s_forja_left_at++;
+		}
+		ForjaPutCodeBack(some);
+	}
+	if (s_active_patches.empty())
+		return;
+	ForjaPatchMemory ee;
 	IOPMemoryInterface iop;
 	ApplyPatches(s_active_patches, PPT_CONTINUOUSLY, ee, iop);
 	ApplyPatches(s_active_patches, PPT_COMBINED_0_1, ee, iop);

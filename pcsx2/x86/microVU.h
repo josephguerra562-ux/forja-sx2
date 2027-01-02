@@ -123,6 +123,7 @@ struct microVU
 	u8* waitMTVU;     // Ptr to function to save registers/sync VU1 thread
 	u8* copyPLState;  // Ptr to function to copy pipeline state into microVU
 	u8* resumePtrXG;  // Ptr to recompiled code position to resume xgkick
+	u8* forjaEarlyExit; // 613 in the app (microVU_Forja.inl): where a block that finds no cycles left goes, one for all of them
 	u32 code;         // Contains the current Instruction
 	u32 divFlag;      // 1 instance of I/D flags
 	u32 VIbackup;     // Holds a backup of a VI reg if modified before a branch
@@ -150,6 +151,9 @@ struct microVU
 	// op; bit 16: lanes still in xyzw order (flip them); bit 31: something saved). It outlives the program, as the VU's MAC flag does.
 	alignas(16) u32 forjaLastFmac[4];
 	u32 forjaLastFmacCtl;
+	// 611 in the app: the I register's value, once an instruction with the I bit has set it in the block being compiled.
+	bool forjaIKnown;
+	u32 forjaIValue;
 #if defined(ORBIS_VULKAN) || defined(PCSX2_PS4) // 152 in the app: the PS4 too
 	// PS5 port (vk-285-11): mVUexecute's recent program/block lookups (microVU_Execute.inl). A lookup
 	// walks the quick table, the program's block array and the block manager's variants: cold cache
@@ -421,6 +425,7 @@ void sortVector(T& v)
 #include "microVU_Log.inl"
 #include "microVU_Analyze.inl"
 #include "microVU_Alloc.inl"
+#include "microVU_Forja.inl"
 #include "microVU_Upper.inl"
 #include "microVU_Lower.inl"
 #include "microVU_Tables.inl"

@@ -3,7 +3,7 @@
 // would send with the lab's ParejoAzar. A PS4 that plays against it has to make the same game as one that plays both controllers by itself
 // (herramientas del laboratorio: comparar_parejo.py).
 //
-//   g++ -std=c++20 -O2 -pthread -Ips4/vm tools/en_linea/otro.cpp ps4/vm/ForjaEnLinea.cpp -o otro
+//   g++ -std=c++20 -O2 -pthread -Ips4/vm tools/en_linea/otro.cpp ps4/vm/ForjaEnLinea.cpp ps4/vm/ForjaEnvio.cpp -lzstd -o otro
 //   ./otro entra <ip> <secreto> <serie> <settings> <bios> <disc> <translator> <language> <build> [hz] [semilla] [desde] [segundos] [perdidos/1000] [ms] [vaiven]
 //   ./otro crea  <ip de la PS4> ... (the same: it calls the PS4, that is going into this room)
 // settings, BIOS, disc, translator (hexadecimal) and language: the console's log, "Parejo (568): settings ...".

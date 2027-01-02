@@ -618,6 +618,7 @@ bool Pcsx2Config::CpuOptions::operator==(const CpuOptions& right) const
 
 Pcsx2Config::CpuOptions::CpuOptions()
 {
+	bitset = 0; // 653 in the app: 31 of its bits were whatever was there, and two consoles compare it (ForjaParejo::Acordar)
 	FPUFPCR = DEFAULT_FPU_FP_CONTROL_REGISTER;
 
 	// Rounding defaults to nearest to match old behavior.

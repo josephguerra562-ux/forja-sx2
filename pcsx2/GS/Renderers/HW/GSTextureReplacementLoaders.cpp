@@ -128,9 +128,9 @@ static void ConvertTexture_R8G8B8(u32 width, u32 height, std::vector<u8>& data, 
 
 		for (u32 x = 0; x < width; x++)
 		{
-			// This is BGR in memory.
-			u32 val;
-			std::memcpy(&val, rgb_data_ptr, sizeof(val));
+			// This is BGR in memory. (Forja SX2, 625 in the app: three bytes, the fourth of the last pixel is past the end)
+			const u32 val_in = u32{rgb_data_ptr[0]} | (u32{rgb_data_ptr[1]} << 8) | (u32{rgb_data_ptr[2]} << 16);
+			u32 val = val_in;
 			val = ((val & 0x0000FF00) | ((val >> 16) & 0xFF) | ((val << 16) & 0xFF0000)) | 0xFF000000;
 			std::memcpy(data_ptr, &val, sizeof(u32));
 			data_ptr += sizeof(u32);
@@ -167,6 +167,8 @@ bool PNGLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 	if (!fp)
 		return false;
 
+	std::vector<u8> row_data; // Forja SX2, 625 in the app: before the setjmp, a broken file left it behind
+	std::vector<png_bytep> rows;
 	if (setjmp(png_jmpbuf(png_ptr)))
 		return false;
 
@@ -188,17 +190,46 @@ bool PNGLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 	tex->height = height;
 	tex->format = GSTexture::Format::Color;
 	tex->pitch = pitch;
-	tex->data.resize(pitch * height);
+	tex->data.resize(static_cast<size_t>(pitch) * height);
+
+	// Forja SX2, 625 in the app: the PNGs that programs make smaller (a palette, greys), the 16-bit ones and the interlaced ones too. They came
+	// out as rubbish, or empty. The normal ones (RGB and RGBA, 8 bits) go as before, below.
+	if ((colorType != PNG_COLOR_TYPE_RGB && colorType != PNG_COLOR_TYPE_RGBA) || bitDepth != 8 ||
+		png_get_interlace_type(png_ptr, info_ptr) != PNG_INTERLACE_NONE)
+	{
+		const bool alpha = (colorType & PNG_COLOR_MASK_ALPHA) != 0 || png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS) != 0;
+		if (colorType == PNG_COLOR_TYPE_PALETTE)
+			png_set_palette_to_rgb(png_ptr);
+		if (colorType == PNG_COLOR_TYPE_GRAY && bitDepth < 8)
+			png_set_expand_gray_1_2_4_to_8(png_ptr);
+		if (png_get_valid(png_ptr, info_ptr, PNG_INFO_tRNS))
+			png_set_tRNS_to_alpha(png_ptr);
+		if (bitDepth == 16)
+			png_set_strip_16(png_ptr);
+		if (colorType == PNG_COLOR_TYPE_GRAY || colorType == PNG_COLOR_TYPE_GRAY_ALPHA)
+			png_set_gray_to_rgb(png_ptr);
+		if (!alpha)
+			png_set_filler(png_ptr, 0x80, PNG_FILLER_AFTER); // opaque, in the PS2's
+		png_set_interlace_handling(png_ptr);
+		png_read_update_info(png_ptr, info_ptr);
+		if (png_get_rowbytes(png_ptr, info_ptr) != pitch)
+			return false;
+		rows.resize(height);
+		for (u32 y = 0; y < height; y++)
+			rows[y] = tex->data.data() + static_cast<size_t>(y) * pitch;
+		png_read_image(png_ptr, rows.data());
+		return true;
+	}
 
 	const png_uint_32 row_bytes = png_get_rowbytes(png_ptr, info_ptr);
-	std::vector<u8> row_data(row_bytes);
+	row_data.resize(row_bytes);
 
 	for (u32 y = 0; y < height; y++)
 	{
 		png_read_row(png_ptr, static_cast<png_bytep>(row_data.data()), nullptr);
 
 		const u8* row_ptr = row_data.data();
-		u8* out_ptr = tex->data.data() + y * pitch;
+		u8* out_ptr = tex->data.data() + static_cast<size_t>(y) * pitch;
 		if (colorType == PNG_COLOR_TYPE_RGB)
 		{
 			for (u32 x = 0; x < width; x++)
@@ -565,6 +596,13 @@ static bool ParseDDSHeader(std::FILE* fp, DDSLoadInfo* info)
 	if (info->base_image_offset >= FileSystem::FSize64(fp))
 		return false;
 
+	// Forja SX2, 625 in the app: rows shorter than the picture's, or more than the file has: a broken one. It read past the end of its memory.
+	if (info->base_image_pitch < blocks_wide * info->bytes_per_block ||
+		static_cast<s64>(static_cast<u64>(info->base_image_pitch) * blocks_high) > FileSystem::FSize64(fp) - info->base_image_offset)
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -617,7 +655,10 @@ bool DDSLoader(const std::string& filename, GSTextureReplacements::ReplacementTe
 	// Read in any remaining mip levels in the file.
 	if (!only_base_image)
 	{
-		for (u32 level = 1; level <= info.mip_count; level++)
+		// Forja SX2, 625 in the app: a broken header asks for more levels than a picture of this size has (and the file had bytes to fill them):
+		// the texture was asked for with them all, and the GPU's driver wrote past its own table of levels.
+		const u32 last_level = std::min(info.mip_count, GSTextureReplacements::CalcMipmapLevelsForReplacement(info.width, info.height) - 1);
+		for (u32 level = 1; level <= last_level; level++)
 		{
 			GSTextureReplacements::ReplacementTexture::MipData md;
 			u32 mip_size;

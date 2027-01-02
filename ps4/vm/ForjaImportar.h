@@ -37,4 +37,8 @@ namespace ForjaImportar
 	// card: its name in CardsFolder ("Mcd001.ps2"). from: the file the save comes from; if it's one of the copies, it isn't thrown away now.
 	// backup: the name of the copy of the card as it was (empty if there was no card).
 	ForjaPartidas::Fallo Import(const std::string& card, const ForjaPartidas::Partida& save, bool replace, const std::string& from, std::string& backup);
+
+	// 652 in the app: a whole card in the place of that one, that was "before": with its copy first, the same as Import.
+	ForjaPartidas::Fallo Replace(const std::string& card, const ForjaPartidas::Bytes& before, const ForjaPartidas::Bytes& after, const std::string& from,
+		std::string& backup);
 } // namespace ForjaImportar

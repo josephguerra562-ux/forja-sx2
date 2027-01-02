@@ -228,6 +228,30 @@ static void Respuestas()
 	VA(LeerEntrar(200, "{\"ok\":1,\"codigo\":\"no es un codigo\"}", codigo).fallo == Fallo::NoContesta && codigo.empty());
 	VA(LeerEntrar(200, "{\"ok\":1}", codigo).fallo == Fallo::NoContesta);
 
+	// 645: the short code. As it's read and as it's written; anything else isn't one.
+	std::string corto, llave_corta;
+	for (const auto& [texto, sale] : std::initializer_list<std::pair<std::string, const char*>>{{"K7M2Q", "K7M2Q"}, {" k7-m2q ", "K7M2Q"}, {"oilu8", "011V8"}, {"", ""}, {"K7M2", ""},
+			 {"K7M2QQ", ""}, {"K7M2!", ""}, {"ABCD-EFGH-JKLM-NPQR", ""}, {"K7M2\xC3\x91", ""}, {std::string("K7M2Q\0", 6), ""}, {std::string(5000, 'A'), ""}, {std::string(5000, '-') + "K7M2Q", "K7M2Q"}})
+		Va(EsCorto(texto, corto) == (*sale != 0) && corto == sale, texto.substr(0, 20).c_str(), __LINE__);
+	const std::string llave64(64, 'a');
+	VA(LeerCorto(200, "{\"ok\":1,\"corto\":\"K7M2Q\",\"llave\":\"" + llave64 + "\",\"caduca_s\":150,\"cada_s\":20}", corto, llave_corta, caduca, cada).fallo == Fallo::Ninguno &&
+	   corto == "K7M2Q" && llave_corta == llave64 && caduca == 150 && cada == 20);
+	for (const char* no : {"K7M2", "K7M2QQ", "k7m2q", "K7 M2Q", "", "<b>AB", "OOOOO"})
+		Va(LeerCorto(200, std::string("{\"ok\":1,\"corto\":\"") + no + "\",\"llave\":\"" + llave64 + "\"}", corto, llave_corta, caduca, cada).fallo == Fallo::NoContesta && corto.empty(), no, __LINE__);
+	VA(LeerCorto(200, "{\"ok\":1,\"corto\":\"K7M2Q\",\"llave\":\"x\"}", corto, llave_corta, caduca, cada).fallo == Fallo::NoContesta && corto.empty());
+	VA(LeerCorto(404, "{\"ok\":0,\"error\":\"no_existe\"}", corto, llave_corta, caduca, cada).fallo == Fallo::SinServidor); // the server of the 1.15
+	VA(CuerpoCorto("ABCD-EFGH-JKLM-NPQR") == "{\"codigo\":\"ABCD-EFGH-JKLM-NPQR\"}" && CuerpoDeCorto("K7M2Q") == "{\"corto\":\"K7M2Q\"}" &&
+	   CuerpoDeCorto("K7M2Q", "llave", "0f") == "{\"corto\":\"K7M2Q\",\"llave\":\"0f\"}");
+	{
+		std::vector<Sala> nuevas;
+		int cuando = 5;
+		VA(LeerNuevas(200, "{\"ok\":1,\"cada_s\":346,\"salas\":[" + UnaSala("K7M2Q9X4T1BD") + "]}", nuevas, cuando).fallo == Fallo::Ninguno && nuevas.size() == 1 && cuando == 346);
+		VA(LeerNuevas(200, "{\"ok\":1,\"cada_s\":0,\"salas\":[]}", nuevas, cuando).fallo == Fallo::Ninguno && nuevas.empty() && cuando == 346);
+		VA(LeerNuevas(200, "{\"ok\":1,\"cada_s\":1,\"salas\":[]}", nuevas, cuando).fallo == Fallo::Ninguno && cuando == 60); // nobody makes it ask all the time
+		VA(LeerNuevas(200, "{\"ok\":1,\"cada_s\":99999999,\"salas\":[]}", nuevas, cuando).fallo == Fallo::Ninguno && cuando == 60);
+		VA(LeerNuevas(200, "{\"ok\":1,\"cada_s\":120}", nuevas, cuando).fallo == Fallo::NoContesta);
+	}
+
 	// What is sent, with a name that would break it.
 	Anuncio a;
 	a.serie = "SLES-53443", a.bios_nombre = "Europe v2.20", a.nombre = "Pepe \"el\\malo\"", a.codigo = "ABCD-EFGH-JKLM-NPQR";
@@ -276,6 +300,10 @@ static void Basura()
 		LeerAbrir(200, vista, x, y, c, d);
 		LeerSigo(200, vista, c, d, v);
 		LeerEntrar(200, vista, x);
+		LeerCorto(200, vista, x, y, c, d);
+		LeerNuevas(200, vista, s, c);
+		Sana(s);
+		EsCorto(vista, x);
 		LeerBien(403, vista);
 		LeerDireccion(vista, azar() % 2, x);
 		if (!EsUtf8(Limpia(vista, azar() % 90)))
@@ -356,6 +384,9 @@ static void Guardado()
 	VA(n.numero == 1007 && n.guardado && n.nombre == "José ñ =x" && n.avisado == 2 && !n.hermana);
 	m.avisado = 1;
 	VA(GuardarMio(donde, m) && LeerMio(donde, 8).avisado == 1);
+	VA(LeerMio(donde, 8).avisos); // 646: on, unless they turned them off; in the file of the 1.15 it doesn't say
+	m.avisos = false;
+	VA(GuardarMio(donde, m) && !LeerMio(donde, 8).avisos);
 	if (std::FILE* roto = std::fopen(donde, "wb"))
 	{
 		std::fprintf(roto, "numero=0012\nnombre=%s\navisado=si\n%s\nbios_hermana=1", std::string(900, 'x').c_str(), std::string(3000, '=').c_str());
@@ -923,6 +954,263 @@ static void PorDentro()
 	close(tubo[0]), close(tubo[1]);
 }
 
+// 645 and 646: the short code of the host's room, and the notices of new ones, against a server made here.
+static struct
+{
+	bool viejo = false; // the 1.15's: no /v2
+	std::string error, salas; // to every /v2; what /v2/nuevas has
+	int cada_s = 60, cortos = 0;
+	bool bios = true;
+} s_v2;
+
+static bool PedirV2(const std::string& url, const std::string* post, int& http, std::string& cuerpo, size_t maximo)
+{
+	const size_t en = url.find("/v2/");
+	if (en == std::string::npos)
+		return Pedir(url, post, http, cuerpo, maximo);
+	std::lock_guard candado(s_falso.llave);
+	const std::string ruta = url.substr(en + 1);
+	s_falso.pedidos.push_back(ruta + (post ? " " + *post : ""));
+	s_falso.cuando.push_back(Reloj::now());
+	if (s_falso.caido)
+		return false;
+	http = 200;
+	if (s_v2.viejo)
+		http = 404, cuerpo = "{\"ok\":0,\"error\":\"no_existe\"}";
+	else if (!s_v2.error.empty())
+		http = 404, cuerpo = "{\"ok\":0,\"error\":\"" + s_v2.error + "\"}";
+	else if (ruta == "v2/corto")
+	{
+		char corto[20];
+		std::snprintf(corto, sizeof(corto), "ABC%02d", ++s_v2.cortos);
+		cuerpo = std::string("{\"ok\":1,\"corto\":\"") + corto + "\",\"llave\":\"" + std::string(64, 'c') + "\",\"caduca_s\":150,\"cada_s\":20}";
+	}
+	else if (ruta == "v2/sigo")
+	{
+		cuerpo = "{\"ok\":1,\"caduca_s\":150,\"cada_s\":20,\"llaman\":[" + (s_falso.llaman.empty() ? std::string() : "\"" + s_falso.llaman[0] + "\"") + "]}";
+		s_falso.llaman.clear();
+	}
+	else if (ruta == "v2/entrar")
+		cuerpo = "{\"ok\":1,\"codigo\":\"ABCD-EFGH-JKLM-NPQR\"}";
+	else if (ruta.compare(0, 9, "v2/nuevas") == 0)
+		cuerpo = "{\"ok\":1,\"cada_s\":" + std::to_string(s_v2.cada_s) + ",\"salas\":[" + s_v2.salas + "]}";
+	else
+		cuerpo = "{\"ok\":1}";
+	return cuerpo.size() <= maximo;
+}
+
+static std::string UnaDe(const char* id, uint32_t crc, uint32_t bios, const char* nombre, int personas = 1, int compilacion = 571)
+{
+	return std::string("{\"id\":\"") + id + "\",\"serie\":\"SLES-53443\",\"crc\":" + std::to_string(crc) + ",\"megas\":4377,\"lugares\":2,\"personas\":" + std::to_string(personas) +
+	       ",\"compilacion\":" + std::to_string(compilacion) + ",\"bios\":" + std::to_string(bios) + ",\"bios_nombre\":\"Europe v2.20\",\"nombre\":\"" + nombre +
+	       "\",\"pais\":\"EC\",\"jugando\":0,\"hace_s\":3}";
+}
+
+// 700: the list left on the screen with nobody at the controller.
+static void Olvidada()
+{
+	Ganchos g;
+	g.pedir = Pedir;
+	Plazos p; // a second is 10 ms
+	p.lista = 60, p.minimo = 20, p.otra_vez = 60, p.ocioso = 80, p.segundo = 10, p.quieto = 600, p.lista_quieto = 1500;
+	Preparar(g, "https://txt.example.com/salas.txt", p);
+	const int antes = Cuantos("salas");
+	Mirar(true);
+	std::this_thread::sleep_for(ms(700));
+	const int atento = Cuantos("salas") - antes;
+	VA(atento >= 6 && atento <= 13);
+	std::this_thread::sleep_for(ms(900)); // once more at the most: 1,500 from the last one
+	const int olvidada = Cuantos("salas") - antes;
+	VA(olvidada <= atento + 1);
+	Toco(); // somebody came back: at once, and at its pace again
+	VA(Hasta(200, [&] { return Cuantos("salas") - antes > olvidada; }));
+	std::this_thread::sleep_for(ms(400));
+	VA(Cuantos("salas") - antes >= olvidada + 4);
+	for (int i = 0; i < 200; i++) // a button each time isn't a request each time
+		Toco();
+	std::this_thread::sleep_for(ms(30));
+	VA(Cuantos("salas") - antes <= olvidada + 11);
+	Mirar(false);
+	Parar();
+}
+
+static void CortosYAvisos()
+{
+	static const char* const guardado = "/tmp/forja-avisadas.txt";
+	std::remove(guardado);
+	Ganchos g;
+	g.pedir = PedirV2;
+	g.registro = [](const char* l) { std::lock_guard c(s_falso.llave); s_falso.registro.push_back(l); };
+	g.vuelta = [](const std::string& c) { std::lock_guard d(s_falso.llave); s_falso.vueltas.push_back(c); };
+	g.bios = [](std::vector<MiBios>& b) { std::lock_guard d(s_falso.llave); if (s_v2.bios) b = {{0xB, "Europe v2.20", "eur.bin"}}; return s_v2.bios; };
+	g.avisadas = guardado;
+	Plazos p; // a second is 10 ms
+	p.lista = 120, p.sigo = 200, p.minimo = 50, p.otra_vez = 60, p.ocioso = 80, p.entre_vueltas = 40, p.segundo = 10, p.primer_aviso = 100, p.entre_avisos = 1000;
+	const std::string donde = "https://txt.example.com/salas.txt", mio = "ABCD-EFGH-JKLM-NPQR", otro = "ZZZZ-EFGH-JKLM-NPQR";
+	const auto Pon = [](auto que) { std::lock_guard c(s_falso.llave); que(); };
+	std::string codigo;
+	Fallo fallo;
+
+	// The room's: asked once though the menu says it at every turn, alive while the room is, and another one for another code.
+	Preparar(g, donde, p);
+	Invitar(mio, false);
+	VA(VerInvitacion(mio).pidiendo && VerInvitacion(otro).corto.empty() && !VerInvitacion(otro).pidiendo);
+	VA(Hasta(1000, [&] { Invitar(mio, false); return VerInvitacion(mio).corto == "ABC01"; }) && !VerInvitacion(mio).pidiendo && VerInvitacion(mio).fallo == Fallo::Ninguno);
+	VA(Cuantos("v2/corto {\"codigo\":\"ABCD-EFGH-JKLM-NPQR\"}") == 1 && Cuantos("abrir") == 0 && Cuantos("salas") == 0); // and nothing in the list
+	Pon([&] { s_falso.llaman = {"AAAA-AAAA-AAAA-AAAA"}; });
+	VA(Hasta(1000, [] { std::lock_guard c(s_falso.llave); return s_falso.vueltas.size() == 1; }) && Cuantos("v2/sigo {\"corto\":\"ABC01\",\"llave\":\"cccc") >= 1);
+	const int avisos = Cuantos("v2/sigo");
+	std::this_thread::sleep_for(ms(1000)); // 100 of its seconds: one each 20
+	VA(Cuantos("v2/sigo") - avisos >= 4 && Cuantos("v2/sigo") - avisos <= 6);
+	Invitar(mio, true);
+	const int abierta = Cuantos("v2/sigo");
+	std::this_thread::sleep_for(ms(1000)); // in the list, the other one already talks
+	VA(Cuantos("v2/sigo") - abierta >= 1 && Cuantos("v2/sigo") - abierta <= 2);
+	Invitar(otro, false);
+	VA(VerInvitacion(mio).corto.empty() && Hasta(1000, [&] { return VerInvitacion(otro).corto == "ABC02"; }));
+	VA(Hasta(1000, [] { return Cuantos("v2/cerrar {\"corto\":\"ABC01\"") == 1; }));
+	Pon([] { s_v2.error = "no_esta"; }); // the server lost it: another one
+	VA(Hasta(2000, [&] { return VerInvitacion(otro).corto.empty(); }));
+	Pon([] { s_v2.error.clear(); });
+	VA(Hasta(3000, [&] { return VerInvitacion(otro).corto == "ABC03"; }));
+	Invitar({}, false);
+	VA(Despedir(1000) && Cuantos("v2/cerrar {\"corto\":\"ABC03\"") == 1 && VerInvitacion(otro).corto.empty());
+	const int quieto = Cuantos("");
+	std::this_thread::sleep_for(ms(600));
+	VA(Cuantos("") == quieto); // no room, not a word
+
+	// The guest's.
+	PedirCorto("K7M2Q");
+	VA(Hasta(1000, [&] { return VerEntrada(codigo, fallo) == Entrada::Codigo; }) && codigo == mio && Cuantos("v2/entrar {\"corto\":\"K7M2Q\"}") == 1);
+	Llamar("K7M2Q", otro, true);
+	VA(Hasta(1000, [] { return Cuantos("v2/llamar {\"corto\":\"K7M2Q\",\"codigo\":\"ZZZZ") == 1; }) && Cuantos("llamar") == 0);
+	Pon([] { s_v2.error = "no_esta"; });
+	PedirCorto("K7M2Q");
+	VA(Hasta(1000, [&] { return VerEntrada(codigo, fallo) == Entrada::No; }) && fallo == Fallo::NoEsta && codigo.empty());
+	Pedir("K7M2Q9X4T1BD", 571); // and the list's go on by their own way
+	VA(Hasta(1000, [&] { return VerEntrada(codigo, fallo) == Entrada::Codigo; }) && Cuantos("entrar {\"id\":\"K7M2Q9X4T1BD\"") == 1);
+	{
+		std::lock_guard c(s_falso.llave);
+		bool calla = true;
+		for (const std::string& l : s_falso.registro)
+			for (const char* secreto : {"ABC0", "cccc", "K7M2Q", "ABCD", "ZZZZ"})
+				calla &= l.find(secreto) == std::string::npos;
+		VA(calla);
+	}
+	Pon([] { s_v2.error.clear(); });
+	Limpio();
+
+	// The server of the 1.15, none, or one that doesn't answer: the long code, and nothing is asked twice for nothing.
+	Preparar(g, donde, p);
+	Pon([] { s_v2.viejo = true; });
+	Invitar(mio, false);
+	VA(Hasta(1000, [&] { return VerInvitacion(mio).fallo == Fallo::SinServidor; }) && !VerInvitacion(mio).pidiendo && VerInvitacion(mio).corto.empty());
+	Yo yo;
+	yo.compilacion = 571;
+	yo.juegos = {{"SLES-53443", "The Warriors", 0x222, 0, {}}, {"SLUS-20946", "GTA San Andreas", 0x333, 0, {}}};
+	Avisar(true, yo);
+	std::this_thread::sleep_for(ms(500));
+	VA(Cuantos("v2/") == 1);
+	PedirCorto("K7M2Q");
+	VA(Hasta(1000, [&] { return VerEntrada(codigo, fallo) == Entrada::No; }) && fallo == Fallo::SinServidor);
+	Pon([] { s_v2.viejo = false; });
+	Limpio();
+	Preparar(g, donde, p);
+	Pon([] { s_falso.caido = true; });
+	Invitar(mio, false);
+	Avisar(true, yo);
+	VA(Hasta(1000, [&] { return VerInvitacion(mio).fallo == Fallo::NoContesta; }) && !VerInvitacion(mio).pidiendo);
+	PedirCorto("K7M2Q");
+	VA(Hasta(1000, [&] { return VerEntrada(codigo, fallo) == Entrada::No; }) && fallo == Fallo::NoContesta);
+	Pon([] { s_falso.caido = false; });
+	VA(Hasta(3000, [&] { return !VerInvitacion(mio).corto.empty(); })); // it came back: the short one appears
+	Limpio();
+	Preparar(g, donde, p);
+	Pon([] { s_falso.caido = true; });
+	Avisar(true, yo);
+	std::this_thread::sleep_for(ms(1500));
+	VA(Cuantos("txt") == 1); // without Internet the notices alone don't knock: one try each ten minutes
+	Limpio();
+
+	// The notices: only of what this console can go into, once each, and not too close.
+	Preparar(g, donde, p);
+	Pon([&] {
+		s_v2.salas = UnaDe("AAAABBBBCCC1", 0x999, 0xB, "Otro juego") + "," + UnaDe("AAAABBBBCCC2", 0x222, 0xC, "Otra BIOS") + "," + UnaDe("AAAABBBBCCC3", 0x222, 0xB, "Llena", 2) + "," +
+		             UnaDe("AAAABBBBCCC4", 0x222, 0xB, "Otra version", 1, 570);
+		s_v2.bios = false;
+	});
+	Aviso a;
+	Avisar(true, yo);
+	std::this_thread::sleep_for(ms(50));
+	VA(Cuantos("") == 0); // the app has just opened
+	VA(Hasta(1000, [] { return Cuantos("v2/nuevas?c=571") == 1; }));
+	Pon([&] { s_v2.salas += "," + UnaDe("ANAANAANAANA", 0x222, 0xB, "Ana"); });
+	VA(Hasta(2000, [] { return Cuantos("v2/nuevas") == 2; }));
+	std::this_thread::sleep_for(ms(50));
+	VA(!VerAviso(a) && ParaMi() == 0); // the BIOS isn't known yet: it isn't lost either
+	Pon([] { s_v2.bios = true; });
+	VA(Hasta(2000, [&] { return VerAviso(a); }) && a.nombre == "Ana" && a.titulo == "The Warriors" && a.cuantas == 1 && ParaMi() == 1);
+	std::this_thread::sleep_for(ms(1500));
+	VA(!VerAviso(a) && ParaMi() == 1); // once
+	Pon([&] { s_v2.salas = UnaDe("ANAANAANAANA", 0x222, 0xB, "Ana") + "," + UnaDe("BEABEABEABEA", 0x222, 0xB, "<b>Bea\\u202e") + "," + UnaDe("EVAEVAEVAEVA", 0x222, 0xB, "Eva"); });
+	VA(Hasta(2000, [&] { return VerAviso(a); }) && a.nombre == "bBea" && a.cuantas == 2 && ParaMi() == 3);
+	Pon([&] { s_v2.salas = UnaDe("LUZLUZLUZLUZ", 0x222, 0xB, "Luz"); });
+	const auto una = Reloj::now();
+	VA(Hasta(3000, [&] { return VerAviso(a); }) && a.nombre == "Luz" && Reloj::now() - una > ms(400)); // not before its time, but it comes
+	{
+		// Never closer than what the server says.
+		std::lock_guard c(s_falso.llave);
+		bool bien = true;
+		Reloj::time_point ultima{};
+		for (size_t i = 0; i < s_falso.pedidos.size(); i++)
+			if (s_falso.pedidos[i].compare(0, 9, "v2/nuevas") == 0)
+				bien &= s_falso.cuando[i] - ultima >= ms(595), ultima = s_falso.cuando[i];
+		VA(bien);
+	}
+	// In a room or in a match, nothing is asked nor told.
+	AvisosQuietos(true);
+	Pon([&] { s_v2.salas = UnaDe("SOLSOLSOLSOL", 0x222, 0xB, "Sol"); });
+	const int callado = Cuantos("");
+	std::this_thread::sleep_for(ms(1500));
+	VA(Cuantos("") == callado && !VerAviso(a));
+	AvisosQuietos(false);
+	Pon([&] { s_v2.salas = UnaDe("SOLSOLSOLSOL", 0x222, 0xB, "Sol") + "," + UnaDe("RAYRAYRAYRAY", 0x222, 0xB, "Ray"); });
+	VA(Hasta(3000, [&] { return VerAviso(a); }) && a.nombre == "Sol");
+	Invitar(mio, false); // and neither with a room of their own
+	VA(Hasta(1000, [&] { return !VerInvitacion(mio).corto.empty(); }));
+	const int suya = Cuantos("v2/nuevas");
+	std::this_thread::sleep_for(ms(1500));
+	VA(Cuantos("v2/nuevas") == suya);
+	Limpio();
+
+	// The app opens again (it does at the end of each game): the same rooms aren't news; what the player saw in the list isn't either.
+	Preparar(g, donde, p);
+	Avisar(true, yo);
+	VA(Hasta(1000, [] { return Cuantos("v2/nuevas") == 1; }));
+	std::this_thread::sleep_for(ms(50));
+	VA(!VerAviso(a) && ParaMi() == 2);
+	Mirar(true); // K7M2Q9X4T1BD, of a game that this player hasn't: the mark goes
+	VA(Hasta(1000, [] { return ParaMi() == 0; }));
+	Avisar(false);
+	Mirar(false);
+	std::this_thread::sleep_for(ms(100));
+	const int apagado = Cuantos("");
+	std::this_thread::sleep_for(ms(900));
+	VA(Cuantos("") == apagado); // off, nothing is asked
+	Limpio();
+
+	// It waited for a movie to end: too late to tell it.
+	Preparar(g, donde, p);
+	Pon([&] { s_v2.salas = UnaDe("MARMARMARMAR", 0x222, 0xB, "Mar"); });
+	Avisar(true, yo);
+	VA(Hasta(1000, [] { return Cuantos("v2/nuevas") == 1; }));
+	std::this_thread::sleep_for(ms(1900));
+	VA(!VerAviso(a) && !VerAviso(a));
+	Limpio();
+	Pon([] { s_v2 = {}; });
+	std::remove(guardado);
+}
+
 // The host against who takes a place and doesn't play: guests in another process, each time a new console (another id, the same address).
 struct Visita
 {
@@ -1070,7 +1358,8 @@ static void ConElDeVerdad()
 	g.de_prueba = [](std::string& base) { return LeerDireccion(s_real, true, base); };
 	g.vuelta = [](const std::string&) { s_vueltas_reales++; };
 	Plazos p;
-	p.lista = 1500, p.sigo = 3000, p.minimo = 1000, p.otra_vez = 1000;
+	p.lista = 1500, p.sigo = 3000, p.minimo = 1000, p.otra_vez = 1000, p.primer_aviso = 500;
+	g.bios = [](std::vector<MiBios>& b) { b = {{0xDEADBEEF, "Europe v2.20", "eur.bin"}}; return true; };
 	Preparar(g, "", p);
 
 	// The same letters as the console's: made by ForjaEnLinea, read by the server.
@@ -1118,6 +1407,40 @@ static void ConElDeVerdad()
 	Anunciar(a);
 	VA(Hasta(15000, [&] { return Busca() && mia.personas == 2; }));
 	VA(Entra(571) && e == Entrada::No && fallo == Fallo::Llena);
+	// 645: the short code of the same room, for who types it as they hear it, and a second one that isn't in the list.
+	Invitar(a.codigo, true);
+	VA(Hasta(15000, [&] { return !VerInvitacion(a.codigo).corto.empty(); }));
+	std::string corto = VerInvitacion(a.codigo).corto, limpio;
+	const auto EntraCorto = [&](const std::string& cual) {
+		PedirCorto(cual);
+		return Hasta(15000, [&] { e = VerEntrada(codigo, fallo); return e == Entrada::Codigo || e == Entrada::No; });
+	};
+	VA(EsCorto(corto, limpio) && limpio == corto && EntraCorto(corto) && e == Entrada::Codigo && codigo == a.codigo);
+	const std::string otra = ForjaEnLinea::HacerCodigo(ip, 41021, 0x7654321);
+	Invitar(otra, false);
+	VA(Hasta(15000, [&] { return !VerInvitacion(otra).corto.empty(); }));
+	VA(EntraCorto(corto) && e == Entrada::No && fallo == Fallo::NoEsta); // the room changed its code: the one of before is of no use
+	corto = VerInvitacion(otra).corto;
+	VA(EntraCorto(corto) && e == Entrada::Codigo && codigo == otra);
+	Llamar(corto, ForjaEnLinea::HacerCodigo(ip, 50000, 0x7654321), true);
+	VA(Hasta(40000, [] { return s_vueltas_reales == 2; }));
+	VA(Hasta(5000, [&] { return Busca(); }));
+	const Lista ahora = VerLista();
+	VA(std::count_if(ahora.salas.begin(), ahora.salas.end(), [](const Sala& s) { return s.crc == 0xFFFFFFFE; }) == 1); // the second one isn't there
+	Invitar({}, false);
+	VA(Despedir(15000) && EntraCorto(corto) && e == Entrada::No && fallo == Fallo::NoEsta);
+	Mirar(false);
+	// 646: the notice of that room, for another console: here it's its own, and there's none.
+	Yo yo;
+	yo.compilacion = 571;
+	yo.juegos = {{a.serie, "The Warriors", a.crc, 0, {}}};
+	Avisar(true, yo);
+	Aviso aviso;
+	std::this_thread::sleep_for(ms(1500));
+	VA(!VerAviso(aviso) && ParaMi() == 0);
+	Avisar(false);
+	Mirar(true);
+
 	a.jugando = true;
 	Anunciar(a);
 	VA(Hasta(15000, [&] { return Busca() && mia.jugando; }));
@@ -1135,7 +1458,7 @@ int main(int argc, char** argv)
 	{
 		const char* nombre;
 		void (*prueba)();
-	} todas[] = {{"textos y dirección", Textos}, {"respuestas", Respuestas}, {"basura", Basura}, {"quién puede entrar", Entradas}, {"lo guardado", Guardado}, {"la BIOS", Bios}, {"por dentro", PorDentro}, {"echados", Echados}, {"el hilo", Hilo}};
+	} todas[] = {{"textos y dirección", Textos}, {"respuestas", Respuestas}, {"basura", Basura}, {"quién puede entrar", Entradas}, {"lo guardado", Guardado}, {"la BIOS", Bios}, {"cortos y avisos", CortosYAvisos}, {"por dentro", PorDentro}, {"echados", Echados}, {"el hilo", Hilo}, {"la lista olvidada", Olvidada}};
 	for (const auto& una : todas)
 	{
 		const int mal = s_mal, cuantas = s_cuantas;

@@ -988,6 +988,13 @@ namespace ForjaVifT
 } // namespace ForjaVifT
 #endif
 
+#if defined(PCSX2_PS4)
+void ForjaVifTransferLoop1(u32*& data) // 605 in the app (ForjaVifRacha.inl): what a run of tags doesn't take itself
+{
+	vifTransferLoop<1>(data);
+}
+#endif
+
 _vifT static __fi bool vifTransfer(u32 *data, int size, bool TTE) {
 	vifStruct& vifX = GetVifX;
 #if defined(PCSX2_PS4)

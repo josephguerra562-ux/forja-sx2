@@ -33,7 +33,9 @@ namespace ForjaLogros
 		Entrando,
 		Dentro, // the account is saved
 		ClaveMala,
-		SinRed,
+		SinRed, // its message: the PS4's error, if there is one
+		Fecha, // 630 in the app: no secure page opens with the console's date
+		Muchas, // too many tries: the server wants a pause
 		SinGuardar, // the account is good, and the file couldn't be written
 		Fallo, // the server said something else: its message
 	};

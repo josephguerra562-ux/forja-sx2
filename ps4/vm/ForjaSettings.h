@@ -15,6 +15,7 @@ namespace ForjaSettings
 	constexpr int ReadbackModes[] = {0, 3, 2};
 	// Analog sensitivity steps, in percent (133 is PCSX2's default for DualShock 2 pads).
 	constexpr int StickSteps[] = {100, 110, 120, 133, 140, 150, 160, 170, 180, 190, 200};
+	constexpr const char* SameBios = "="; // 702 in the app: bios_rooms, the one of playing
 	constexpr int StickStepCount = static_cast<int>(sizeof(StickSteps) / sizeof(StickSteps[0]));
 
 	// Compilation 146 (Joseph, 2026-11-18: "una configuración base ... que corra bien para casi todos los juegos ... cuando se actualice
@@ -72,7 +73,13 @@ namespace ForjaSettings
 		// or 1 "Carrusel" (the drum), and its color (0 Azul, 1 Morado, 2 Rojo, 3 Verde, 4 Naranja).
 		int style = 0;
 		int color = 0;
+		bool dpad_stick = false; // 627 in the app: the d-pad and the left stick in each other's place, in every game without its own choice
+		int vibration = 2; // 695 in the app: how much the controller vibrates (ForjaVibracion.h), ditto
 		int game_language = -1; // 557 in the app: the PS2's language the games are told (0 Japanese .. 7 Portuguese); -1 the BIOS's own
+		// 702 in the app (Joseph, 2027-01-01: "unas para jugar otras para online"): the files' names in the BIOS folder. bios_play: "" the
+		// first one there. bios_rooms, for the rooms this player makes: "" asks when there's more than one, SameBios, or a file.
+		char bios_play[128] = "";
+		char bios_rooms[128] = "";
 		bool from_file = false;
 	};
 
@@ -125,6 +132,17 @@ namespace ForjaSettings
 				std::snprintf(v.games_folder, sizeof(v.games_folder), "%s", folder);
 				continue;
 			}
+			char bios[sizeof(v.bios_play)] = {};
+			if (std::sscanf(line, " bios_jugar = %127[^\r\n]", bios) == 1) // 702
+			{
+				std::snprintf(v.bios_play, sizeof(v.bios_play), "%s", bios);
+				continue;
+			}
+			if (std::sscanf(line, " bios_salas = %127[^\r\n]", bios) == 1)
+			{
+				std::snprintf(v.bios_rooms, sizeof(v.bios_rooms), "%s", bios);
+				continue;
+			}
 			if (line[0] == ';' || line[0] == '#' || std::sscanf(line, " %31[a-z_] = %d", key, &value) != 2)
 				continue;
 			if (!std::strcmp(key, "ee_rate"))
@@ -161,6 +179,10 @@ namespace ForjaSettings
 				v.color = value;
 			else if (!std::strcmp(key, "idioma_juegos"))
 				v.game_language = value;
+			else if (!std::strcmp(key, "cruceta_palanca")) // 627
+				v.dpad_stick = value != 0;
+			else if (!std::strcmp(key, "vibracion")) // 695
+				v.vibration = value < 0 || value > 3 ? 2 : value;
 			else if (!std::strcmp(key, "version"))
 				v.version = value;
 		}
@@ -192,10 +214,10 @@ namespace ForjaSettings
 			"; Forja SX2: ajustes para todos los juegos (pestaña Ajustes de la biblioteca)\n"
 			"ee_rate=%d\nupscale=%d\naspect=%d\noverlay=%d\nstick=%d\nfast_cdvd=%d\nfast_boot=%d\nreadback=%d\nvideo_mode=%d\n"
 			"frame_gen=%d\ncpu_auto=%d\nmenu_boton=%d\nidioma=%s\npreguntar_idioma=%d\ncarpeta_juegos=%s\norigen_juegos=%d\n"
-			"estilo=%d\ncolor=%d\nidioma_juegos=%d\nversion=%d\n",
+			"estilo=%d\ncolor=%d\nidioma_juegos=%d\ncruceta_palanca=%d\nvibracion=%d\nbios_jugar=%s\nbios_salas=%s\nversion=%d\n",
 			v.ee_rate, v.upscale, v.aspect, v.overlay ? 1 : 0, v.stick, v.fast_cdvd ? 1 : 0, v.fast_boot ? 1 : 0,
 			v.readback, v.video_mode ? 1 : 0, v.frame_gen ? 1 : 0, v.cpu_auto, v.menu_button, v.language, v.ask_language ? 1 : 0,
-			v.games_folder, v.games_source, v.style, v.color, v.game_language, BaseVersion);
+			v.games_folder, v.games_source, v.style, v.color, v.game_language, v.dpad_stick ? 1 : 0, v.vibration, v.bios_play, v.bios_rooms, BaseVersion);
 		const bool written = std::fclose(file) == 0;
 		return written && std::rename(temporary, Path) == 0;
 	}

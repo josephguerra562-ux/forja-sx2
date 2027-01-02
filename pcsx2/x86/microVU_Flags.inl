@@ -379,9 +379,14 @@ __fi void mVUsetupFlags(mV, microFlagCycles& mFC)
 			DevCon.WriteLn("mVU%d - Mac Flag", mVU.index);
 		int bMac[4];
 		sortFlag(mFC.xMac, bMac, mFC.cycles);
+		if (ForjaBlockEnd(mVU)) // 613 in the app
+			ForjaShuffleFlags(mVU.macFlag, shuffleMac, xmmT1);
+		else
+		{
 		xMOVAPS(xmmT1, ptr128[mVU.macFlag]);
 		xSHUF.PS(xmmT1, xmmT1, shuffleMac);
 		xMOVAPS(ptr128[mVU.macFlag], xmmT1);
+		}
 	}
 
 	if (doCFlagInsts && __Clip)
@@ -390,9 +395,14 @@ __fi void mVUsetupFlags(mV, microFlagCycles& mFC)
 			DevCon.WriteLn("mVU%d - Clip Flag", mVU.index);
 		int bClip[4];
 		sortFlag(mFC.xClip, bClip, mFC.cycles);
+		if (ForjaBlockEnd(mVU)) // 613 in the app
+			ForjaShuffleFlags(mVU.clipFlag, shuffleClip, xmmT2);
+		else
+		{
 		xMOVAPS(xmmT2, ptr128[mVU.clipFlag]);
 		xSHUF.PS(xmmT2, xmmT2, shuffleClip);
 		xMOVAPS(ptr128[mVU.clipFlag], xmmT2);
+		}
 	}
 }
 

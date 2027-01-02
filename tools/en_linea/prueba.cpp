@@ -2,7 +2,7 @@
 // Forja SX2 (569 in the app): plays ps4/vm/ForjaEnLinea.cpp in the PC, each console a process of its own, with a network that loses, delays and
 // mixes up the datagrams, consoles of different speeds, loads, pauses and people who leave. The "game" is a number that depends on every
 // controller of every frame: all of them must end with the same one.
-//   g++ -std=c++20 -O2 -pthread -Ips4/vm tools/en_linea/prueba.cpp ps4/vm/ForjaEnLinea.cpp -o /tmp/prueba && /tmp/prueba
+//   g++ -std=c++20 -O2 -pthread -Ips4/vm tools/en_linea/prueba.cpp ps4/vm/ForjaEnLinea.cpp ps4/vm/ForjaEnvio.cpp -lzstd -o /tmp/prueba && /tmp/prueba
 #include "ForjaEnLinea.h"
 
 #include <algorithm>
@@ -42,6 +42,7 @@ struct Resultado
 	bool entro = false, jugo = false;
 	uint32_t cuadros = 0, suma = 0, esperas = 0, esperado_ms = 0, separadas = 0, frenado_ms = 0;
 	int retraso = 0, motivo = 0, estado = 0, de_quien = -1;
+	double retraso_ms = 0;
 	double fps = 0, peor = 0; // peor: the longest frame, ms
 	uint32_t largos = 0; // frames of more than 25 ms
 };
@@ -59,6 +60,19 @@ static bool MiIp(uint8_t ip[4])
 	const uint8_t a[4] = {127, 0, 0, 1};
 	std::memcpy(ip, a, 4);
 	return true;
+}
+// 642 in the app: the controller as it is when it goes, from the network's thread; now and then there is none, and it's Cuadro's.
+static uint32_t s_vivo = 1;
+static bool Leer(Mando& m)
+{
+	s_vivo ^= s_vivo << 13, s_vivo ^= s_vivo >> 17, s_vivo ^= s_vivo << 5;
+	m.botones = static_cast<uint16_t>(s_vivo >> 9), m.ry = static_cast<uint8_t>(s_vivo >> 4);
+	return s_vivo % 50 != 0;
+}
+static uint32_t Pantalla() // 643 in the app
+{
+	static uint32_t cuadro = 0;
+	return ++cuadro % 400 < 40 ? 400 : 0;
 }
 static int s_quien = 0;
 static bool s_habla = false;
@@ -80,6 +94,9 @@ static Resultado Juega(const Caso& caso, int yo, int codigo_r, int codigo_w)
 	g.esperando = Esperando;
 	g.registro = Registro;
 	Preparar(g);
+	s_vivo = 99991u * static_cast<uint32_t>(yo + 1);
+	g_leer = Leer;
+	g_pantalla = Pantalla;
 	g_red_mala = caso.red;
 	Juego juego;
 	std::strcpy(juego.serie, "SLES-51511");
@@ -204,6 +221,7 @@ static Resultado Juega(const Caso& caso, int yo, int codigo_r, int codigo_w)
 	r.separadas = v.separadas;
 	r.frenado_ms = v.frenado_ms;
 	r.retraso = v.retraso;
+	r.retraso_ms = v.retraso_ms;
 	r.motivo = static_cast<int>(v.motivo);
 	r.estado = static_cast<int>(v.estado);
 	r.de_quien = v.de_quien;
@@ -345,8 +363,8 @@ int main(int argc, char** argv)
 		malos += !bien;
 		std::printf("%s  %s\n", bien ? "BIEN" : "MAL ", caso.nombre);
 		for (size_t i = 0; i < r.size(); i++)
-			std::printf("        %zu: %u cuadros, suma %08x, %.1f FPS, retraso %d, espero %u veces (%u ms), freno %u ms, largos %u (peor %.0f ms), motivo %d\n", i + 1,
-				r[i].cuadros, r[i].suma, r[i].fps, r[i].retraso, r[i].esperas, r[i].esperado_ms, r[i].frenado_ms, r[i].largos, r[i].peor, r[i].motivo);
+			std::printf("        %zu: %u cuadros, suma %08x, %.1f FPS, retraso %d (%.0f ms), espero %u veces (%u ms), freno %u ms, largos %u (peor %.0f ms), motivo %d\n", i + 1,
+				r[i].cuadros, r[i].suma, r[i].fps, r[i].retraso, r[i].retraso_ms, r[i].esperas, r[i].esperado_ms, r[i].frenado_ms, r[i].largos, r[i].peor, r[i].motivo);
 		std::fflush(stdout);
 	}
 	std::printf(malos ? "%d MAL\n" : "TODO BIEN\n", malos);

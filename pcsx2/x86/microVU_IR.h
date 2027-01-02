@@ -250,6 +250,11 @@ struct microMapGPR
 	bool usable;
 };
 
+// 612 in the app, "Carriles en su sitio" (microVU_Forja.inl; /data/ForjaSX2/vm-vu1-carriles-no): an instruction that writes some lanes of a
+// VF works with the cached registers as they are and blends what it writes into the cached copy; with none, the rest of the register comes
+// from memory in the same blend and it stays cached whole, instead of going to memory in pieces (which the next whole load had to wait for).
+extern std::atomic<bool> g_forja_vu1_lanes; // microVU.cpp
+
 class microRegAlloc
 {
 protected:
@@ -289,9 +294,20 @@ protected:
 			}
 		}
 
+		if (ForjaLanes() && !_XYZWss(xyzw)) // 612 in the app: vbroadcastss
+		{
+			static constexpr xImplSimd_2Arg broadcast{SIMDInstructionInfo(0x18).p66().m0f38()};
+			broadcast(reg, ptr32[&getVI(REG_I)]);
+			return;
+		}
 		xMOVSSZX(reg, ptr32[&getVI(REG_I)]);
 		if (!_XYZWss(xyzw))
 			xSHUF.PS(reg, reg, 0);
+	}
+
+	bool ForjaLanes() const // 612 in the app
+	{
+		return index != 0 && !regAllocCOP2 && x86Emitter::use_avx && g_forja_vu1_lanes.load(std::memory_order_relaxed);
 	}
 
 	int findFreeRegRec(int startIdx)
@@ -703,6 +719,108 @@ public:
 		return xAddressReg(x);
 	}
 
+	// 612 in the app, "Carriles en su sitio". The lanes in `mask` (bit 0: x) of `src`, each in its place, become VF `vf`'s (1..32; 0 is
+	// dropped). `src_is_temp`: src is a temporary of this instruction, which can end as the VF's register and is let go here.
+	void ForjaMerge(int vf, const xmm& src, int mask, bool src_is_temp)
+	{
+		counter++;
+		if (vf > 0)
+		{
+			int d = -1;
+			for (int i = 0; i < xmmTotal; i++)
+			{
+				if ((src_is_temp && i == src.Id) || xmmMap[i].VFreg != vf)
+					continue;
+				if (d < 0 && mask != 0xf)
+					d = i;
+				else
+					clearReg(i);
+			}
+			if (d < 0)
+			{
+				d = src.Id;
+				if (!src_is_temp)
+				{
+					d = findFreeReg(vf);
+					writeBackReg(xmm(d));
+				}
+				if (mask != 0xf)
+					xBLEND.PS(xmm(d), src, ForjaVFMem(vf), ~mask & 0xf);
+				else if (d != src.Id)
+					xMOVAPS(xmm(d), src);
+				xmmMap[d] = {vf, 0xf, counter, false, false};
+				return;
+			}
+			if (d != src.Id)
+				xBLEND.PS(xmm(d), xmm(d), src, mask);
+			xmmMap[d].xyzw = 0xf;
+			xmmMap[d].count = counter;
+			xmmMap[d].isZero = false;
+		}
+		if (src_is_temp)
+			clearReg(src.Id);
+	}
+
+	// The same from memory: the lanes in `mask` of the quadword at `from`.
+	void ForjaMergeMem(int vf, const xAddressVoid& from, int mask)
+	{
+		counter++;
+		if (vf <= 0)
+			return;
+		int d = ForjaOnlyCached(vf);
+		if (d < 0)
+		{
+			d = findFreeReg(vf);
+			writeBackReg(xmm(d));
+			xMOVAPS(xmm(d), ForjaVFMem(vf));
+		}
+		xBLEND.PS(xmm(d), xmm(d), ptr128[from], mask);
+		xmmMap[d] = {vf, 0xf, counter, xmmMap[d].isNeeded, false};
+	}
+
+	// One lane of `src` into another lane of `vf`, when `vf` is cached.
+	bool ForjaInsertLane(int vf, const xmm& src, int from, int to)
+	{
+		const int d = ForjaOnlyCached(vf);
+		if (d < 0)
+			return false;
+		xINSERTPS(xmm(d), xmm(d), src, static_cast<u8>((from << 6) | (to << 4)));
+		counter++;
+		xmmMap[d].xyzw = 0xf;
+		xmmMap[d].count = counter;
+		xmmMap[d].isZero = false;
+		return true;
+	}
+
+	bool ForjaNothingCached() const // 613 in the app
+	{
+		for (const microMapXMM& m : xmmMap)
+			if (m.VFreg >= 0)
+				return false;
+		for (const microMapGPR& g : gprMap)
+			if (g.VIreg >= 0)
+				return false;
+		return true;
+	}
+
+	// The register that caches `vf`, about to be written: any other copy of it is forgotten.
+	int ForjaOnlyCached(int vf)
+	{
+		int d = -1;
+		for (int i = 0; i < xmmTotal; i++)
+		{
+			if (xmmMap[i].VFreg != vf)
+				continue;
+			if (d < 0)
+				d = i;
+			else
+				clearReg(i);
+		}
+		return d;
+	}
+
+	xIndirect128 ForjaVFMem(int vf) const { return vf == 32 ? ptr128[&regs().ACC] : ptr128[&getVF(vf)]; }
+
 	void flushCallerSavedRegisters(bool clearNeeded = false)
 	{
 		for (int i = 0; i < xmmTotal; i++)
@@ -939,6 +1057,14 @@ public:
 				}
 				if (mergeRegs == 2) // Clear Current Reg if Merged
 					clearReg(reg);
+				else if (mergeRegs == 1 && clear.VFreg <= 32 && !_XYZWss(clear.xyzw) && ForjaLanes()) // 612 in the app (ForjaMerge)
+				{
+					const int kept = ((clear.xyzw & 1) << 3) | ((clear.xyzw & 2) << 1) | ((clear.xyzw & 4) >> 1) | ((clear.xyzw & 8) >> 3);
+					xBLEND.PS(reg, reg, ForjaVFMem(clear.VFreg), ~kept & 0xf);
+					clear.xyzw = 0xf;
+					clear.count = counter;
+					clear.isZero = false;
+				}
 				else if (mergeRegs == 1) // Write Back Partial Writes if couldn't merge
 					writeBackReg(reg);
 			}

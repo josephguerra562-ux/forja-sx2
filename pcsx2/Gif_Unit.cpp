@@ -6,8 +6,10 @@
 #include "Gif_Unit.h"
 #include "Vif_Dma.h"
 #include "MTVU.h"
+#include "ForjaPunto.h" // 671 in the app
 
 OrbisGifFakeCounts g_orbis_gif_fake; // vk-285-90 (Gif_Unit.h); before gifUnit, whose paths' Reset writes it
+ForjaGifQuieto g_forja_gif_quieto; // 606 in the app (Gif_Unit.h); before gifUnit too
 Gif_Unit gifUnit;
 std::atomic<u32> g_forja_gif_exceeded{0}; // Forja SX2 (compilation 61): Gif_Unit.h, GetGSPacketSize
 std::atomic<bool> g_forja_xgkick_one{false}; // 218 in the app (Gif_Unit.h)
@@ -227,8 +229,28 @@ bool SaveStateBase::gifPathFreeze(u32 path)
 		}
 	}
 	u8* bufferPtr = gifPath.buffer; // Backup current buffer ptr
+	const u32 bufferSize = gifPath.buffSize, bufferLimit = gifPath.buffLimit; // 671 in the app: and how big it is here
 	Freeze(g_orbis_gif_fake.count[path]); // vk-285-90: was gifPath.mtvu.fakePackets (same size and place)
 	FreezeMem(&gifPath, sizeof(gifPath) - sizeof(gifPath.mtvu));
+	if (IsLoading())
+	{
+		Gif_Tag real; // its length is added to places of the buffer
+		real.setTag(reinterpret_cast<u8*>(&gifPath.gifTag.tag));
+		const bool fits = !ForjaPunto::g_cargando ||
+			((!gifPath.gifTag.isValid || (gifPath.gifTag.len == real.len && gifPath.gifTag.nLoop <= real.nLoop)) && gifPath.gifTag.nRegs <= 16 &&
+			gifPath.curSize <= bufferSize && gifPath.curOffset <= gifPath.curSize && gifPath.dmaRewind <= gifPath.curSize &&
+			gifPath.gsPack.offset <= bufferSize && gifPath.gsPack.size <= bufferSize - gifPath.gsPack.offset &&
+			static_cast<u32>(gifPath.state) <= static_cast<u32>(GIF_PATH_IMAGE) && static_cast<u32>(gifPath.idx) == path);
+		gifPath.buffer = bufferPtr;
+		gifPath.buffSize = bufferSize;
+		gifPath.buffLimit = bufferLimit;
+		if (!fits)
+		{
+			gifPath.Reset();
+			m_error = true;
+			return false;
+		}
+	}
 	if (IsSaving() && gifPath.isMTVU() && gifPath.curOffset == gifPath.curSize)
 	{
 		// 585 in the app: with the GS waited for, those bytes are packets already drawn, that nobody reads again (a loaded state goes on after them),
@@ -261,6 +283,7 @@ bool SaveStateBase::gifFreeze()
 	if (!FreezeTag("Gif Unit"))
 		return false;
 
+	g_forja_gif_quieto.is = 0; // 606 in the app
 	Freeze(mtvuMode);
 	Freeze(gifUnit.stat);
 	Freeze(gifUnit.gsSIGNAL);

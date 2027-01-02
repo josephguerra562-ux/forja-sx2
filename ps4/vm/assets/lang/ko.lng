@@ -292,8 +292,41 @@ tr: 변경 사항 있음: X로 삭제
 es: ya está de fábrica
 tr: 이미 공장 설정
 
+es: Crear acceso directo
+tr: 바로가기 만들기
+
+es: Creando el acceso directo...
+tr: 바로가기를 만드는 중...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: 잠시만요: 다른 바로가기를 아직 만드는 중입니다.
+
+es: No se pudo crear el acceso directo: %s
+tr: 바로가기를 만들 수 없습니다: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: Forja SX2를 여세요. 게임이 저절로 시작됩니다.
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: 이 바로가기는 손상되었습니다. 삭제하고 Forja SX2에서 다시 만드세요.
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: 바로가기를 만들었습니다. PS4가 설치 중이며 홈 화면에 나타납니다.
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: 바로가기가 /data/pkg에 있습니다. Forja를 닫고 업데이트처럼 GoldHEN으로 설치하세요.
+
+es: Abriendo %s...
+tr: %s 여는 중...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s 게임이 PS4에 없습니다. 삭제했다면 바로가기도 삭제하세요.
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: 여러 언어가 있는 게임용입니다. 바뀌지 않으면 언어가 하나뿐이거나 게임 메뉴에서 선택합니다
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: 130 %를 넘기는 것은 모드와 자작 프로그램용입니다. PS4가 훨씬 많이 일해서 게임이 느려질 수 있습니다
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: 이 게임의 무거운 장면에서 PS2 CPU를 어디까지 낮출 수 있는지
@@ -514,8 +547,8 @@ tr: 준비 완료
 es: No tiene el juego
 tr: 게임이 없음
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: 모든 콘솔에서 게임이 열립니다. 메모리 카드 없이 합니다
+es: El juego se abre en todas las consolas
+tr: 모든 콘솔에서 게임이 열립니다
 
 es: Conexión buena: %d ms
 tr: 연결 좋음: %d ms
@@ -694,14 +727,44 @@ tr: PS2 DVD
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: 디스크를 PS4에 복사하는 중입니다. 라이브러리를 계속 써도 됩니다.
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □로 복사를 취소합니다. 끝날 때까지 디스크를 빼지 마세요.
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: 디스크를 감지했습니다. X로 플레이 · □로 PS4에 복사.
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: DVD를 넣고 세모 버튼을 눌러 새로 고치세요.
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: 끝날 때까지 디스크를 꺼내지 마세요. 중단되면 복사는 멈춘 곳부터 계속됩니다.
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: PS2 DVD를 넣으세요: 자동으로 감지됩니다.
+
+es: No hay disco
+tr: 디스크 없음
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: 드라이브가 디스크를 준비 중입니다: 30초쯤 걸릴 수 있습니다.
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X: 디스크로 플레이 · □: %u %%부터 복사 계속
+
+es: Terminando la copia...
+tr: 복사를 끝내는 중...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: 드라이브가 디스크를 읽으면 복사가 자동으로 시작됩니다.
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: 공간이 부족합니다: 이 디스크는 %.1f GB이고 PS4의 남은 공간은 %.1f GB입니다.
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: 디스크를 꺼냈습니다. 다시 넣고 □를 누르세요: 복사는 %u %%부터 계속됩니다.
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: 드라이브가 이 디스크를 더 읽을 수 없습니다. 닦은 뒤 □를 누르세요: 복사는 %u %%부터 계속됩니다.
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: %s 복사 중: 읽지 못한 부분을 다시 시도 중, %u 섹터 남음 · □ 지금 끝내기
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: %s 복사 중: %u %% · 여기는 디스크에 흠집이 있습니다: 건너뛰고 마지막에 다시 시도 · □ 취소
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: 한 번 복사하면 디스크가 사본을 엽니다: 더 빠르고 드라이브 소음도 없습니다.
@@ -796,14 +859,8 @@ tr:  표지 다운로드 중...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: 이 게임이 공장 설정으로 돌아갔습니다.
 
-es: Cancelando la copia...
-tr: 복사를 취소하는 중...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: 이 디스크는 이미 PS4에 복사되어 있습니다. X로 사본을 플레이하세요.
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: 세모 버튼으로 디스크를 읽은 뒤 □로 복사하세요.
 
 es: Quitado de favoritos.
 tr: 즐겨찾기에서 뺐습니다.
@@ -1093,6 +1150,9 @@ tr: 화면에 보이는 그림의 모양. 이 게임에 저장됩니다
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: FPS, 속도, 처리 시간 표시 또는 숨기기
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: 130 %를 넘기는 것은 모드와 자작 프로그램용입니다. PS4가 훨씬 많이 일해서 게임이 느려질 수 있습니다. 그러면 100 %로 되돌리세요
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: %가 낮을수록 PS4의 FPS가 높아집니다 (게임 프레임이 빠질 수 있음). 이 게임에 저장됩니다
 
@@ -1297,6 +1357,36 @@ tr: 메모리
 es: De memoria, parte %u de %u
 tr: 메모리 %u / %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: 다운로드한 치트:  %u, 하지만 게임의 다른 버전용
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: 치트 다운로드:  이 게임의 내 버전용이 없습니다
+
+es: Bajar otra vez los trucos de este juego
+tr: 이 게임의 치트 다시 다운로드
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: 다른 나라 버전용입니다. 내 버전에서는 대부분 아무 효과가 없고 게임이 멈출 수 있습니다. 내 버전용 코드를 찾으면 아래 줄에 쓰세요.
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: 다른 나라 버전용만 있고 내 버전에서는 사용할 수 없습니다. 내 버전용 코드를 찾으면 아래 줄에 쓰세요.
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: 전에 다운로드한 치트는 다른 버전용이라 효과가 없을 수 있습니다. X: Forja가 지금 내 버전용을 찾습니다.
+
+es: Todos los que no tienen nombre
+tr: 이름이 없는 모든 치트
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: 다른 나라 버전용: 내 버전에서는 효과가 없거나 게임이 멈출 수 있습니다
+
+es: De otra versión
+tr: 다른 버전용
+
+es: De otra versión, parte %u de %u
+tr: 다른 버전용, %u / %u
+
 es: Filtro VU1:  sin datos todavía
 tr: VU1 필터:  아직 데이터 없음
 
@@ -1378,17 +1468,29 @@ tr: : 그리지 않음. X로 되돌리고, 네모로 전부 되돌림
 es: . X lo apaga: mira qué deja de verse
 tr: . X로 끄기: 무엇이 사라지는지 보세요
 
-es: Sí, precargadas
-tr: 예, 미리 불러옴
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: 텍스처 팩은 PS2 게임에만 쓸 수 있습니다
 
-es: Texturas HD:  < %s >
-tr: HD 텍스처:  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: 이 게임용 팩이 없습니다. FTP로 /data/ForjaSX2/textures/%s/replacements 에 복사하고 이 메뉴를 다시 여세요
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: 팩을 찾았습니다 (textures/%s/replacements). 미리 불러오면 끊김이 없지만 메모리를 더 씁니다
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: %s 폴더는 있지만 이미지 %u개 중 쓸 수 있는 것이 없습니다. PCSX2용 팩의 PNG나 DDS여야 하고 원래 이름 그대로여야 합니다
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: 팩 없음: FTP로 /data/ForjaSX2/textures/%s/replacements에 복사하세요
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: 이미지 %u개를 textures/%s 에서 찾았습니다. X로 적용. 메모리를 쓰고 FPS가 떨어질 수 있습니다
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: 팩이 PS4 메모리에 다 들어가지 않습니다. 이미지 %u개는 원래 게임 그대로입니다. 더 가벼운 팩을 써 보세요
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: 이미지 %u개를 찾았고 %u개를 사용 중입니다. 게임이 처음 쓸 때 하나씩 들어갑니다
+
+es: Paquete de texturas:  < %s >
+tr: 텍스처 팩:  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: 텍스처 팩이 메모리에 다 들어가지 않습니다. 일부는 원래 게임 그대로입니다
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: 추천 설정:  GitHub에서 찾는 중...
@@ -1462,6 +1564,30 @@ tr: 텍스처 필터:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: 부드럽게는 픽셀을 줄이지만 흐려 보일 수 있습니다. 보통은 PS2와 같습니다. 이 게임에 저장됩니다
 
+es: Líneas finas
+tr: 얇은 선
+
+es: Rejilla
+tr: 그리드
+
+es: Tubo de tele
+tr: 브라운관
+
+es: Bordes limpios
+tr: 깨끗한 윤곽
+
+es: Filtro de pantalla:  < %s >
+tr: 화면 필터:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: 옛날 TV처럼 색 그리드가 보입니다. PS4에 가장 부담이 큽니다. 게임이 느려지면 얇은 선을 사용하세요
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: AMD 방식(FSR)으로 화면을 확대합니다. 윤곽이 더 깨끗합니다. PS4에 조금 부담이 됩니다. 이 게임에 저장됩니다
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: 화면을 옛날 TV처럼 보이게 합니다. 조금 어두워지므로 밝기로 조정하세요. 이 게임에 저장됩니다
+
 es: Público por software:  este juego no lo usa
 tr: 소프트웨어 관중:  이 게임은 사용하지 않음
 
@@ -1503,6 +1629,21 @@ tr: 이 PS4의 플레이어:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: 지원하는 게임을 여기서 3명이나 4명이 하려면 각자 자신의 컨트롤러와 사용자, 또는 게스트로 로그인합니다. 자동은 게임을 열 때 컨트롤러가 3개 있으면 켜집니다. 게임을 다시 시작해야 적용됩니다
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: 확장 메모리 (128 MB):  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: 지금은 PS4에 남은 메모리가 부족해서 게임이 32 MB 그대로 돌아갑니다. Forja를 닫았다가 다시 열고 시도해 보세요
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: 게임을 다시 시작하면 적용됩니다. 메모리 카드 저장은 그대로이고, 바꾸기 전의 상태 저장은 열리지 않습니다
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: 켜져 있습니다. 이렇게 저장한 상태는 켜져 있을 때만 열립니다
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: 이것이 필요한 모드 전용입니다. PS2 메모리가 32에서 128 MB로 늘어납니다. 일반 게임에는 소용없고 PS4 메모리를 약 400 MB 더 씁니다
 
 es: %u de %u  ·  %u puntos
 tr: %u / %u  ·  %u점
@@ -1858,14 +1999,191 @@ tr: 메모리 카드가 없습니다. 지금 플레이한 내용은 저장되지
 es: Esperando a %s... Círculo para salir
 tr: %s 기다리는 중... 동그라미로 나가기
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: %s 님을 기다리는 중. L3+R3: 이 사람 없이 계속하기
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s 님이 방에 들어왔습니다. L3+R3로 시작
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s 님이 메뉴를 열었습니다. L3+R3: 방에서 나가 혼자 계속하기
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s 님이 들어와 방이 다 찼습니다. L3+R3로 시작
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: %s 님을 기다리는 중. L3+R3: 방에서 나가 혼자 계속하기
+es: %s salió de tu sala
+tr: %s 님이 방에서 나갔습니다
+
+es: Jugar en línea este juego
+tr: 이 게임을 온라인으로 하기
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X: 방을 만들거나 친구 방에 들어갑니다. 각자 자기 PS4로 합니다. 기다리는 동안 계속 플레이할 수 있습니다
+
+es: Tu sala en línea:  %d de %d
+tr: 내 온라인 방:  %d / %d
+
+es: X: ver quién está y empezar
+tr: X: 누가 있는지 보고 시작하기
+
+es: Esa sala ya no está en la lista
+tr: 그 방은 이제 목록에 없습니다
+
+es: Este juego es para un solo jugador
+tr: 이 게임은 1인용입니다
+
+es: Crear una sala con código
+tr: 코드로 들어오는 방 만들기
+
+es: Crear una sala abierta para todos
+tr: 모두에게 공개된 방 만들기
+
+es: Entrar en la sala de un amigo
+tr: 친구 방에 들어가기
+
+es: Escribes su código. Este juego se cierra
+tr: 친구의 코드를 입력합니다. 이 게임은 닫힙니다
+
+es: ¿Empezar la partida?
+tr: 게임을 시작할까요?
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: 게임이 닫히고 모두 처음부터 시작합니다. 저장하지 않은 내용은 사라집니다
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: 이 게임은 닫힙니다. 저장하지 않은 내용은 사라집니다
+
+es: Escribir el código
+tr: 코드 입력하기
+
+es: Se juega sin memory card
+tr: 메모리 카드 없이 합니다
+
+es: El que te pasó quien creó la sala
+tr: 방을 만든 사람이 알려 준 코드
+
+es: Cerrar la sala
+tr: 방 닫기
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: 들어온 사람은 나가고, 나는 내 게임을 계속합니다
+
+es: Seguir jugando mientras llegan
+tr: 기다리는 동안 계속 플레이하기
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: 방은 계속 열려 있습니다. 누가 들어오면 알려 줍니다
+
+es: EL JUEGO SIGUE
+tr: 게임은 계속됩니다
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: 온라인에서는 상태 저장, 치트, CPU, 재시작이 없습니다. 내 PS4의 게임만 바뀌기 때문입니다
+
+es: Seguir sin %s
+tr: %s 님 없이 계속하기
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X: 그 사람은 방에서 나가고 나머지는 계속합니다
+
+es: Dejar la sala y seguir solo
+tr: 방에서 나가 혼자 계속하기
+
+es: X otra vez para salir de la sala
+tr: 방에서 나가려면 X를 한 번 더
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s 님이 게임을 여는 중... 동그라미로 나가기
+
+es: Seguir la partida
+tr: 게임 이어 하기
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: 그 게임에서 연결이 끊겼습니다. X: 게임이 열리고 다른 사람들이 있는 지점으로 바로 들어갑니다
+
+es: Volver a la partida
+tr: 게임으로 돌아가기
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X: 방을 다시 만들고, 모두 당신의 메모리 카드로 멈춘 곳에서 이어 합니다. 코드를 알려 주세요
+
+es: Círculo para salir
+tr: ○ 버튼으로 나가기
+
+es: Círculo para seguir sin esperar
+tr: ○ 버튼으로 기다리지 않고 계속
+
+es: El juego de esa partida no está en la biblioteca
+tr: 그 게임이 라이브러리에 없습니다
+
+es: Esa partida ya terminó
+tr: 그 게임은 이미 끝났습니다
+
+es: Guardando la partida en línea...
+tr: 온라인 게임을 저장하는 중...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: 방이 응답하지 않습니다. 친구들이 아직 플레이 중이라면 잠시 후 다시 시도하세요
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: 다시 합류하려면: L3+R3 > 게임으로 돌아가기
+
+es: Poniendo la partida igual en todas las consolas
+tr: 모든 콘솔의 게임을 똑같이 맞추는 중
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: 메뉴를 닫아도 됩니다. 게임은 계속되고, 응답이 오면 바로 합류합니다
+
+es: Seguir
+tr: 이어 하기
+
+es: Todos la cargan y siguen desde ahí
+tr: 모두 그것을 불러와 거기서부터 이어 합니다
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X: 방에 다시 들어가 다른 사람들이 있는 지점에서 이어 합니다
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X: 계속 플레이하고, 그 사람은 언제든 돌아올 수 있습니다
+
+es: %s está volviendo a la partida: %d %%
+tr: %s 님이 게임으로 돌아오는 중: %d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: %s 님의 연결이 끊겼습니다. 다시 들어올 수 있습니다
+
+es: %s volvió a la partida
+tr: %s 님이 게임으로 돌아왔습니다
+
+es: Con %s
+tr: %s 님과 함께
+
+es: Donde la dejaron el %s
+tr: %s에 멈춘 곳
+
+es: Seguir la partida del %s con %s
+tr: %s 게임 이어 하기 (%s 님과)
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: %s 님과의 게임이 끊겼습니다. 돌아가려면: 온라인 > 게임으로 돌아가기
+
+es: Volviendo a la partida: %d %%
+tr: 게임으로 돌아가는 중: %d %%
+
+es: %s y %s
+tr: %s, %s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: 게임이 저장하는 동안 Forja가 종료되었습니다. 메모리 카드에는 이전 저장이 있고, 마지막 저장은 세이브 가져오기에 따로 보관했습니다
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: 방이 다시 열렸습니다. 라이브러리로 나가서 온라인 > 게임으로 돌아가기를 선택하세요
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s 님이 메뉴를 열었습니다. 닫으면 게임이 계속됩니다
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: %s 님을 기다리는 중. 돌아오지 않으면 메뉴(L3+R3)에서 기다리지 않고 계속할 수 있습니다
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: 방의 게임을 열지 못했습니다. 방을 다시 만드세요
+
+es: Abriendo la partida en línea...
+tr: 온라인 게임을 여는 중...
 
 es: Prueba automática: paso %d de %d
 tr: 자동 테스트: %d / %d 단계
@@ -1911,6 +2229,33 @@ tr: 어디서 보이는지:  < 선택 안 함 >
 
 es: Dónde se ve:  < %s >
 tr: 어디서 보이는지:  < %s >
+
+es: No responde
+tr: 반응이 없음
+
+es: Se mueve solo
+tr: 저절로 움직임
+
+es: Los botones están cambiados
+tr: 버튼이 바뀜
+
+es: Responde tarde
+tr: 반응이 늦음
+
+es: No vibra
+tr: 진동이 없음
+
+es: El segundo mando no funciona
+tr: 두 번째 컨트롤러가 안 됨
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: 컨트롤러 증상:  < 선택 안 함 >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: 왼쪽/오른쪽: 컨트롤러에서 느낀 문제. 측정으로는 알 수 없어 보고서와 함께 전송됩니다
+
+es: Qué le pasa al mando:  < %s >
+tr: 컨트롤러 증상:  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: 왼쪽/오른쪽: 문제가 화면 어디에서, 어떤 순간에 보이는지. 당신만 볼 수 있는 것: 보고서와 함께 보냅니다
@@ -2013,9 +2358,6 @@ tr: /data/ForjaSX2/roms에 사본을 만들 수 없습니다 (오류 %d).
 
 es: Copia cancelada. No quedó nada a medias.
 tr: 복사를 취소했습니다. 반쯤 된 파일은 남지 않았습니다.
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: 디스크를 뺐거나 드라이브가 읽지 못했습니다: 반쯤 된 사본은 지웠습니다.
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: PS4에 공간이 없습니다: %llu GB가 비어 있어야 합니다. 반쯤 된 사본은 지웠습니다.
@@ -2308,6 +2650,27 @@ tr: 컨트롤러 버튼:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: 이 게임에서 각 버튼의 기능을 고릅니다. 예: X를 동그라미로
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: 십자키와 왼쪽 스틱 바꾸기:  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: 예: 십자키는 왼쪽 스틱처럼, 스틱은 십자키처럼 움직입니다. 이 게임에 저장됩니다. 모든 게임: 라이브러리 > 에뮬레이터 설정
+
+es: Vibración:  < %s >
+tr: 진동:  < %s >
+
+es: Vibración:  < %d %% >
+tr: 진동:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: 게임이 요청하면 컨트롤러가 진동합니다. 진동하지 않으면 게임 옵션과 PS4 컨트롤러 설정을 확인하세요. 이 게임에 저장됩니다
+
+es: Vibración del mando
+tr: 컨트롤러 진동
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: 모든 게임에서 게임이 요청할 때 컨트롤러가 진동하는 세기. 한 게임만: 플레이 중 L3+R3
+
 es: Brillo:  < %d %% >
 tr: 밝기:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: 공개 방
 es: Tu nombre en línea
 tr: 온라인 이름
 
+es: Cruceta y palanca cambiadas
+tr: 십자키와 왼쪽 스틱 바꾸기
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: 다른 사람이 모두에게 연 방: 필요한 게임, 남은 인원, 들어갈 수 있는지 보여 줍니다. X로 코드 없이 들어갑니다
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: 모르는 사람에게 보이는 이름입니다. 공개 방에서는 PS4 사용자 이름이 보이지 않습니다. X로 변경
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: 모든 게임에서 십자키는 왼쪽 스틱처럼, 스틱은 십자키처럼 움직입니다. 한 게임만 바꾸려면 게임 중에 L3+R3
 
 es: Ver la lista
 tr: 목록 보기
@@ -2490,3 +2859,423 @@ tr: 방을 만든 사람이 내보냈습니다.
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: 방에서 나왔습니다: 게임이 있어야 합니다.
+
+es: Tu contraseña (se ve al escribir)
+tr: 비밀번호 (입력할 때 보임)
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: 이메일이 아니라 RetroAchievements 사용자 이름을 입력하세요
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: PS4의 날짜가 맞지 않습니다. 설정 > 날짜 및 시간에서 고친 다음 다시 시도하세요
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: 시도가 너무 많습니다. 1분 기다린 다음 다시 시도하세요
+
+es: Ver la contraseña al escribirla
+tr: 입력할 때 비밀번호 보기
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: 아니요이면 점으로 보입니다. 대문자와 기호를 확인하려면 예로 하세요
+
+es: Sin memory card
+tr: 메모리 카드 없음
+
+es: La tuya
+tr: 내 것
+
+es: La de %s
+tr: %s 님의 것
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: 내 메모리 카드를 쓸 수 없어 없이 합니다. X를 누르면 다시 시도합니다
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: 호스트의 세이브로 합니다. 내 카드는 바뀌지 않습니다
+
+es: Nadie carga ni guarda partidas
+tr: 아무도 불러오거나 저장할 수 없습니다
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: 모두 내 세이브로 하고, 저장한 내용도 여기에 남습니다. X를 누르면 메모리 카드 없이 합니다
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: 아무도 불러오거나 저장할 수 없습니다. X를 누르면 내 것을 씁니다
+
+es: El juego se abre en cuanto todos la tengan
+tr: 모두 받으면 게임이 열립니다
+
+es: Pasando tu memory card a las otras consolas...
+tr: 내 메모리 카드를 다른 콘솔로 보내는 중...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: %s 님의 메모리 카드를 받는 중: %d %%
+
+es: Memory cards de jugar en línea
+tr: 온라인 플레이의 메모리 카드
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: 들어갔던 방의 것입니다. 세이브를 내 카드로 옮길 수 있습니다
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: 메모리 카드가 모든 콘솔에서 같지 않습니다. 방을 새로 만들고 다시 해 보세요.
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: 저장한 내용은 계속 내 메모리 카드에 들어갑니다.
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: 저장한 내용은 따로 둔 복사본에 남습니다. 세이브 가져오기에서 볼 수 있습니다.
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: 온라인에서 저장한 내용이 아직 내 메모리 카드에 없습니다. PS4의 공간을 비우고 Forja를 다시 여세요
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: 하는 동안 내 메모리 카드가 바뀌었습니다. 온라인에서 저장한 내용은 따로 두었으며 세이브 가져오기에 있습니다
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: 내가 만든 방입니다. 나가면 모두 끝납니다.
+
+es: Los demás siguen sin ti.
+tr: 나머지는 계속합니다.
+
+es: Todos juegan con tu memory card
+tr: 모두 내 메모리 카드로 합니다
+
+es: No queda nadie en la sala
+tr: 방에 아무도 남아 있지 않습니다
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: 내 게임을 다른 사람에게 보내는 중: %d %%. 동그라미로 나가기
+
+es: Avisos de salas nuevas
+tr: 새 방 알림
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: 가지고 있는 게임의 방을 누가 열면 라이브러리나 게임 중에 알려 줍니다. Forja를 닫으면 오지 않습니다
+
+es: %s abrió una sala de %s
+tr: %s 님이 %s 방을 열었습니다
+
+es: Abrieron %d salas de juegos que tienes
+tr: 가지고 있는 게임의 방이 %d개 열렸습니다
+
+es: L3+R3 para ver la lista
+tr: L3+R3로 목록 보기
+
+es: Entra en En línea > Salas abiertas
+tr: 온라인 > 공개 방으로 가세요
+
+es: Salas abiertas para ti:  %d
+tr: 들어갈 수 있는 공개 방:  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X: 라이브러리에서 보고 들어가기
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: 게임이 닫히고 저장하지 않은 것은 사라집니다. X를 다시 누르면 목록으로
+
+es: Buscando la sala...
+tr: 방을 찾는 중...
+
+es: No se encontró la sala
+tr: 방을 찾을 수 없음
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: 그런 코드가 없거나 방이 이미 닫혔습니다. 글자를 확인하세요
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: 짧은 코드를 찾지 못했습니다. 친구의 방에 나오는 긴 코드를 물어보세요
+
+es: Pidiendo el código...
+tr: 코드를 받는 중...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: 지금은 짧은 코드가 없습니다: 이것을 알려 주세요, 똑같이 됩니다
+
+es: Código largo
+tr: 긴 코드
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: 똑같이 됩니다: 짧은 코드가 안 되면 이것을 알려 주세요
+
+es: Entrar en la sala de %s
+tr: %s 님의 방에 들어가기
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: 게임이 닫히고 저장하지 않은 내용은 사라집니다. X를 한 번 더 누르면 들어갑니다
+
+es: Volver a oír su voz
+tr: 이 사람의 목소리 다시 듣기
+
+es: No oír su voz
+tr: 이 사람의 목소리 듣지 않기
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: 상대는 방에 남습니다. 내가 듣는 소리만 바뀝니다
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: 이제 누구나 들어올 수 있어 마이크를 껐습니다
+
+es: X para sacar o silenciar a esta persona
+tr: X를 누르면 이 사람을 내보내거나 음소거
+
+es: X para volver a oír su voz
+tr: X를 누르면 목소리를 다시 듣기
+
+es: X para no oír su voz
+tr: X를 누르면 목소리를 듣지 않기
+
+es: Silenciado
+tr: 음소거됨
+
+es: Hablando
+tr: 말하는 중
+
+es: Micrófono
+tr: 마이크
+
+es: Volumen de las voces
+tr: 목소리 음량
+
+es: Sin micrófono
+tr: 마이크 없음
+
+es: Con micrófono
+tr: 마이크 켜짐
+
+es: No se pudo
+tr: 실패
+
+es: Sí, pero no hay ninguno
+tr: 예, 하지만 연결된 것이 없음
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: 꺼짐: 공개 방에서는 모르는 사람도 내 목소리를 듣습니다
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: 켜면 방에 있는 사람과 말할 수 있습니다. 헤드폰을 쓰면 더 좋습니다
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: PS4에서 마이크를 사용할 수 없습니다 (%08X). 다른 사람의 말은 들립니다
+
+es: Conecta al mando unos audífonos con micrófono
+tr: 마이크가 있는 헤드폰을 컨트롤러에 연결하세요
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: 인터넷이나 PS4가 따라가지 못해 목소리를 잠시 멈춥니다
+
+es: PRENDIDO: te oye gente que no conoces
+tr: 켜짐: 모르는 사람이 내 목소리를 듣습니다
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: 켜짐: 방에 있는 사람이 내 목소리를 듣습니다. 헤드폰을 쓰면 울림이 없습니다
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: 다른 사람의 목소리 크기입니다. 게임 소리는 바뀌지 않습니다
+
+es: Recibiendo la partida de %s: %d %%
+tr: %s 님의 게임을 받는 중: %d %%
+
+es: La partida empieza
+tr: 게임 시작 위치
+
+es: Desde donde vas
+tr: 지금 하던 곳부터
+
+es: Desde el principio
+tr: 처음부터
+
+es: Desde donde va %s
+tr: %s 님이 하던 곳부터
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: 모두에게 열린 방에서는 항상 처음부터 시작합니다
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: 모두가 지금 하던 곳부터 이어서 합니다. X: 처음부터 시작
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: 모든 콘솔에서 게임이 처음부터 시작됩니다. X: 지금 하던 곳부터 계속
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: 내 PS4가 상대의 게임을 불러옵니다. 코드를 준 사람을 아는 경우에만 계속하세요
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: 게임을 닫고 모든 콘솔에서 지금 하던 곳부터 엽니다. 먼저 내 게임을 보내야 해서 1분쯤 걸릴 수 있습니다
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: 확장 메모리(128 MB)에서는 하던 곳부터 이어서 할 수 없습니다. 처음부터를 선택하세요
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: 하던 곳부터 이어서 할 수 없었습니다. 방을 새로 만들고 처음부터 시작하세요.
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: 지금 이 순간에는 할 수 없습니다. 1초 정도 더 플레이한 뒤 다시 시도하세요
+
+es: BIOS para jugar
+tr: 플레이용 BIOS
+
+es: BIOS de tus salas
+tr: 내 방의 BIOS
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: 게임을 여는 PS2입니다. 저장한 게임은 어느 것으로도 쓸 수 있습니다
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: 내가 만드는 방에서 쓰는 BIOS: 들어오는 사람 모두 같은 것이 필요합니다. 다른 사람의 방에서는 Forja가 알아서 맞춥니다
+
+es: La de jugar
+tr: 플레이용과 같음
+
+es: Preguntar
+tr: 물어보기
+
+es: ¿Con qué BIOS juegan?
+tr: 어떤 BIOS로 할까요?
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: 들어오는 사람 모두 같은 것이 필요합니다. 묻지 않게 하려면: 온라인, 내 방의 BIOS
+
+es: Tiempo de la PS2
+tr: PS2 시간
+
+es: ¡Mejor marca!
+tr: 신기록!
+
+es: Final
+tr: 완주
+
+es: Tramo %u de %u
+tr: 구간 %u / %u
+
+es: Tramo %u
+tr: 구간 %u
+
+es: Mejor marca
+tr: 최고 기록
+
+es: Suma de mejores tramos
+tr: 최고 구간 합계
+
+es: Velocidad
+tr: 속도
+
+es: Abre el juego de nuevo para empezar limpio
+tr: 게임을 다시 열어 새로 시작하세요
+
+es: Se cargó un estado
+tr: 상태를 불러왔습니다
+
+es: Trucos o parches
+tr: 치트 또는 패치
+
+es: CPU distinta de la PS2
+tr: CPU가 PS2와 다름
+
+es: Cuadros saltados o generados
+tr: 프레임 건너뜀 또는 생성
+
+es: Ritmo distinto de la PS2
+tr: 속도가 PS2와 다름
+
+es: El juego se reinició
+tr: 게임이 다시 시작됨
+
+es: Bajó de velocidad
+tr: 속도가 떨어졌음
+
+es: MODO SPEEDRUN
+tr: 스피드런 모드
+
+es: CRONÓMETRO
+tr: 타이머
+
+es: Intento %u
+tr: %u번째 시도
+
+es: Cronómetro:  < %s >
+tr: 타이머:  < %s >
+
+es: Modo speedrun
+tr: 스피드런 모드
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: 게임 위에 타이머를 표시합니다. 구간과 최고 기록 포함. 이 게임에 저장됩니다
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: 실제 시간과 PS2 시간을 잽니다. 게임 설정은 그대로입니다
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: PS2처럼 실행됩니다. 치트, 상태 불러오기, 가속이 없습니다. 게임을 닫고 다시 열어 새로 시작하세요
+
+es: Botones del cronómetro:  < %s >
+tr: 타이머 버튼:  < %s >
+
+es: L3 y figuras
+tr: L3와 도형 버튼
+
+es: R3 y cruceta
+tr: R3와 방향키
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: L3를 누른 채: ×는 시작과 구간, △는 종료, □는 취소, ○ 1초는 초기화
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: R3를 누른 채: 오른쪽은 시작과 구간, 위는 종료, 왼쪽은 취소, 아래 1초는 초기화
+
+es: ¿Borrar la mejor marca?
+tr: 최고 기록을 지울까요?
+
+es: Mejor marca:  %s
+tr: 최고 기록:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: ×를 다시 누르면 구간과 함께 지워집니다. 복구할 수 없습니다
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: 시도: %u. ×로 지우고 처음부터 시작합니다
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: 스피드런 모드에서는 바꿀 수 없습니다. 타이머에서 바꾸세요
+
+es: Tele suave
+tr: 부드러운 TV
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: 옛날 TV처럼 보입니다. 화면이 어두워지지 않고 부담도 거의 없습니다. 이 게임에 저장됩니다
+
+es: Lugar del cronómetro:  < %s >
+tr: 타이머 위치:  < %s >
+
+es: Arriba a la derecha
+tr: 오른쪽 위
+
+es: Arriba a la izquierda
+tr: 왼쪽 위
+
+es: Abajo a la derecha
+tr: 오른쪽 아래
+
+es: Abajo a la izquierda
+tr: 왼쪽 아래
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: 게임에서 봐야 할 부분을 가리지 않는 곳에 두세요
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: 이것을 바꾸기 전에 타이머를 초기화하세요
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: 최고 기록을 저장하지 못했습니다. PS4의 공간을 확보하세요
+
+es: Mejor marca (con avisos)
+tr: 최고 기록 (경고 있음)
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: 경고가 있었습니다. 더 오래 걸려도 깨끗한 기록이 대신합니다. X로 삭제
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: 네모: 이전 설정이 더 나았다면 되돌립니다. X: 추천 설정을 GitHub에서 다시 받기
+
+es: Vuelven los ajustes que tenías antes
+tr: 이전 설정으로 되돌렸습니다

@@ -98,4 +98,31 @@ namespace ForjaBotones
 		}
 		return out;
 	}
+
+	// 627 in the app (asked for by the players, 2026-12-31): the d-pad and the left stick in each other's place, for the games that only move with one of them
+	// ([Forja] CrucetaPalanca in a game's file, cruceta_palanca in ajustes.ini for all). After the buttons' map: what the game would get.
+	// Stick: 0-255 in each axis, 128 the centre, up and left are the low ones, as the controller gives it.
+	struct Direcciones
+	{
+		bool arriba, abajo, izquierda, derecha;
+		std::uint8_t x, y;
+	};
+	inline Direcciones Intercambiar(const Direcciones& in)
+	{
+		Direcciones out{};
+		// The d-pad pushes the stick all the way. Two opposite ones at once (worn out, or a keyboard) are none.
+		out.x = in.izquierda == in.derecha ? 128 : in.izquierda ? 0 : 255;
+		out.y = in.arriba == in.abajo ? 128 : in.arriba ? 0 : 255;
+		// The stick is a d-pad from half of its travel, in eight directions of the same width: each axis counts from 22.5 degrees off the other.
+		const int dx = in.x - 128, dy = in.y - 128, all = dx * dx + dy * dy;
+		if (all >= 64 * 64)
+		{
+			const bool across = dx * dx * 1000 >= all * 146, along = dy * dy * 1000 >= all * 146; // the square of the sine of 22.5: 0.1464
+			out.izquierda = across && dx < 0;
+			out.derecha = across && dx > 0;
+			out.arriba = along && dy < 0;
+			out.abajo = along && dy > 0;
+		}
+		return out;
+	}
 } // namespace ForjaBotones

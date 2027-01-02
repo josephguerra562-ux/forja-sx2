@@ -516,6 +516,16 @@ namespace ForjaGameProfile
 		std::string buttons;
 		int brightness = 100;
 		Origin buttons_origin = Origin::Global, brightness_origin = Origin::Global;
+		// 627 in the app. [Forja] CrucetaPalanca: the d-pad and the left stick in each other's place: 1 yes, 0 no, -1 not set (ajustes.ini's).
+		int dpad_stick = -1;
+		Origin dpad_stick_origin = Origin::Global;
+		// 695 in the app. [Forja] Vibracion: how much the controller vibrates (ForjaVibracion.h: 0 no, 1 to 3: 50, 100, 150 %); -1 not set (ajustes.ini's).
+		int vibration = -1;
+		Origin vibration_origin = Origin::Global;
+		// 723 in the app. [Forja] Crono: the speedrun timer (ForjaCrono.h: 0 no, 1 yes, 2 speedrun mode), CronoBotones, which buttons it has, and
+		// CronoLugar, its corner.
+		int timer = 0, timer_buttons = 0, timer_place = 0;
+		Origin timer_origin = Origin::Global, timer_buttons_origin = Origin::Global, timer_place_origin = Origin::Global;
 		Origin multitap_origin = Origin::Global, multitap_port_origin = Origin::Global, fake_pads_origin = Origin::Global;
 		Origin video_gentle_origin = Origin::Global, video_smooth_origin = Origin::Global;
 		// [Forja] DiscoSinEsperas (compilation 130): no standing still for the console's disc: 0 off, 1 on, -1 not set (off).
@@ -530,6 +540,7 @@ namespace ForjaGameProfile
 		// rows: hidden, a value saved by an older version would stay out of reach.
 		// [Forja] ModoSeguro: 0 no; 1 partial, without the three that change how the game's code and disc are emulated (RevisionRapida,
 		// CpuSinTirones, DiscoSinEsperas); 2 total, without all ten (and VMManager.cpp takes back the VU1's clamp and the repeated refreshes).
+		// 622 in the app: 1 and 2 also read the disc at the PS2's own speed (VMManager.cpp).
 		int safe_mode = 0;
 		Origin safe_mode_origin = Origin::Global;
 		// The lab's file: read at all; [Forja] MostrarFilas = 1; [Forja] Guardian = 0 (main.cpp, ForjaGuardStart).
@@ -875,6 +886,24 @@ namespace ForjaGameProfile
 		read_int("Brillo", &v.brightness, &v.brightness_origin); // 579 in the app
 		if (own_there && v.brightness_origin != Origin::Lab && player.GetIntValue("Forja", "Brillo", &v.brightness)) // 589
 			v.brightness_origin = Origin::Player;
+		read_int("CrucetaPalanca", &v.dpad_stick, &v.dpad_stick_origin); // 627 in the app
+		if (own_there && v.dpad_stick_origin != Origin::Lab && player.GetIntValue("Forja", "CrucetaPalanca", &v.dpad_stick)) // as the buttons
+			v.dpad_stick_origin = Origin::Player;
+		read_int("Vibracion", &v.vibration, &v.vibration_origin); // 695 in the app
+		if (own_there && v.vibration_origin != Origin::Lab && player.GetIntValue("Forja", "Vibracion", &v.vibration))
+			v.vibration_origin = Origin::Player;
+		read_int("Crono", &v.timer, &v.timer_origin); // 723 in the app
+		if (own_there && v.timer_origin != Origin::Lab && player.GetIntValue("Forja", "Crono", &v.timer))
+			v.timer_origin = Origin::Player;
+		read_int("CronoBotones", &v.timer_buttons, &v.timer_buttons_origin);
+		if (own_there && v.timer_buttons_origin != Origin::Lab && player.GetIntValue("Forja", "CronoBotones", &v.timer_buttons))
+			v.timer_buttons_origin = Origin::Player;
+		read_int("CronoLugar", &v.timer_place, &v.timer_place_origin);
+		if (own_there && v.timer_place_origin != Origin::Lab && player.GetIntValue("Forja", "CronoLugar", &v.timer_place))
+			v.timer_place_origin = Origin::Player;
+		v.timer = std::clamp(v.timer, 0, 2);
+		v.timer_buttons = std::clamp(v.timer_buttons, 0, 1);
+		v.timer_place = std::clamp(v.timer_place, 0, 3);
 		read_int("MandosSimulados", &v.fake_pads, &v.fake_pads_origin);
 		if (v.fake_pads_origin != Origin::Lab)
 			v.fake_pads = 0;
@@ -1379,6 +1408,55 @@ namespace ForjaGameProfile
 			for (int* const value : {&v.vu1_recorte_real, &v.vu1_mano_bully, &v.vu1_mano_shadow})
 				*value = std::min(*value, 2);
 			v.learned_skip16 = -1;
+		}
+		else if (v.timer == 2)
+		{
+			// 723 in the app, "Modo speedrun": a PS2's CPU at its own speed, its disc too, and every frame the game makes and no other. What only
+			// changes how the PS4 does the same work stays. PCSX2's own keys: VMManager.cpp, ForjaParejo::AjustesSpeedrun.
+			const auto fija = [](int& value, Origin& origin, int to) {
+				if (origin == Origin::Lab)
+					return;
+				value = to;
+				origin = Origin::Safe;
+			};
+			fija(v.disc_no_wait, v.disc_no_wait_origin, 0);
+			fija(v.cpu_auto, v.cpu_auto_origin, 0);
+			fija(v.cpu_auto_up, v.cpu_auto_up_origin, 0);
+			fija(v.frame_push, v.frame_push_origin, 0);
+			fija(v.ee_needed, v.ee_needed_origin, 0);
+			fija(v.learn_rates, v.learn_rates_origin, 0);
+			fija(v.ee_percent, v.ee_percent_origin, 0);
+			fija(v.ee_percent_50, v.ee_percent_50_origin, 0);
+			fija(v.ee_percent_can, v.ee_percent_can_origin, 0);
+			fija(v.ee_can_whole, v.ee_can_whole_origin, 0);
+			fija(v.ee_hand_cost, v.ee_hand_cost_origin, 100);
+			fija(v.free_frame, v.free_frame_origin, 0);
+			fija(v.scripts_gc, v.scripts_gc_origin, 0);
+			fija(v.anim_half_addr, v.anim_half_origin, 0);
+			fija(v.gs_skip, v.gs_skip_origin, 0);
+			fija(v.crowd_every, v.crowd_every_origin, 1); // all of it; 0 is main.cpp's own, one in two
+			fija(v.video_mode, v.video_mode_origin, 0);
+			fija(v.frame_gen, v.frame_gen_origin, 0);
+			for (const auto& [left_out, origin] : {std::pair{&v.rules_on, &v.rules_on_origin}, std::pair{&v.vu1_skip, &v.vu1_skip_origin},
+					 std::pair{&v.gs_filter, &v.gs_filter_origin}})
+			{
+				if (*origin == Origin::Lab)
+					continue;
+				left_out->clear();
+				*origin = Origin::Safe;
+			}
+			v.learned_skip16 = -1;
+			// The guardian picks who to blame for a game that fell from the ones that were on: not these.
+			std::string on;
+			for (size_t at = 0; at < v.hidden_on.size();)
+			{
+				const size_t end = std::min(v.hidden_on.find(',', at), v.hidden_on.size());
+				const std::string key = v.hidden_on.substr(at, end - at);
+				if (!GuardListHas("DiscoSinEsperas,CpuAutoSube,EmpujonCuadros,EESiHaceFalta,AprenderRitmo,EEManoCosto,CuadroLibre,RecogerGuiones,FGAvisoUnico,FGConMargen", key))
+					on += (on.empty() ? "" : ",") + key;
+				at = end + 1;
+			}
+			v.hidden_on = std::move(on);
 		}
 		return v;
 	}

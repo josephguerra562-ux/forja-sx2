@@ -27,7 +27,7 @@
 // The testing channel (/data/ForjaSX2/canal-pruebas, as ReleaseCheck.cpp's) and local builds keep main.
 #include "PatchDownload.h"
 #include "CoverDownload.h"
-#include "ForjaTrucos.h"
+#include "ForjaTrucosColeccion.h"
 
 #include <atomic>
 #include <cstdint>
@@ -89,10 +89,22 @@ namespace
 		std::string path;
 	};
 
-	// 557 in the app: the memory cheats' collection (FetchCheats). A game's file is <SERIAL>_<CRC>.pnach, and some only <CRC>.pnach.
+	// 557 in the app: the memory cheats' collection (FetchCheats). A game's file is <SERIAL>_<CRC>.pnach, and some only <CRC>.pnach. 661: which
+	// ones are this game's, in ForjaTrucosColeccion.h.
 	constexpr const char* CheatsSource = "https://raw.githubusercontent.com/xs1l3n7x/pcsx2_cheats_collection/main/";
+	constexpr const char* CheatsList = "https://api.github.com/repos/xs1l3n7x/pcsx2_cheats_collection/git/trees/main?recursive=1"; // 661: its files' names
+	constexpr const char* CheatsOff = "/data/ForjaSX2/vm-trucos-version-no"; // 661: as until the 1.15, by the file's name only
+	constexpr const char* CheatsChecked = "// Revisado: 661"; // in the files' first lines
 	std::atomic<int> s_cheats_status{0};
-	std::atomic<unsigned> s_cheats_count{0};
+	std::mutex s_cheats_mutex;
+	ForjaPatches::CheatsFound s_cheats_found; // under the mutex
+	struct CheatsJob
+	{
+		std::string serial;
+		uint32_t crc;
+		ForjaPatches::ReadWord read;
+		std::function<bool(const std::string&)> same_title;
+	};
 
 	std::atomic<bool> s_busy{false};
 	std::atomic<bool> s_arrived{false};
@@ -266,35 +278,54 @@ namespace
 	void* FetchCheatsThread(void* argument)
 	{
 		pthread_setname_np(pthread_self(), "Forja cheats");
-		const std::unique_ptr<std::string> name(static_cast<std::string*>(argument)); // <SERIAL>_<CRC>
+		const std::unique_ptr<CheatsJob> job(static_cast<CheatsJob*>(argument));
 		using ForjaPatches::CheatsStatus;
 		CheatsStatus status = CheatsStatus::Failed;
 		std::vector<unsigned char> bytes;
-		bool got = PS4CoverHttp::Get(std::string(CheatsSource) + "cheats/" + *name + ".pnach", "ForjaSX2 downloads", bytes, MaxBytes);
-		if (!got)
-			got = PS4CoverHttp::Get(std::string(CheatsSource) + "cheats/" + name->substr(name->find('_') + 1) + ".pnach", "ForjaSX2 downloads", bytes, MaxBytes);
-		unsigned cheats = 0;
-		if (got)
+		const bool by_name = access(CheatsOff, F_OK) == 0;
+		static std::vector<std::string> s_names; // the collection's list, once for the app's run: only this thread, and there is one at a time
+		if (!by_name && s_names.empty() && PS4CoverHttp::Get(CheatsList, "ForjaSX2 downloads", bytes, 4 * MaxBytes))
+			s_names = ForjaTrucos::CollectionNames(std::string(bytes.begin(), bytes.end()));
+		const auto get = [](const std::string& name, std::string& text) {
+			std::string url = std::string(CheatsSource) + "cheats/";
+			for (const char c : name)
+				url += c == '+' ? std::string("%2B") : std::string(1, c);
+			std::vector<unsigned char> file;
+			const bool got = PS4CoverHttp::Get(url + ".pnach", "ForjaSX2 downloads", file, MaxBytes);
+			if (got)
+				text.assign(file.begin(), file.end());
+			ProbeLog("Cheats: %s %s\n", name.c_str(), got ? "is there" : "didn't come");
+			return got;
+		};
+		ForjaTrucos::Collected all = ForjaTrucos::Collect(by_name ? std::vector<std::string>{} : s_names, job->serial, job->crc,
+			by_name ? ForjaPatches::ReadWord([](uint32_t, uint32_t&) { return false; }) : job->read, get, job->same_title);
+		const std::string header = "// From xs1l3n7x's collection (github.com/xs1l3n7x/pcsx2_cheats_collection), fetched by Forja SX2 on " + Today() +
+		                           ".\n// Turn them on in L3+R3 > Extras > Trucos.\n" + (by_name ? "" : std::string(CheatsChecked) + "\n") + "\n";
+		mkdir((std::string(Root) + "/cheats").c_str(), 0777);
+		const std::string mine = ForjaPatches::CheatsPath(job->serial, job->crc, false), other = ForjaPatches::CheatsPath(job->serial, job->crc, true);
+		if (all.cheats + all.others > 0)
 		{
-			const std::string text = ForjaTrucos::CleanCollection(std::string(bytes.begin(), bytes.end()), cheats);
-			const std::string folder = std::string(Root) + "/cheats";
-			mkdir(folder.c_str(), 0777);
-			const std::string path = folder + "/" + *name + "_coleccion.pnach";
-			if (cheats == 0)
-				status = CheatsStatus::NotThere;
-			else if (ForjaTrucos::WriteFile(path, "// From xs1l3n7x's collection (github.com/xs1l3n7x/pcsx2_cheats_collection), fetched by Forja SX2 on " + Today() +
-			                                          ".\n// Turn them on in L3+R3 > Extras > Trucos.\n\n" + text))
-				status = CheatsStatus::Done;
-			ProbeLog("Cheats: %s has %zu bytes, %u cheats%s\n", name->c_str(), bytes.size(), cheats, status == CheatsStatus::Failed ? "; could not save them" : "");
+			// The first file is written even with nothing in it: the one from before may be there, with the other version's.
+			bool saved = ForjaTrucos::WriteFile(mine, header + all.mine);
+			if (all.others > 0)
+				saved = ForjaTrucos::WriteFile(other, header + all.other) && saved;
+			else
+				unlink(other.c_str());
+			status = saved ? CheatsStatus::Done : CheatsStatus::Failed;
 		}
-		else
+		else if (!all.failed)
 		{
-			// Not there, or no network: the collection's own page says which.
-			const bool online = PS4CoverHttp::Get(std::string(CheatsSource) + "README.md", "ForjaSX2 downloads", bytes, MaxBytes);
+			// Not there, or no network: with the list the answer is known; without it the collection's own page says which.
+			const bool online = !s_names.empty() || PS4CoverHttp::Get(std::string(CheatsSource) + "README.md", "ForjaSX2 downloads", bytes, MaxBytes);
 			status = online ? CheatsStatus::NotThere : CheatsStatus::Failed;
-			ProbeLog("Cheats: %s %s\n", name->c_str(), online ? "is not in the collection" : "could not be asked for (offline?)");
 		}
-		s_cheats_count.store(cheats, std::memory_order_relaxed);
+		ProbeLog("Cheats: %s_%08X: %u of this version, %u of another, the list has %zu files%s%s; %s\n", job->serial.c_str(), job->crc, all.cheats, all.others,
+			s_names.size(), all.elsewhere.empty() ? "" : ", another version: ", all.elsewhere.c_str(),
+			status == CheatsStatus::Done ? "saved" : status == CheatsStatus::NotThere ? "none" : "could not be asked for, or saved");
+		{
+			std::lock_guard lock(s_cheats_mutex);
+			s_cheats_found = {all.cheats, all.others, all.elsewhere};
+		}
 		s_cheats_status.store(static_cast<int>(status), std::memory_order_release);
 		return nullptr;
 	}
@@ -368,15 +399,26 @@ namespace ForjaPatches
 		}
 	}
 
-	void FetchCheats(const std::string& serial, uint32_t crc)
+	std::string CheatsPath(const std::string& serial, uint32_t crc, bool other)
+	{
+		char name[96];
+		std::snprintf(name, sizeof(name), "%s_%08X_%s.pnach", serial.c_str(), crc, other ? "otra" : "coleccion");
+		return std::string(Root) + "/cheats/" + name;
+	}
+
+	bool CheatsAreOld(const std::string& serial, uint32_t crc)
+	{
+		const std::string start = ForjaTrucos::ReadFile(CheatsPath(serial, crc, false), 1024);
+		return !start.empty() && start.find(CheatsChecked) == std::string::npos && access(CheatsOff, F_OK) != 0;
+	}
+
+	void FetchCheats(const std::string& serial, uint32_t crc, ReadWord read, std::function<bool(const std::string& serial)> same_title)
 	{
 		int status = s_cheats_status.load(std::memory_order_acquire);
 		if (serial.empty() || crc == 0 || status == static_cast<int>(CheatsStatus::Downloading) ||
 			!s_cheats_status.compare_exchange_strong(status, static_cast<int>(CheatsStatus::Downloading)))
 			return;
-		char name[96];
-		std::snprintf(name, sizeof(name), "%s_%08X", serial.c_str(), crc);
-		std::string* argument = new std::string(name);
+		CheatsJob* argument = new CheatsJob{serial, crc, std::move(read), std::move(same_title)};
 		if (const int result = StartThread(FetchCheatsThread, argument))
 		{
 			delete argument;
@@ -385,10 +427,11 @@ namespace ForjaPatches
 		}
 	}
 
-	CheatsStatus GetCheatsStatus(unsigned& cheats)
+	CheatsStatus GetCheatsStatus(CheatsFound& found)
 	{
 		const CheatsStatus status = static_cast<CheatsStatus>(s_cheats_status.load(std::memory_order_acquire));
-		cheats = s_cheats_count.load(std::memory_order_relaxed);
+		std::lock_guard lock(s_cheats_mutex);
+		found = s_cheats_found;
 		return status;
 	}
 

@@ -78,6 +78,7 @@ void ForjaTraceRestore(u32 bpc, bool xmm_too);
 bool ForjaTraceGoOn(u32 bpc, u32 dest);
 bool ForjaRegionTaken(u32 branchTo, u32* skip);
 extern u32 g_forja_branch_pc; // 504 in the app: the branch being made, for ForjaBranchFlush (once)
+extern u32 g_forja_salto_pc; // 600 in the app: the last one, not taken away by the flush
 void ForjaBranchFlush(); // the registers to memory before a branch; with EEBloquesLargos = 4, only what a kept one needs // iR5900.cpp (502 in the app, "Regiones")
 
 void recompileNextInstruction(bool delayslot, bool swapped_delay_slot);

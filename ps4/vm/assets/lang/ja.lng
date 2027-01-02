@@ -292,8 +292,41 @@ tr: 変更あり:X で消去
 es: ya está de fábrica
 tr: すでに工場出荷時
 
+es: Crear acceso directo
+tr: ショートカットを作成
+
+es: Creando el acceso directo...
+tr: ショートカットを作成しています...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: お待ちください。別のショートカットを作成中です。
+
+es: No se pudo crear el acceso directo: %s
+tr: ショートカットを作成できませんでした: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: Forja SX2を開いてください。ゲームは自動で始まります。
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: このショートカットは壊れています。削除して、Forja SX2でもう一度作成してください。
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: ショートカットを作成しました。PS4がインストール中で、ホーム画面に表示されます。
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: ショートカットを/data/pkgに保存しました。Forjaを閉じて、更新と同じようにGoldHENでインストールしてください。
+
+es: Abriendo %s...
+tr: %s を開いています...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s はPS4にありません。削除した場合は、ショートカットも削除してください。
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: 複数の言語があるゲーム用です。変わらない場合は、言語が 1 つだけか、ゲームのメニューで選びます
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: 130 %を超える設定はMODや自作ソフト向けです。PS4の負担が大きく増え、ゲームが遅くなることがあります
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: このゲームの重い場面で PS2 の CPU をどこまで下げてよいか
@@ -514,8 +547,8 @@ tr: 準備完了
 es: No tiene el juego
 tr: ゲームを持っていません
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: 全員の本体でゲームが開きます。メモリーカードなしで遊びます
+es: El juego se abre en todas las consolas
+tr: 全員の本体でゲームが開きます
 
 es: Conexión buena: %d ms
 tr: 接続は良好：%d ms
@@ -694,14 +727,44 @@ tr: PS2のDVD
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: ディスクをPS4にコピー中。ライブラリはそのまま使えます。
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □でコピーを中止。終わるまでディスクを取り出さないでください。
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: ディスクを検出しました。Xでプレイ · □でPS4にコピー。
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: DVDを入れて△ボタンで更新してください。
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: 終わるまでディスクを取り出さないでください。中断しても、コピーは続きから再開します。
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: PS2のDVDを入れてください：自動で検出します。
+
+es: No hay disco
+tr: ディスクがありません
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: ドライブがディスクを準備中です：30秒ほどかかることがあります。
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X：ディスクからプレイ · □：%u %% からコピーを再開
+
+es: Terminando la copia...
+tr: コピーを終了しています...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: ドライブがディスクを読み込むと、コピーは自動で始まります。
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: 空き容量が足りません：このディスクは %.1f GB、PS4の空きは %.1f GB です。
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: ディスクが取り出されました。もう一度入れて □ を押すと、コピーは %u %% から再開します。
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: ドライブはこのディスクをこれ以上読み込めません。きれいにして □ を押すと、コピーは %u %% から再開します。
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: %s をコピー中：読めなかった部分を再試行中、残り %u セクター · □ 今すぐ終了
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: %s をコピー中：%u %% · ここは傷があります：飛ばして最後に再試行します · □ キャンセル
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: 一度コピーすれば、ディスクを入れるとコピーが開きます：速くてドライブの音もしません。
@@ -796,14 +859,8 @@ tr:  ジャケット画像をダウンロード中...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: このゲームは工場出荷時の設定に戻りました。
 
-es: Cancelando la copia...
-tr: コピーを中止しています...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: このディスクはPS4にコピー済みです。Xでコピーをプレイ。
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: △ボタンでディスクを読み込み、□でコピーします。
 
 es: Quitado de favoritos.
 tr: お気に入りから外しました。
@@ -1093,6 +1150,9 @@ tr: 画面の形。このゲーム用に保存
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: FPS、速度、処理時間の表示・非表示
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: 130 %を超える設定はMODや自作ソフト向けです。PS4の負担が大きく増え、ゲームが遅くなることがあります。その場合は100 %に戻してください
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: %を下げるとPS4のFPSが上がります（ゲームのフレームが落ちることも）。このゲーム用に保存
 
@@ -1297,6 +1357,36 @@ tr: メモリ
 es: De memoria, parte %u de %u
 tr: メモリ %u / %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: ダウンロード済みチート：  %u、ただしゲームの別のバージョン用
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: チートのダウンロード：  このゲームのあなたのバージョン用はありません
+
+es: Bajar otra vez los trucos de este juego
+tr: このゲームのチートをもう一度ダウンロード
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: あるのは別の国のバージョン用です。あなたのバージョンではたいてい何も起きず、ゲームが止まることもあります。合うコードを見つけたら、下の行に書いてください。
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: 別の国のバージョン用しかなく、あなたのバージョンでは使えません。合うコードを見つけたら、下の行に書いてください。
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: 前にダウンロードしたものは、別のバージョン用で何も起きないことがあります。X：Forja が今のバージョン用を探します。
+
+es: Todos los que no tienen nombre
+tr: 名前のないものすべて
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: 別の国のバージョン用です。あなたのバージョンでは何も起きないか、ゲームが止まることがあります
+
+es: De otra versión
+tr: 別のバージョン用
+
+es: De otra versión, parte %u de %u
+tr: 別のバージョン用、%u / %u
+
 es: Filtro VU1:  sin datos todavía
 tr: VU1フィルター：  まだデータがありません
 
@@ -1378,17 +1468,29 @@ tr: ：描画しません。Xで戻し、□ですべて戻します
 es: . X lo apaga: mira qué deja de verse
 tr: 。Xでオフ：何が消えるか確認してください
 
-es: Sí, precargadas
-tr: はい（先読み）
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: テクスチャパックはPS2のゲーム専用です
 
-es: Texturas HD:  < %s >
-tr: HDテクスチャ：  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: このゲームのパックはありません。FTPで /data/ForjaSX2/textures/%s/replacements にコピーして、このメニューを開き直してください
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: パックを検出（textures/%s/replacements）。先読みでカクつきを防げますが、メモリを多く使います
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: %s のフォルダーはありますが、%u枚の画像はどれも使えません。PCSX2用パックのPNGかDDSで、元のファイル名のままにしてください
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: パックなし：FTPで /data/ForjaSX2/textures/%s/replacements にコピーしてください
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: %u枚の画像が textures/%s にあります。Xで使用。メモリを使い、FPSが下がることがあります
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: パックがPS4のメモリに入りきりません。%u枚は元のゲームのままです。もっと軽いパックを試してください
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: %u枚の画像が見つかり、%u枚を使用中。それぞれゲームが初めて使うときに入ります
+
+es: Paquete de texturas:  < %s >
+tr: テクスチャパック：  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: テクスチャパックがメモリに入りきりません。一部は元のゲームのままです
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: おすすめ設定：  GitHubで検索中...
@@ -1462,6 +1564,30 @@ tr: テクスチャフィルター:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: なめらかはドットを抑えますが、ぼやけることがあります。標準は PS2 と同じです。このゲームに保存されます
 
+es: Líneas finas
+tr: 細い線
+
+es: Rejilla
+tr: グリッド
+
+es: Tubo de tele
+tr: ブラウン管
+
+es: Bordes limpios
+tr: きれいな輪郭
+
+es: Filtro de pantalla:  < %s >
+tr: 画面フィルター:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: 昔のテレビのような色のグリッドです。PS4 への負担が一番大きいので、ゲームが遅くなったら細い線を試してください
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: AMD の方法 (FSR) で画面を大きくします。輪郭がきれいになります。PS4 に少し負担がかかります。このゲーム用に保存されます
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: 昔のテレビのような画面にします。少し暗くなるので、明るさで調整してください。このゲーム用に保存されます
+
 es: Público por software:  este juego no lo usa
 tr: ソフトウェア描画の観客：  このゲームでは使いません
 
@@ -1503,6 +1629,21 @@ tr: この PS4 のプレイヤー:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: 対応するゲームをここで 3 人か 4 人で遊ぶには、各自のコントローラーとユーザー、またはゲストでログインします。自動は、ゲームを開くときにコントローラーが 3 台あればオンになります。変更はゲームを再起動すると有効です
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: 拡張メモリ（128 MB）：  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: 今はPS4の空きメモリが足りず、ゲームは32 MBのままです。Forjaを閉じて開き直し、もう一度試してください
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: ゲームを再起動すると有効になります。メモリーカードのセーブは残りますが、変更前のステートセーブは開けません
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: 有効です。この状態で保存したステートは、有効のときだけ開けます
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: 必要とするMOD専用です。PS2のメモリが32から128 MBになります。普通のゲームには効果がなく、PS4のメモリを約400 MB多く使います
 
 es: %u de %u  ·  %u puntos
 tr: %u / %u  ·  %u ポイント
@@ -1858,14 +1999,191 @@ tr: メモリーカードがないため、ここからのプレイは保存さ�
 es: Esperando a %s... Círculo para salir
 tr: %s を待っています... 丸ボタンで退出
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: %s を待っています。L3+R3:この人を除いて続ける
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s が部屋に入りました。L3+R3で始める
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s がメニューを開きました。L3+R3:部屋を出て一人で続ける
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s が入り、部屋が満員になりました。L3+R3で始める
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: %s を待っています。L3+R3:部屋を出て一人で続ける
+es: %s salió de tu sala
+tr: %s が部屋から出ました
+
+es: Jugar en línea este juego
+tr: このゲームをオンラインで遊ぶ
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X：部屋を作るか、友だちの部屋に入ります。それぞれ自分のPS4で遊びます。待つ間もゲームを続けられます
+
+es: Tu sala en línea:  %d de %d
+tr: オンラインの部屋：  %d / %d
+
+es: X: ver quién está y empezar
+tr: X：だれがいるか見て始める
+
+es: Esa sala ya no está en la lista
+tr: その部屋はもう一覧にありません
+
+es: Este juego es para un solo jugador
+tr: このゲームは1人用です
+
+es: Crear una sala con código
+tr: コードで入る部屋を作る
+
+es: Crear una sala abierta para todos
+tr: みんなに公開する部屋を作る
+
+es: Entrar en la sala de un amigo
+tr: 友だちの部屋に入る
+
+es: Escribes su código. Este juego se cierra
+tr: 友だちのコードを入力します。このゲームは閉じます
+
+es: ¿Empezar la partida?
+tr: 対戦を始めますか？
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: ゲームを閉じて、全員が最初から始めます。保存していない内容は失われます
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: このゲームは閉じます。保存していない内容は失われます
+
+es: Escribir el código
+tr: コードを入力する
+
+es: Se juega sin memory card
+tr: メモリーカードなしで遊びます
+
+es: El que te pasó quien creó la sala
+tr: 部屋を作った人から受け取ったコード
+
+es: Cerrar la sala
+tr: 部屋を閉じる
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: 入っている人は退出し、あなたはゲームを続けます
+
+es: Seguir jugando mientras llegan
+tr: 待つ間もゲームを続ける
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: 部屋は開いたままです。だれかが入ると知らせます
+
+es: EL JUEGO SIGUE
+tr: ゲームは続いています
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: オンラインではステート、チート、CPU、リセットは使えません。あなたのPS4だけゲームが変わるためです
+
+es: Seguir sin %s
+tr: %s を除いて続ける
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X：その人は部屋を出て、ほかの人は続けます
+
+es: Dejar la sala y seguir solo
+tr: 部屋を出て1人で続ける
+
+es: X otra vez para salir de la sala
+tr: もう一度Xで部屋を出ます
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s がゲームを開いています... 丸ボタンで退出
+
+es: Seguir la partida
+tr: 対戦を続ける
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: その対戦から切断されました。X：ゲームが開き、みんなが今いるところから入ります
+
+es: Volver a la partida
+tr: 対戦に戻る
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X：部屋をもう一度作り、あなたのメモリーカードで前回の続きから全員が再開します。コードを伝えてください
+
+es: Círculo para salir
+tr: ○ボタンで抜ける
+
+es: Círculo para seguir sin esperar
+tr: ○ボタンで待たずに続ける
+
+es: El juego de esa partida no está en la biblioteca
+tr: その対戦のゲームはライブラリにありません
+
+es: Esa partida ya terminó
+tr: その対戦はもう終わりました
+
+es: Guardando la partida en línea...
+tr: オンライン対戦を保存しています...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: 部屋が応答しません。友だちがまだ遊んでいるなら、少ししてからもう一度試してください
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: みんなのところに戻るには：L3+R3 > 対戦に戻る
+
+es: Poniendo la partida igual en todas las consolas
+tr: すべての本体で対戦を同じ状態にしています
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: メニューを閉じても大丈夫です。ゲームは続き、応答があればすぐにみんなのところへ戻ります
+
+es: Seguir
+tr: 続ける
+
+es: Todos la cargan y siguen desde ahí
+tr: 全員がそれを読み込み、そこから続けます
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X：もう一度部屋に入り、みんなが今いるところから再開します
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X：そのまま続けます。その人はいつでも戻れます
+
+es: %s está volviendo a la partida: %d %%
+tr: %s が対戦に戻っています：%d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: %s が切断されました。また入ることができます
+
+es: %s volvió a la partida
+tr: %s が対戦に戻りました
+
+es: Con %s
+tr: %s と
+
+es: Donde la dejaron el %s
+tr: %s に終えたところから
+
+es: Seguir la partida del %s con %s
+tr: %s の対戦を続ける（%s と）
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: %s との対戦が切れました。戻るには：オンライン > 対戦に戻る
+
+es: Volviendo a la partida: %d %%
+tr: 対戦に戻っています：%d %%
+
+es: %s y %s
+tr: %sと%s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: ゲームの保存中に Forja が終了しました。メモリーカードには前のデータがあり、最後のデータは「セーブデータの取り込み」に別に残しています
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: 部屋がもう一度開かれました。ライブラリに出て、オンライン > 対戦に戻る を選んでください
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s がメニューを開きました。閉じるとゲームが再開します
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: %s を待っています。戻らないときは、メニュー（L3+R3）から待たずに続けられます
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: 部屋のゲームを開けませんでした。もう一度作ってください
+
+es: Abriendo la partida en línea...
+tr: オンラインのゲームを開いています...
 
 es: Prueba automática: paso %d de %d
 tr: 自動テスト：ステップ %d / %d
@@ -1911,6 +2229,33 @@ tr: どこで起きるか：  < 未選択 >
 
 es: Dónde se ve:  < %s >
 tr: どこで起きるか：  < %s >
+
+es: No responde
+tr: 反応しない
+
+es: Se mueve solo
+tr: 勝手に動く
+
+es: Los botones están cambiados
+tr: ボタンが入れ替わっている
+
+es: Responde tarde
+tr: 反応が遅い
+
+es: No vibra
+tr: 振動しない
+
+es: El segundo mando no funciona
+tr: 2つ目のコントローラーが使えない
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: コントローラーの症状：  < 未選択 >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: 左/右：コントローラーの症状。計測では分からないので、レポートと一緒に送られます
+
+es: Qué le pasa al mando:  < %s >
+tr: コントローラーの症状：  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: 左/右：不具合が画面のどこで、どの場面で見えるか。あなたにしか見えないこと：レポートと一緒に送られます
@@ -2013,9 +2358,6 @@ tr: /data/ForjaSX2/roms にコピーを作れませんでした（エラー %d�
 
 es: Copia cancelada. No quedó nada a medias.
 tr: コピーを中止しました。途中のファイルは残っていません。
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: ディスクが取り出されたか読めなくなりました：途中のコピーは削除しました。
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: PS4の空き容量が足りません：%llu GBの空きが必要です。途中のコピーは削除しました。
@@ -2308,6 +2650,27 @@ tr: コントローラーのボタン:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: このゲームで各ボタンが何をするかを選びます。例: X を ○ にする
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: 十字キーと左スティックを入れ替え：  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: はい：十字キーが左スティック、左スティックが十字キーになります。このゲーム用に保存。全ゲーム用：ライブラリ > エミュレーター設定
+
+es: Vibración:  < %s >
+tr: 振動:  < %s >
+
+es: Vibración:  < %d %% >
+tr: 振動:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: ゲームの指示でコントローラーが振動します。振動しないときは、ゲームのオプションとPS4のコントローラー設定を確認してください。このゲームに保存されます
+
+es: Vibración del mando
+tr: コントローラーの振動
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: すべてのゲームで、コントローラーが振動する強さ。1つのゲームだけなら、プレイ中にL3+R3
+
 es: Brillo:  < %d %% >
 tr: 明るさ:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: 公開部屋
 es: Tu nombre en línea
 tr: オンラインの名前
 
+es: Cruceta y palanca cambiadas
+tr: 十字キーと左スティックを入れ替え
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: ほかの人がみんなに公開した部屋：必要なゲーム、あと何人か、入れるかどうかがわかります。X で入れます。コードは不要です
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: 知らない人に見える名前です。公開部屋では PS4 のユーザー名は表示されません。X で変更
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: すべてのゲームで、十字キーが左スティック、左スティックが十字キーになります。1本だけ変えるには、プレイ中にL3+R3
 
 es: Ver la lista
 tr: 一覧を見る
@@ -2490,3 +2859,423 @@ tr: 部屋を作った人があなたを退出させました。
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: 部屋から出ました：ゲームを持っている必要があります。
+
+es: Tu contraseña (se ve al escribir)
+tr: パスワード（入力中に表示）
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: メールではなく、RetroAchievements のユーザー名を入力してください
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: PS4 の日付が違います。設定 > 日付と時刻 で直して、もう一度お試しください
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: 回数が多すぎます。1 分待って、もう一度お試しください
+
+es: Ver la contraseña al escribirla
+tr: 入力中にパスワードを表示
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: 「いいえ」では点で表示されます。大文字や記号を確認するには「はい」にしてください
+
+es: Sin memory card
+tr: メモリーカードなし
+
+es: La tuya
+tr: 自分のもの
+
+es: La de %s
+tr: %s のもの
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: 自分のメモリーカードを使えませんでした。なしで遊びます。Xでもう一度
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: ホストのセーブデータで遊びます。自分のカードは変わりません
+
+es: Nadie carga ni guarda partidas
+tr: 誰もロードやセーブができません
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: 全員があなたのセーブデータで遊び、セーブした内容もそこに残ります。Xでメモリーカードなし
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: 誰もロードやセーブができません。Xで自分のものを使う
+
+es: El juego se abre en cuanto todos la tengan
+tr: 全員に届いたらゲームが開きます
+
+es: Pasando tu memory card a las otras consolas...
+tr: 自分のメモリーカードをほかの本体に送っています...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: %s のメモリーカードを受信中: %d %%
+
+es: Memory cards de jugar en línea
+tr: オンラインプレイのメモリーカード
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: 参加した部屋のものです。セーブデータを自分のカードに移せます
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: メモリーカードが全員の本体で同じになりませんでした。別の部屋を作ってもう一度試してください。
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: セーブした内容は、これからも自分のメモリーカードに入ります。
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: セーブした内容は別のコピーに残ります。「セーブデータの取り込み」にあります。
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: オンラインでセーブした内容がまだメモリーカードに入っていません。PS4の空き容量を増やして、Forjaをもう一度開いてください
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: プレイ中にメモリーカードが変わりました。オンラインでセーブした内容は別に残し、「セーブデータの取り込み」にあります
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: あなたが作った部屋です。出ると全員終わります。
+
+es: Los demás siguen sin ti.
+tr: ほかの人はそのまま続けます。
+
+es: Todos juegan con tu memory card
+tr: 全員があなたのメモリーカードで遊びます
+
+es: No queda nadie en la sala
+tr: 部屋にはもう誰もいません
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: 自分のゲームをほかの人に送っています: %d %%。丸ボタンで退出
+
+es: Avisos de salas nuevas
+tr: 新しい部屋のお知らせ
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: 持っているゲームの部屋を誰かが開くと、ライブラリでもプレイ中でも知らせます。Forja を閉じていると届きません
+
+es: %s abrió una sala de %s
+tr: %s が %s の部屋を開きました
+
+es: Abrieron %d salas de juegos que tienes
+tr: 持っているゲームの部屋が %d 件開きました
+
+es: L3+R3 para ver la lista
+tr: L3+R3 で一覧を見る
+
+es: Entra en En línea > Salas abiertas
+tr: オンライン > 公開部屋 を開いてください
+
+es: Salas abiertas para ti:  %d
+tr: 入れる公開部屋：  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X：ライブラリで見て入る
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: ゲームが閉じ、保存していない内容は消えます。もう一度 X で一覧へ
+
+es: Buscando la sala...
+tr: 部屋を探しています...
+
+es: No se encontró la sala
+tr: 部屋が見つかりません
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: そのコードはないか、部屋がもう閉じました。文字を確認してください
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: 短いコードを調べられませんでした。友だちの部屋に出ている長いコードを聞いてください
+
+es: Pidiendo el código...
+tr: コードを取得しています...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: 今は短いコードがありません：これを送ってください。同じように使えます
+
+es: Código largo
+tr: 長いコード
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: 同じように使えます：短いコードがだめなときはこれを送ってください
+
+es: Entrar en la sala de %s
+tr: %s の部屋に入る
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: ゲームを閉じます。保存していない内容は失われます。もう一度Xで入ります
+
+es: Volver a oír su voz
+tr: この人の声をまた聞く
+
+es: No oír su voz
+tr: この人の声を聞かない
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: 相手は部屋に残ります。変わるのはあなたに聞こえる音だけです
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: 誰でも入れるようになったので、マイクを切りました
+
+es: X para sacar o silenciar a esta persona
+tr: Xでこの人を退出、または消音
+
+es: X para volver a oír su voz
+tr: Xでこの人の声をまた聞く
+
+es: X para no oír su voz
+tr: Xでこの人の声を消す
+
+es: Silenciado
+tr: 消音中
+
+es: Hablando
+tr: 話しています
+
+es: Micrófono
+tr: マイク
+
+es: Volumen de las voces
+tr: 声の音量
+
+es: Sin micrófono
+tr: マイクなし
+
+es: Con micrófono
+tr: マイクあり
+
+es: No se pudo
+tr: できませんでした
+
+es: Sí, pero no hay ninguno
+tr: はい（マイクが未接続）
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: オフ：公開の部屋では知らない人にも声が聞こえます
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: オンにすると部屋の人と話せます。ヘッドホンがおすすめです
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: PS4がマイクを使わせてくれません (%08X)。ほかの人の声は聞こえます
+
+es: Conecta al mando unos audífonos con micrófono
+tr: マイク付きヘッドホンをコントローラーに接続してください
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: 回線かPS4が追いつかないため、声を少し止めています
+
+es: PRENDIDO: te oye gente que no conoces
+tr: オン：知らない人に声が聞こえています
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: オン：部屋の人に声が聞こえています。ヘッドホンなら反響しません
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: ほかの人の声の大きさです。ゲームの音は変わりません
+
+es: Recibiendo la partida de %s: %d %%
+tr: %s のゲームを受信中: %d %%
+
+es: La partida empieza
+tr: ゲームの開始位置
+
+es: Desde donde vas
+tr: 今の続きから
+
+es: Desde el principio
+tr: 最初から
+
+es: Desde donde va %s
+tr: %s の続きから
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: 誰でも入れる部屋では、いつも最初から始まります
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: 全員が今の続きから遊びます。X で最初から
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: 全員の本体でゲームが最初から始まります。X で今の続きから
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: あなたの PS4 が相手のゲームを読み込みます。コードをくれた人を知っている場合だけ続けてください
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: ゲームを閉じて、全員の本体で今の続きから開きます。先にあなたのゲームを送るので、1 分ほどかかることがあります
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: 拡張メモリ（128 MB）では今の続きから始められません。最初からを選んでください
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: ゲームの続きから始められませんでした。別の部屋を作って最初から始めてください。
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: ちょうど今はできません。1秒ほど遊んでから、もう一度試してください
+
+es: BIOS para jugar
+tr: プレイ用の BIOS
+
+es: BIOS de tus salas
+tr: 自分の部屋の BIOS
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: ゲームを起動する PS2。セーブデータはどれでも使えます
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: 自分が作る部屋で使う BIOS：入る人は全員同じものが必要です。ほかの人の部屋では Forja が自動で合わせます
+
+es: La de jugar
+tr: プレイ用と同じ
+
+es: Preguntar
+tr: 毎回聞く
+
+es: ¿Con qué BIOS juegan?
+tr: どの BIOS で遊びますか？
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: 入る人は全員同じものが必要です。聞かれないようにするには：オンライン、自分の部屋の BIOS
+
+es: Tiempo de la PS2
+tr: PS2の時間
+
+es: ¡Mejor marca!
+tr: 新記録！
+
+es: Final
+tr: ゴール
+
+es: Tramo %u de %u
+tr: 区間 %u / %u
+
+es: Tramo %u
+tr: 区間 %u
+
+es: Mejor marca
+tr: 自己ベスト
+
+es: Suma de mejores tramos
+tr: 区間ベスト合計
+
+es: Velocidad
+tr: 速度
+
+es: Abre el juego de nuevo para empezar limpio
+tr: ゲームを開き直してください
+
+es: Se cargó un estado
+tr: ステートをロードしました
+
+es: Trucos o parches
+tr: チートかパッチ
+
+es: CPU distinta de la PS2
+tr: CPUがPS2と違います
+
+es: Cuadros saltados o generados
+tr: フレームの省略か生成あり
+
+es: Ritmo distinto de la PS2
+tr: 速さがPS2と違います
+
+es: El juego se reinició
+tr: ゲームを再起動しました
+
+es: Bajó de velocidad
+tr: 速度が落ちました
+
+es: MODO SPEEDRUN
+tr: スピードランモード
+
+es: CRONÓMETRO
+tr: タイマー
+
+es: Intento %u
+tr: %u回目
+
+es: Cronómetro:  < %s >
+tr: タイマー:  < %s >
+
+es: Modo speedrun
+tr: スピードランモード
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: ゲームの上にタイマーを表示します。区間と自己ベスト付き。このゲームに保存されます
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: 実時間とPS2の時間を計ります。ゲームの設定はそのままです
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: PS2と同じ動作になります。チートなし、ステートのロードなし、高速化なし。ゲームを閉じて開き直してください
+
+es: Botones del cronómetro:  < %s >
+tr: タイマーのボタン:  < %s >
+
+es: L3 y figuras
+tr: L3と記号ボタン
+
+es: R3 y cruceta
+tr: R3と方向キー
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: L3を押しながら：×で開始と区間、△で終了、□で取り消し、○を1秒でリセット
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: R3を押しながら：右で開始と区間、上で終了、左で取り消し、下を1秒でリセット
+
+es: ¿Borrar la mejor marca?
+tr: 自己ベストを消しますか？
+
+es: Mejor marca:  %s
+tr: 自己ベスト:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: もう一度×で区間ごと消します。元に戻せません
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: 挑戦回数：%u。×で消して最初から始めます
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: スピードランモードでは変更できません。「タイマー」で変えられます
+
+es: Tele suave
+tr: やわらかいテレビ
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: 昔のテレビのように。画面は暗くならず、負荷もほとんどありません。このゲームに保存されます
+
+es: Lugar del cronómetro:  < %s >
+tr: タイマーの位置：  < %s >
+
+es: Arriba a la derecha
+tr: 右上
+
+es: Arriba a la izquierda
+tr: 左上
+
+es: Abajo a la derecha
+tr: 右下
+
+es: Abajo a la izquierda
+tr: 左下
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: ゲームで見たいものを隠さない場所に置いてください
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: これを変える前にタイマーをリセットしてください
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: ベストタイムを保存できませんでした。PS4の空き容量を増やしてください
+
+es: Mejor marca (con avisos)
+tr: ベスト（警告あり）
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: 警告がありました：時間が長くても、警告のない記録が置き換えます。Xで削除
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: 四角：前の設定のほうが良ければ元に戻します。X：おすすめ設定をGitHubからもう一度取得
+
+es: Vuelven los ajustes que tenías antes
+tr: 前の設定に戻しました

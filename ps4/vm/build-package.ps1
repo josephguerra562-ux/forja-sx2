@@ -99,7 +99,8 @@ foreach ($profileFile in $profileFiles) {
 # the console; none is fine.
 $effectsRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot 'assets/efectos'))
 if (Test-Path -LiteralPath $effectsRoot) {
-  $effectsFiles = @(Get-ChildItem -LiteralPath $effectsRoot -Filter '*.bin' -File)
+  # ... and the known effects already in SPIR-V (639 in the app: traducidos.fjsp).
+  $effectsFiles = @(Get-ChildItem -LiteralPath $effectsRoot -File | Where-Object { $_.Extension -in '.bin', '.fjsp' })
   if ($effectsFiles.Count -gt 0) {
     New-Item -ItemType Directory -Force -Path (Join-Path $packageDir 'resources/efectos') | Out-Null
     foreach ($effectsFile in $effectsFiles) {
@@ -157,6 +158,10 @@ foreach ($langFile in $langFiles) {
   $relative = 'resources/lang/' + $langFile.Name
   Copy-Item -LiteralPath $langFile.FullName -Destination (Join-Path $packageDir $relative)
   $packageFiles += $relative
+}
+# Forja SX2 1.16 (665 in the app): the template of the games' shortcuts, from the program inside eboot.bin (acceso_directo/plantilla.ps1).
+if (& (Join-Path $PSScriptRoot 'acceso_directo/plantilla.ps1') -Toolchain $Toolchain -Eboot $Eboot -Salida (Join-Path $packageDir 'resources/acceso/plantilla.bin')) {
+  $packageFiles += 'resources/acceso/plantilla.bin'
 }
 $languageFonts = @('Forja-Cirilico.ttf', 'NotoSansArabic-Forja.ttf', 'NotoSansSC-Forja.ttf', 'NotoSansJP-Forja.ttf', 'NotoSansKR-Forja.ttf')
 foreach ($fontName in $languageFonts) {

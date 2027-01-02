@@ -1468,11 +1468,17 @@ void InputManager::SetUSBVibrationIntensity(u32 port, float large_or_single_moto
 // controllers by scePadSetVibration; there is no input source with motor bindings here.
 extern "C" void orbis_pad_vibration(unsigned pad_index, float large, float small);
 #endif
+#ifdef PCSX2_PS4_VM_BOOT
+#include "ForjaVibracion.h" // 695 in the app
+#endif
 
 void InputManager::SetPadVibrationIntensity(u32 pad_index, float large_or_single_motor_intensity, float small_motor_intensity)
 {
 #ifdef ORBIS_VULKAN
 	orbis_pad_vibration(pad_index, large_or_single_motor_intensity, small_motor_intensity);
+#endif
+#ifdef PCSX2_PS4_VM_BOOT
+	ForjaVibracion::Pide(pad_index, large_or_single_motor_intensity, small_motor_intensity); // 695 in the app: main.cpp sends it to the controller
 #endif
 	for (PadVibrationBinding& pad : s_pad_vibration_array)
 	{

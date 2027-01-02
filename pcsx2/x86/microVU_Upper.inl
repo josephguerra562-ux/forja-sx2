@@ -79,6 +79,16 @@ static void mVUupdateFlags(mV, const xmm& reg, const xmm& regT1in = xEmptyReg, c
 	xCMPEQ.PS(regT1, regT2); // Set all F's if each vector is zero
 	xMOVMSKPS(gprT2, regT1); // Used for Zero Flag Calculation
 
+	if (ForjaLanesOn(mVU)) // 612 in the app: both nibbles masked at once, and only when some lane is left out
+	{
+		const u32 lanes = AND_XYZW;
+		xSHL(mReg, 4);
+		xOR(mReg, gprT2);
+		if (lanes != 0xf)
+			xAND(mReg, lanes * 0x11);
+	}
+	else
+	{
 	xAND(mReg, AND_XYZW); // Grab "Is Signed" bits from the previous calculation
 	xSHL(mReg, 4);
 
@@ -86,6 +96,7 @@ static void mVUupdateFlags(mV, const xmm& reg, const xmm& regT1in = xEmptyReg, c
 
 	xAND(gprT2, AND_XYZW); // Grab "Is Zero" bits from the previous calculation
 	xOR(mReg, gprT2);
+	}
 
 	//-------------------------Overflow Flags-----------------------------------
 	// We can't really do this because of the limited range of x86 and the value MIGHT genuinely be FLT_MAX (x86)
@@ -214,6 +225,16 @@ static void setupFtReg(microVU& mVU, xmm& Ft, xmm& tempFt, int opCase, int clamp
 	}
 	opCase2
 	{
+		if (_Ft_ == 0 && ForjaLanesOn(mVU)) // 612 in the app: vf00 is 0, 0, 0, 1
+		{
+			Ft = mVU.regAlloc->allocReg();
+			tempFt = Ft;
+			if (_bc_ == 3)
+				xMOVAPS(Ft, ptr128[mVUglob.one]);
+			else
+				xPXOR(Ft, Ft);
+			return;
+		}
 		tempFt = mVU.regAlloc->allocReg(_Ft_);
 		Ft     = mVU.regAlloc->allocReg();
 		mVUunpack_xyzw(Ft, tempFt, _bc_);
@@ -222,6 +243,12 @@ static void setupFtReg(microVU& mVU, xmm& Ft, xmm& tempFt, int opCase, int clamp
 	}
 	opCase3
 	{
+		if (!_XYZW_SS && !clampE && !CHECK_VU_OVERFLOW(mVU.index) && !CHECK_VU_SIGN_OVERFLOW(mVU.index) && ForjaLanesOn(mVU))
+		{
+			Ft = mVU.regAlloc->allocReg(33); // 612 in the app: it stays cached until the next I, and nothing writes it
+			tempFt = xEmptyReg;
+			return;
+		}
 		Ft = mVU.regAlloc->allocReg(33, 0, _X_Y_Z_W);
 		tempFt = Ft;
 	}
@@ -301,6 +328,38 @@ static void mVU_FMACa(microVU& mVU, int recPass, int opCase, int opType, bool is
 		if (doSafeSub(mVU, opCase, opType, isACC))
 			return;
 
+		const bool min_max = opType == 3 || opType == 4;
+		if (_XYZW_SS && ForjaLaneFmac(mVU) && (!min_max || ForjaMinMaxInt(mVU))) // 612 in the app
+		{
+			ForjaLaneOp(mVU, opCase, 0, opType, isACC);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
+		if (min_max && !_XYZW_SS && !clampE && ForjaMinMaxInt(mVU)) // 611 in the app
+		{
+			if (opCase == 1 && _Fs_ == _Ft_ && ForjaShortClip(mVU) && ForjaLanesOn(mVU)) // 614 in the app: of a register with itself, a copy
+			{
+				if (_Fd_ && _Fd_ != _Fs_)
+				{
+					const xmm copy = mVU.regAlloc->allocReg(_Fs_);
+					mVU.regAlloc->ForjaMerge(_Fd_, copy, ForjaBlendMask(_X_Y_Z_W), false);
+					mVU.regAlloc->clearNeeded(copy);
+				}
+				mVU.profiler.EmitOp(opEnum);
+				return;
+			}
+			bool known_positive = false;
+			const xmm Mt = ForjaOperandFt(mVU, opCase, known_positive);
+			const xmm Ms = mVU.regAlloc->allocReg(_Fs_);
+			const xmm Md = mVU.regAlloc->allocReg(-1, _Fd_, _X_Y_Z_W);
+			ForjaMinMaxOp(mVU, Md, Ms, Mt, known_positive || _Fs_ == 0, opType == 4);
+			mVU.regAlloc->clearNeeded(Md); // the written one first
+			mVU.regAlloc->clearNeeded(Ms);
+			mVU.regAlloc->clearNeeded(Mt);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
+
 		xmm Fs, Ft, ACC, tempFt;
 		setupFtReg(mVU, Ft, tempFt, opCase, clampType);
 
@@ -372,6 +431,12 @@ static void mVU_FMACb(microVU& mVU, int recPass, int opCase, int opType, microOp
 	pass1 { setupPass1(mVU, opCase, true, false); }
 	pass2
 	{
+		if (_XYZW_SS && ForjaLaneFmac(mVU)) // 612 in the app
+		{
+			ForjaLaneOp(mVU, opCase, 1, opType, true);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
 		xmm Fs, Ft, ACC, tempFt;
 		setupFtReg(mVU, Ft, tempFt, opCase, clampType);
 
@@ -436,6 +501,12 @@ static void mVU_FMACc(microVU& mVU, int recPass, int opCase, microOpcode opEnum,
 	pass1 { setupPass1(mVU, opCase, false, false); }
 	pass2
 	{
+		if (_XYZW_SS && ForjaLaneFmac(mVU)) // 612 in the app
+		{
+			ForjaLaneOp(mVU, opCase, 2, 0, false);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
 		xmm Fs, Ft, ACC, tempFt;
 		setupFtReg(mVU, Ft, tempFt, opCase, clampType);
 
@@ -482,6 +553,12 @@ static void mVU_FMACd(microVU& mVU, int recPass, int opCase, microOpcode opEnum,
 	pass1 { setupPass1(mVU, opCase, false, false); }
 	pass2
 	{
+		if (_XYZW_SS && ForjaLaneFmac(mVU)) // 612 in the app
+		{
+			ForjaLaneOp(mVU, opCase, 3, 1, false);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
 		xmm Fs, Ft, Fd, tempFt;
 		setupFtReg(mVU, Ft, tempFt, opCase, clampType);
 
@@ -527,6 +604,16 @@ mVUop(mVU_ABS)
 	{
 		if (!_Ft_)
 			return;
+		if (ForjaLanesOn(mVU)) // 612 in the app
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			const xmm& t = mVU.regAlloc->allocReg();
+			xAND.PS(t, src, ptr128[mVUglob.absclip]);
+			mVU.regAlloc->ForjaMerge(_Ft_, t, ForjaBlendMask(_X_Y_Z_W), true);
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opABS);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, _Ft_, _X_Y_Z_W, !((_Fs_ == _Ft_) && (_X_Y_Z_W == 0xf)));
 		xAND.PS(Fs, ptr128[mVUglob.absclip]);
 		mVU.regAlloc->clearNeeded(Fs);
@@ -539,12 +626,41 @@ mVUop(mVU_ABS)
 	}
 }
 
+// 614 in the app. OPMULA and OPMSUB: the two shuffles write to a temporary, not over copies of the operands.
+static void ForjaOuterProduct(microVU& mVU, bool subtract)
+{
+	const xmm fs = mVU.regAlloc->allocReg(_Fs_);
+	const xmm ft = mVU.regAlloc->allocReg(_Ft_);
+	const xmm t = mVU.regAlloc->allocReg();
+	const xmm u = mVU.regAlloc->allocReg();
+	xPSHUF.D(t, fs, 0xC9); // WXZY
+	xPSHUF.D(u, ft, 0xD2); // WYXZ
+	s_forja_mul_ps(t, t, u);
+	mVU.regAlloc->clearNeeded(fs);
+	mVU.regAlloc->clearNeeded(ft);
+	mVU.regAlloc->clearNeeded(u);
+	if (subtract)
+	{
+		const xmm acc = mVU.regAlloc->allocReg(32);
+		s_forja_sub_ps(t, acc, t);
+		mVU.regAlloc->clearNeeded(acc);
+	}
+	mVUupdateFlags(mVU, t);
+	mVU.regAlloc->ForjaMerge(subtract ? _Fd_ : 32, t, ForjaBlendMask(_X_Y_Z_W), true);
+}
+
 // OPMULA Opcode
 mVUop(mVU_OPMULA)
 {
 	pass1 { mVUanalyzeFMAC1(mVU, 0, _Fs_, _Ft_); }
 	pass2
 	{
+		if (_X_Y_Z_W == 0xe && ForjaShortClip(mVU) && ForjaLaneFmac(mVU)) // 614 in the app
+		{
+			ForjaOuterProduct(mVU, false);
+			mVU.profiler.EmitOp(opOPMULA);
+			return;
+		}
 		const xmm& Ft = mVU.regAlloc->allocReg(_Ft_, 0, _X_Y_Z_W);
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, 32, _X_Y_Z_W);
 
@@ -571,6 +687,12 @@ mVUop(mVU_OPMSUB)
 	pass1 { mVUanalyzeFMAC1(mVU, _Fd_, _Fs_, _Ft_); }
 	pass2
 	{
+		if (_X_Y_Z_W == 0xe && ForjaShortClip(mVU) && ForjaLaneFmac(mVU)) // 614 in the app
+		{
+			ForjaOuterProduct(mVU, true);
+			mVU.profiler.EmitOp(opOPMSUB);
+			return;
+		}
 		const xmm& Ft = mVU.regAlloc->allocReg(_Ft_, 0, 0xf);
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, 0, 0xf);
 		const xmm& ACC = mVU.regAlloc->allocReg(32, _Fd_, _X_Y_Z_W);
@@ -602,6 +724,22 @@ static void mVU_FTOIx(mP, const float* addr, microOpcode opEnum)
 	{
 		if (!_Ft_)
 			return;
+		if (ForjaLanesOn(mVU)) // 612 in the app: the same, from the cached register and without copying it first
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			const xmm& t = mVU.regAlloc->allocReg();
+			const xmm& big = mVU.regAlloc->allocReg();
+			if (addr)
+				xMUL.PS(t, src, ptr128[addr]);
+			xPCMP.GTD(big, addr ? t : src, ptr128[mVUglob.I32MAXF]);
+			xCVTTPS2DQ(t, addr ? t : src);
+			xPXOR(t, t, big);
+			mVU.regAlloc->ForjaMerge(_Ft_, t, ForjaBlendMask(_X_Y_Z_W), true);
+			mVU.regAlloc->clearNeeded(big);
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, _Ft_, _X_Y_Z_W, !((_Fs_ == _Ft_) && (_X_Y_Z_W == 0xf)));
 		const xmm& t1 = mVU.regAlloc->allocReg();
 
@@ -633,6 +771,18 @@ static void mVU_ITOFx(mP, const float* addr, microOpcode opEnum)
 	{
 		if (!_Ft_)
 			return;
+		if (ForjaLanesOn(mVU)) // 612 in the app
+		{
+			const xmm& src = mVU.regAlloc->allocReg(_Fs_);
+			const xmm& t = mVU.regAlloc->allocReg();
+			xCVTDQ2PS(t, src);
+			if (addr)
+				xMUL.PS(t, ptr128[addr]);
+			mVU.regAlloc->ForjaMerge(_Ft_, t, ForjaBlendMask(_X_Y_Z_W), true);
+			mVU.regAlloc->clearNeeded(src);
+			mVU.profiler.EmitOp(opEnum);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, _Ft_, _X_Y_Z_W, !((_Fs_ == _Ft_) && (_X_Y_Z_W == 0xf)));
 
 		xCVTDQ2PS(Fs, Fs);
@@ -656,6 +806,17 @@ mVUop(mVU_CLIP)
 	pass1 { mVUanalyzeFMAC4(mVU, _Fs_, _Ft_); }
 	pass2
 	{
+		if (ForjaShortClip(mVU)) // 614 in the app
+		{
+			ForjaClipBits(mVU, _Fs_, _Ft_);
+			mVUallocCFLAGa(mVU, gprT1, cFLAG.lastWrite);
+			xSHL(gprT1, 6);
+			xAND(gprT1, 0xffffff);
+			xOR(gprT1, gprT2);
+			mVUallocCFLAGb(mVU, gprT1, cFLAG.write);
+			mVU.profiler.EmitOp(opCLIP);
+			return;
+		}
 		const xmm& Fs = mVU.regAlloc->allocReg(_Fs_, 0, 0xf);
 		const xmm& Ft = mVU.regAlloc->allocReg(_Ft_, 0, 0x1);
 		const xmm& t1 = mVU.regAlloc->allocReg();

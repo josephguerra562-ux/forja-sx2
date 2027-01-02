@@ -292,8 +292,41 @@ tr: لديك تغييرات: X يمسحها
 es: ya está de fábrica
 tr: على إعدادات المصنع بالفعل
 
+es: Crear acceso directo
+tr: إنشاء اختصار
+
+es: Creando el acceso directo...
+tr: جارٍ إنشاء الاختصار...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: انتظر: ما زال الاختصار الآخر قيد الإنشاء.
+
+es: No se pudo crear el acceso directo: %s
+tr: تعذّر إنشاء الاختصار: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: افتح Forja SX2: ستبدأ اللعبة وحدها.
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: هذا الاختصار تالف. احذفه وأنشئه من جديد في Forja SX2.
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: تم إنشاء الاختصار: يقوم PS4 بتثبيته وسيظهر في الشاشة الرئيسية.
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: الاختصار جاهز في /data/pkg. أغلق Forja وثبّته بـ GoldHEN مثل أي تحديث.
+
+es: Abriendo %s...
+tr: جارٍ فتح %s...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s لم تعد على PS4. إن كنت قد حذفتها فاحذف اختصارها أيضًا.
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: للألعاب متعددة اللغات. إذا لم تتغير فاللعبة بلغة واحدة أو تختار من قائمة اللعبة
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: أكثر من 130 % مخصص للمودات والبرامج المنزلية: يعمل PS4 أكثر بكثير وقد تصبح اللعبة أبطأ
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: إلى أي حد يمكن أن ينخفض معالج PS2 في المشاهد الثقيلة لهذه اللعبة
@@ -514,8 +547,8 @@ tr: جاهز
 es: No tiene el juego
 tr: ليست لديه اللعبة
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: تفتح اللعبة على كل الأجهزة. اللعب بدون بطاقة ذاكرة
+es: El juego se abre en todas las consolas
+tr: تفتح اللعبة على كل الأجهزة
 
 es: Conexión buena: %d ms
 tr: اتصال جيد: %d ms
@@ -694,14 +727,44 @@ tr: قرص DVD لـ PS2
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: جارٍ نسخ القرص إلى PS4. يمكنك البقاء في المكتبة.
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □ يلغي النسخ. لا تُخرج القرص حتى ينتهي.
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: اكتُشف القرص. X للعب · □ لنسخه إلى PS4.
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: أدخل قرص DVD واضغط المثلث للتحديث.
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: لا تخرج القرص حتى ينتهي. إذا انقطع النسخ فسيستمر من حيث توقف.
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: أدخل قرص DVD لجهاز PS2: يتم اكتشافه تلقائيا.
+
+es: No hay disco
+tr: لا يوجد قرص
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: المحرك يجهز القرص: قد يستغرق نصف دقيقة.
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X: اللعب من القرص · □: متابعة النسخ من %u %%
+
+es: Terminando la copia...
+tr: جار إنهاء النسخ...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: يبدأ النسخ تلقائيا عندما يقرأ المحرك القرص.
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: لا توجد مساحة: هذا القرص يحتاج %.1f GB ولدى PS4 مساحة %.1f GB.
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: تم إخراج القرص. أدخله مرة أخرى واضغط □: يستمر النسخ من %u %%.
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: لا يستطيع المحرك قراءة المزيد من هذا القرص. نظفه واضغط □: يستمر النسخ من %u %%.
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: نسخ %s: إعادة محاولة ما لم يقرأ، بقي %u قطاع · □ للإنهاء الآن
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: نسخ %s: %u %% · القرص مخدوش هنا: يتم تخطيه والعودة إليه في النهاية · □ للإلغاء
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: بعد نسخه مرة، يفتح القرص نسخته: أسرع ودون ضجيج المشغّل.
@@ -796,14 +859,8 @@ tr:  جارٍ تنزيل الغلاف...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: عادت هذه اللعبة إلى إعدادات المصنع.
 
-es: Cancelando la copia...
-tr: جارٍ إلغاء النسخ...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: هذا القرص منسوخ على PS4 بالفعل. X لتشغيل النسخة.
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: اضغط المثلث لقراءة القرص، ثم □ لنسخه.
 
 es: Quitado de favoritos.
 tr: أُزيلت من المفضلة.
@@ -1093,6 +1150,9 @@ tr: شكل الصورة على الشاشة. تُحفظ لهذه اللعبة
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: إظهار أو إخفاء FPS والسرعة والأزمنة
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: أكثر من 130 % مخصص للمودات والبرامج المنزلية: يعمل PS4 أكثر بكثير وقد تصبح اللعبة أبطأ. إذا حدث ذلك فارجع إلى 100 %
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: نسبة أقل = FPS أعلى على PS4 (قد تفقد اللعبة إطارات). تُحفظ لهذه اللعبة
 
@@ -1297,6 +1357,36 @@ tr: الذاكرة
 es: De memoria, parte %u de %u
 tr: الذاكرة %u من %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: شفرات تم تنزيلها:  %u، لكنها لنسخة أخرى من اللعبة
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: تنزيل الشفرات:  لا توجد لنسختك من هذه اللعبة
+
+es: Bajar otra vez los trucos de este juego
+tr: تنزيل شفرات هذه اللعبة مرة أخرى
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: الشفرات الموجودة لنسخة بلد آخر: في نسختك لا تفعل شيئا غالبا وقد توقف اللعبة. إذا وجدت شفرة لنسختك فاكتبها في السطر التالي.
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: توجد فقط لنسخة بلد آخر ولا تعمل في نسختك. إذا وجدت شفرة لنسختك فاكتبها في السطر التالي.
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: ما قمت بتنزيله من قبل قد يكون لنسخة أخرى من اللعبة ولا يفعل شيئا. X: يبحث Forja الآن عن شفرات نسختك.
+
+es: Todos los que no tienen nombre
+tr: كل الشفرات بدون اسم
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: لنسخة بلد آخر: في نسختك قد لا تفعل شيئا أو توقف اللعبة
+
+es: De otra versión
+tr: لنسخة أخرى
+
+es: De otra versión, parte %u de %u
+tr: لنسخة أخرى، الجزء %u من %u
+
 es: Filtro VU1:  sin datos todavía
 tr: مرشّح VU1:  لا بيانات بعد
 
@@ -1378,17 +1468,29 @@ tr: : لا يُرسم. X يعيده؛ المربع يعيد الكل
 es: . X lo apaga: mira qué deja de verse
 tr: . X يطفئه: لاحظ ما يختفي
 
-es: Sí, precargadas
-tr: نعم، محمّلة مسبقًا
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: حزم الخامات مخصصة لألعاب PS2 فقط
 
-es: Texturas HD:  < %s >
-tr: نسيج عالي الدقة:  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: لا توجد حزمة لهذه اللعبة. انسخها عبر FTP إلى /data/ForjaSX2/textures/%s/replacements ثم افتح هذه القائمة من جديد
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: عُثر على الحزمة (textures/%s/replacements). التحميل المسبق يمنع التقطّع لكنه يستهلك ذاكرة أكثر
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: مجلد %s موجود، لكن لا تصلح أي من صوره البالغة %u: يجب أن تكون من حزمة لـ PCSX2 بصيغة PNG أو DDS وبأسمائها الأصلية
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: لا توجد حزمة: انسخها عبر FTP إلى /data/ForjaSX2/textures/%s/replacements
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: عُثر على %u صورة في textures/%s. اضغط X لاستخدامها. تستهلك الذاكرة وقد تقلل FPS
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: الحزمة لا تتسع كاملة في ذاكرة PS4: بقيت %u صورة كما في اللعبة الأصلية. جرّب حزمة أخف
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: عُثر على %u صورة، وُضعت %u منها. تدخل كل صورة عندما تستخدمها اللعبة لأول مرة
+
+es: Paquete de texturas:  < %s >
+tr: حزمة الخامات:  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: حزمة الخامات لا تتسع كاملة في الذاكرة: يبقى بعضها كما في اللعبة الأصلية
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: الإعدادات المقترحة:  جارٍ البحث في GitHub...
@@ -1462,6 +1564,30 @@ tr: مرشح الخامات:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: الناعم يخفف البكسلة، لكن قد تبدو الصورة ضبابية. العادي كما في PS2. يُحفظ لهذه اللعبة
 
+es: Líneas finas
+tr: خطوط رفيعة
+
+es: Rejilla
+tr: شبكة
+
+es: Tubo de tele
+tr: شاشة قديمة
+
+es: Bordes limpios
+tr: حواف نظيفة
+
+es: Filtro de pantalla:  < %s >
+tr: مرشح الشاشة:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: مثل تلفاز قديم مع شبكة الألوان. هو الأكثر طلبا من PS4: إذا أصبحت اللعبة بطيئة فجرب خطوط رفيعة
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: يكبر الصورة بطريقة AMD (FSR): حواف أنظف. يطلب القليل من PS4. يحفظ لهذه اللعبة
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: لتظهر الصورة مثل تلفاز قديم. تصبح أغمق قليلا: استخدم السطوع. يحفظ لهذه اللعبة
+
 es: Público por software:  este juego no lo usa
 tr: الجمهور بالبرمجيات:  لا تستخدمه هذه اللعبة
 
@@ -1503,6 +1629,21 @@ tr: اللاعبون على هذا PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: للعب 3 أو 4 هنا، في الألعاب التي تسمح بذلك: يدخل كل لاعب بيده ومستخدمه، أو كضيف. يشغله التلقائي إذا كانت 3 أيدٍ تعمل عند فتح اللعبة. أعد تشغيل اللعبة لترى التغيير
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: ذاكرة موسعة (128 MB):  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: لا توجد الآن ذاكرة كافية في PS4 لهذا وتستمر اللعبة بذاكرتها 32 MB. أغلق Forja وافتحها من جديد ثم حاول مرة أخرى
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: يسري عند إعادة تشغيل اللعبة. تبقى ملفات بطاقة الذاكرة، ولن تُفتح الحالات المحفوظة قبل التغيير
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: مفعّلة. الحالات المحفوظة بهذه الطريقة لا تُفتح إلا وهي مفعّلة
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: فقط للمودات التي تطلبها: تنتقل ذاكرة PS2 من 32 إلى 128 MB. لا تفيد الألعاب العادية وتستهلك نحو 400 MB إضافية من PS4
 
 es: %u de %u  ·  %u puntos
 tr: %u من %u  ·  %u نقطة
@@ -1858,14 +1999,191 @@ tr: لا توجد بطاقة ذاكرة: ما تلعبه الآن لن يُحف�
 es: Esperando a %s... Círculo para salir
 tr: في انتظار %s... الدائرة للخروج
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: في انتظار %s. L3+R3: المتابعة بدون هذا الشخص
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s دخل غرفتك. L3+R3 للبدء
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s فتح القائمة. L3+R3: مغادرة الغرفة والمتابعة وحدك
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s دخل: غرفتك مكتملة. L3+R3 للبدء
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: في انتظار %s. L3+R3: مغادرة الغرفة والمتابعة وحدك
+es: %s salió de tu sala
+tr: %s خرج من غرفتك
+
+es: Jugar en línea este juego
+tr: العب هذه اللعبة عبر الإنترنت
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X: أنشئ غرفة أو ادخل غرفة صديق، كل واحد على جهازه. يمكنك متابعة اللعب حتى يصلوا
+
+es: Tu sala en línea:  %d de %d
+tr: غرفتك على الإنترنت:  %d من %d
+
+es: X: ver quién está y empezar
+tr: X: اعرف من فيها وابدأ
+
+es: Esa sala ya no está en la lista
+tr: لم تعد تلك الغرفة في القائمة
+
+es: Este juego es para un solo jugador
+tr: هذه اللعبة للاعب واحد فقط
+
+es: Crear una sala con código
+tr: إنشاء غرفة برمز
+
+es: Crear una sala abierta para todos
+tr: إنشاء غرفة مفتوحة للجميع
+
+es: Entrar en la sala de un amigo
+tr: دخول غرفة صديق
+
+es: Escribes su código. Este juego se cierra
+tr: تكتب رمزه. تُغلق هذه اللعبة
+
+es: ¿Empezar la partida?
+tr: هل تبدأ المباراة؟
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: تُغلق اللعبة وتبدأ من أولها للجميع. ما لم تحفظه يضيع
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: تُغلق هذه اللعبة. ما لم تحفظه يضيع
+
+es: Escribir el código
+tr: كتابة الرمز
+
+es: Se juega sin memory card
+tr: اللعب بدون بطاقة ذاكرة
+
+es: El que te pasó quien creó la sala
+tr: الرمز الذي أعطاك إياه من أنشأ الغرفة
+
+es: Cerrar la sala
+tr: إغلاق الغرفة
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: يخرج من دخلوا، وتبقى أنت في لعبتك
+
+es: Seguir jugando mientras llegan
+tr: متابعة اللعب حتى يصلوا
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: تبقى الغرفة مفتوحة. يخبرك إشعار بمن يدخل
+
+es: EL JUEGO SIGUE
+tr: اللعبة مستمرة
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: عبر الإنترنت لا توجد حالات ولا غش ولا CPU ولا إعادة تشغيل: ستغيّر اللعبة على جهازك فقط
+
+es: Seguir sin %s
+tr: المتابعة بدون %s
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X: يخرج هذا الشخص من الغرفة ويتابع الآخرون اللعب
+
+es: Dejar la sala y seguir solo
+tr: مغادرة الغرفة والمتابعة وحدك
+
+es: X otra vez para salir de la sala
+tr: X مرة أخرى لمغادرة الغرفة
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s يفتح المباراة... الدائرة للخروج
+
+es: Seguir la partida
+tr: متابعة المباراة
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: انقطع اتصالك بتلك المباراة. X: تُفتح اللعبة وتدخل حيث وصل الآخرون
+
+es: Volver a la partida
+tr: العودة إلى المباراة
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X: تُنشأ الغرفة من جديد ويتابع الجميع من حيث توقفتم، ببطاقة ذاكرتك. أعطهم الرمز
+
+es: Círculo para salir
+tr: اضغط الدائرة للخروج
+
+es: Círculo para seguir sin esperar
+tr: اضغط الدائرة للمتابعة دون انتظار
+
+es: El juego de esa partida no está en la biblioteca
+tr: لعبة تلك المباراة ليست في المكتبة
+
+es: Esa partida ya terminó
+tr: انتهت تلك المباراة
+
+es: Guardando la partida en línea...
+tr: جارٍ حفظ المباراة عبر الإنترنت...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: الغرفة لا تستجيب. إذا كان أصدقاؤك ما زالوا يلعبون، فحاول مرة أخرى بعد قليل
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: للعودة إليهم: L3+R3 > العودة إلى المباراة
+
+es: Poniendo la partida igual en todas las consolas
+tr: جعل المباراة متطابقة على كل الأجهزة
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: يمكنك إغلاق القائمة: اللعبة مستمرة، وفور ردهم تعود إليهم
+
+es: Seguir
+tr: متابعة
+
+es: Todos la cargan y siguen desde ahí
+tr: يحمّلها الجميع ويتابعون من هناك
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X: تدخل الغرفة من جديد حيث وصل الآخرون
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X: تواصل اللعب، ويمكن لهذا الشخص العودة متى شاء
+
+es: %s está volviendo a la partida: %d %%
+tr: %s يعود إلى المباراة: %d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: انقطع اتصال %s. يمكنه الدخول من جديد
+
+es: %s volvió a la partida
+tr: عاد %s إلى المباراة
+
+es: Con %s
+tr: مع %s
+
+es: Donde la dejaron el %s
+tr: من حيث توقفتم يوم %s
+
+es: Seguir la partida del %s con %s
+tr: متابعة مباراة %s مع %s
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: انقطعت مباراتك مع %s. للعودة: عبر الإنترنت > العودة إلى المباراة
+
+es: Volviendo a la partida: %d %%
+tr: جارٍ العودة إلى المباراة: %d %%
+
+es: %s y %s
+tr: %s و%s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: أُغلق Forja أثناء حفظ اللعبة: في بطاقة ذاكرتك الحفظ السابق، والأخير محفوظ على حدة في استيراد حفظ
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: فُتحت الغرفة من جديد: اخرج إلى المكتبة واختر عبر الإنترنت > العودة إلى المباراة
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s فتح القائمة. تستمر المباراة عندما يغلقها
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: في انتظار %s. إن لم يعد، يمكنك المتابعة بدون انتظار من القائمة (L3+R3)
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: تعذّر فتح مباراة غرفتك. أنشئها من جديد
+
+es: Abriendo la partida en línea...
+tr: جارٍ فتح المباراة عبر الإنترنت...
 
 es: Prueba automática: paso %d de %d
 tr: اختبار تلقائي: الخطوة %d من %d
@@ -1911,6 +2229,33 @@ tr: أين يظهر:  < لم يُختر >
 
 es: Dónde se ve:  < %s >
 tr: أين يظهر:  < %s >
+
+es: No responde
+tr: لا يستجيب
+
+es: Se mueve solo
+tr: يتحرك وحده
+
+es: Los botones están cambiados
+tr: الأزرار متبدلة
+
+es: Responde tarde
+tr: يستجيب متأخرا
+
+es: No vibra
+tr: لا يهتز
+
+es: El segundo mando no funciona
+tr: يد التحكم الثانية لا تعمل
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: مشكلة يد التحكم:  < لم يتم الاختيار >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: يسار/يمين: ما تلاحظه في يد التحكم. المقاييس لا تراه: يُرسل مع التقرير
+
+es: Qué le pasa al mando:  < %s >
+tr: مشكلة يد التحكم:  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: يسار/يمين: في أي جزء من الشاشة أو في أي لحظة يظهر الخلل. أنت وحدك تراه: يُرسل مع التقرير
@@ -2013,9 +2358,6 @@ tr: تعذّر إنشاء النسخة في /data/ForjaSX2/roms (الخطأ %d).
 
 es: Copia cancelada. No quedó nada a medias.
 tr: أُلغي النسخ. لم يبقَ شيء غير مكتمل.
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: أُخرج القرص أو توقّف المشغّل عن قراءته: حُذفت النسخة غير المكتملة.
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: لا توجد مساحة على PS4: يلزم %llu غيغابايت فارغة. حُذفت النسخة غير المكتملة.
@@ -2308,6 +2650,27 @@ tr: أزرار وحدة التحكم:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: اختر ما يفعله كل زر في هذه اللعبة، مثلاً أن يكون X دائرة
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: تبديل الأسهم والعصا اليسرى:  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: نعم: تعمل الأسهم مثل العصا اليسرى وتعمل العصا مثل الأسهم. تُحفظ لهذه اللعبة. لكل الألعاب: المكتبة > إعدادات المحاكي
+
+es: Vibración:  < %s >
+tr: الاهتزاز:  < %s >
+
+es: Vibración:  < %d %% >
+tr: الاهتزاز:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: تهتز يد التحكم عندما تطلب اللعبة ذلك. إذا لم تهتز، راجع خيارات اللعبة وإعدادات أيدي التحكم في PS4. يُحفظ لهذه اللعبة
+
+es: Vibración del mando
+tr: اهتزاز يد التحكم
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: في كل الألعاب، قوة اهتزاز يد التحكم عندما تطلب اللعبة ذلك. للعبة واحدة فقط: L3+R3 أثناء اللعب
+
 es: Brillo:  < %d %% >
 tr: السطوع:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: الغرف المفتوحة
 es: Tu nombre en línea
 tr: اسمك على الإنترنت
 
+es: Cruceta y palanca cambiadas
+tr: تبديل الأسهم والعصا اليسرى
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: غرف فتحها آخرون للجميع: ما اللعبة المطلوبة وكم ينقص وهل يمكنك الدخول. X للدخول بلا رمز
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: هكذا يراك من لا تعرفهم. لا يظهر اسم مستخدم PS4 في الغرف المفتوحة. X لتغييره
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: في كل الألعاب، تعمل الأسهم مثل العصا اليسرى وتعمل العصا مثل الأسهم. للعبة واحدة فقط: L3+R3 أثناء اللعب
 
 es: Ver la lista
 tr: عرض القائمة
@@ -2490,3 +2859,423 @@ tr: أخرجك من أنشأ الغرفة.
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: خرجت من الغرفة: يجب أن تكون لديك اللعبة.
+
+es: Tu contraseña (se ve al escribir)
+tr: كلمة المرور (تظهر أثناء الكتابة)
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: اكتب اسم المستخدم في RetroAchievements، وليس بريدك
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: تاريخ PS4 غير صحيح. صححه من الإعدادات > التاريخ والوقت ثم حاول مرة أخرى
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: محاولات كثيرة. انتظر دقيقة ثم حاول مرة أخرى
+
+es: Ver la contraseña al escribirla
+tr: إظهار كلمة المرور أثناء الكتابة
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: مع لا تظهر نقاط. اختر نعم لمراجعة الأحرف الكبيرة والرموز
+
+es: Sin memory card
+tr: بدون بطاقة ذاكرة
+
+es: La tuya
+tr: بطاقتك
+
+es: La de %s
+tr: بطاقة %s
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: تعذر استخدام بطاقة ذاكرتك: اللعب بدونها. X للمحاولة مرة أخرى
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: اللعب بملفات الحفظ الخاصة به. بطاقتك لا تتغير
+
+es: Nadie carga ni guarda partidas
+tr: لا أحد يحمّل أو يحفظ
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: الجميع يلعبون بملفات حفظك وما تحفظونه يبقى فيها. X للعب بدون بطاقة ذاكرة
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: لا أحد يحمّل أو يحفظ. X لاستخدام بطاقتك
+
+es: El juego se abre en cuanto todos la tengan
+tr: تفتح اللعبة عندما تصل إلى الجميع
+
+es: Pasando tu memory card a las otras consolas...
+tr: جارٍ إرسال بطاقة ذاكرتك إلى الأجهزة الأخرى...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: جارٍ استلام بطاقة ذاكرة %s: %d %%
+
+es: Memory cards de jugar en línea
+tr: بطاقات ذاكرة اللعب عبر الإنترنت
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: بطاقات الغرف التي دخلتها: يمكنك نقل حفظ إلى بطاقتك
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: بطاقة الذاكرة ليست متطابقة على كل الأجهزة. أنشئوا غرفة أخرى وحاولوا مرة أخرى.
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: ما تحفظه يستمر في الذهاب إلى بطاقة ذاكرتك.
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: ما تحفظه يبقى في نسخة منفصلة: ستجدها في استيراد حفظ.
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: ما حفظتموه عبر الإنترنت ليس في بطاقة ذاكرتك بعد: أفرغ مساحة على PS4 وافتح Forja مرة أخرى
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: تغيرت بطاقة ذاكرتك أثناء اللعب: ما حفظتموه عبر الإنترنت بقي منفصلًا في استيراد حفظ
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: أنت أنشأت الغرفة: إن خرجت تنتهي للجميع.
+
+es: Los demás siguen sin ti.
+tr: يتابع الآخرون بدونك.
+
+es: Todos juegan con tu memory card
+tr: يلعب الجميع ببطاقة ذاكرتك
+
+es: No queda nadie en la sala
+tr: لم يبق أحد في الغرفة
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: جارٍ إرسال لعبتك إلى الآخرين: %d %%. الدائرة للخروج
+
+es: Avisos de salas nuevas
+tr: تنبيهات الغرف الجديدة
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: ينبهك عندما يفتح أحدهم غرفة للعبة لديك، في المكتبة أو أثناء اللعب. لا يصل شيء و Forja مغلق
+
+es: %s abrió una sala de %s
+tr: %s فتح غرفة %s
+
+es: Abrieron %d salas de juegos que tienes
+tr: فُتحت %d غرف لألعاب لديك
+
+es: L3+R3 para ver la lista
+tr: L3+R3 لرؤية القائمة
+
+es: Entra en En línea > Salas abiertas
+tr: ادخل إلى عبر الإنترنت > الغرف المفتوحة
+
+es: Salas abiertas para ti:  %d
+tr: غرف مفتوحة لك:  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X: رؤيتها في المكتبة والدخول
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: ستُغلق اللعبة ويضيع ما لم يُحفظ. X مرة أخرى للذهاب إلى القائمة
+
+es: Buscando la sala...
+tr: جارٍ البحث عن الغرفة...
+
+es: No se encontró la sala
+tr: لم يُعثر على الغرفة
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: هذا الرمز غير موجود أو أُغلقت الغرفة. راجع الأحرف
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: تعذر البحث عن الرمز القصير. اطلب من صديقك الرمز الطويل الظاهر في غرفته
+
+es: Pidiendo el código...
+tr: جارٍ طلب الرمز...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: لا يوجد رمز قصير الآن: أعطهم هذا، فهو يعمل أيضًا
+
+es: Código largo
+tr: الرمز الطويل
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: يعمل أيضًا: أعطهم هذا إن لم ينجح القصير
+
+es: Entrar en la sala de %s
+tr: ادخل غرفة %s
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: تُغلق اللعبة ويضيع ما لم يُحفظ. X مرة أخرى للدخول
+
+es: Volver a oír su voz
+tr: سماع صوته من جديد
+
+es: No oír su voz
+tr: عدم سماع صوته
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: يبقى في الغرفة. يتغير فقط ما تسمعه أنت
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: يمكن لأي شخص الدخول الآن: تم إيقاف الميكروفون
+
+es: X para sacar o silenciar a esta persona
+tr: X لإخراج هذا الشخص أو كتم صوته
+
+es: X para volver a oír su voz
+tr: X لسماع صوته من جديد
+
+es: X para no oír su voz
+tr: X لعدم سماع صوته
+
+es: Silenciado
+tr: مكتوم
+
+es: Hablando
+tr: يتحدث
+
+es: Micrófono
+tr: الميكروفون
+
+es: Volumen de las voces
+tr: مستوى الأصوات
+
+es: Sin micrófono
+tr: بدون ميكروفون
+
+es: Con micrófono
+tr: مع ميكروفون
+
+es: No se pudo
+tr: تعذّر ذلك
+
+es: Sí, pero no hay ninguno
+tr: نعم، لكن لا يوجد أي ميكروفون
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: مغلق: في الغرفة المفتوحة سيسمعك أشخاص لا تعرفهم
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: شغّله للتحدث مع من في الغرفة. الأفضل مع سماعات
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: لا يسمح PS4 باستخدام الميكروفون (%08X). يمكنك سماع الآخرين
+
+es: Conecta al mando unos audífonos con micrófono
+tr: وصّل سماعات بها ميكروفون بيد التحكم
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: يتوقف صوتك للحظة: الإنترنت أو PS4 لا يلحق
+
+es: PRENDIDO: te oye gente que no conoces
+tr: قيد التشغيل: يسمعك أشخاص لا تعرفهم
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: قيد التشغيل: يسمعك من في الغرفة. مع السماعات لا يوجد صدى
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: مستوى سماعك للآخرين. صوت اللعبة لا يتغير
+
+es: Recibiendo la partida de %s: %d %%
+tr: جارٍ استلام لعبة %s: %d %%
+
+es: La partida empieza
+tr: تبدأ اللعبة
+
+es: Desde donde vas
+tr: من حيث وصلت
+
+es: Desde el principio
+tr: من البداية
+
+es: Desde donde va %s
+tr: من حيث وصل %s
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: في الغرفة المفتوحة للجميع تبدأ اللعبة دائمًا من البداية
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: يكمل الجميع لعبتك من حيث هي الآن. X للبدء من البداية
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: تبدأ اللعبة من الصفر على كل الأجهزة. X للمتابعة من حيث وصلت
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: سيحمّل جهاز PS4 لعبته: تابع فقط إذا كنت تعرف من أعطاك الرمز
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: تُغلق اللعبة وتُفتح على كل الأجهزة من حيث وصلت. يجب إرسال لعبتك إليهم أولًا: قد يستغرق ذلك دقيقة
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: مع الذاكرة الموسعة (128 MB) لا يمكن المتابعة من حيث وصلت: اختر البدء من البداية
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: تعذّرت المتابعة من حيث كانت اللعبة. أنشئوا غرفة أخرى وابدؤوا من البداية.
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: لا يمكن في هذه اللحظة بالذات: واصل اللعب ثانية ثم حاول مرة أخرى
+
+es: BIOS para jugar
+tr: BIOS للعب
+
+es: BIOS de tus salas
+tr: BIOS غرفك
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: جهاز PS2 الذي تفتح به الألعاب. حفظك يعمل مع أي واحد
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: المستخدم في الغرف التي تنشئها: يحتاج كل من يدخل إلى نفسه. في غرفة غيرك يضع Forja وحده ما تطلبه
+
+es: La de jugar
+tr: نفس اللعب
+
+es: Preguntar
+tr: اسأل
+
+es: ¿Con qué BIOS juegan?
+tr: بأي BIOS ستلعبون؟
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: يحتاج كل من يدخل إلى نفسه. حتى لا يسأل: عبر الإنترنت، BIOS غرفك
+
+es: Tiempo de la PS2
+tr: وقت PS2
+
+es: ¡Mejor marca!
+tr: رقم قياسي جديد!
+
+es: Final
+tr: النهاية
+
+es: Tramo %u de %u
+tr: المقطع %u من %u
+
+es: Tramo %u
+tr: المقطع %u
+
+es: Mejor marca
+tr: أفضل وقت
+
+es: Suma de mejores tramos
+tr: مجموع الأفضل
+
+es: Velocidad
+tr: السرعة
+
+es: Abre el juego de nuevo para empezar limpio
+tr: افتح اللعبة من جديد لبداية نظيفة
+
+es: Se cargó un estado
+tr: تم تحميل حالة
+
+es: Trucos o parches
+tr: غش أو رقع
+
+es: CPU distinta de la PS2
+tr: المعالج مختلف عن PS2
+
+es: Cuadros saltados o generados
+tr: إطارات متخطاة أو مولدة
+
+es: Ritmo distinto de la PS2
+tr: إيقاع مختلف عن PS2
+
+es: El juego se reinició
+tr: أعيد تشغيل اللعبة
+
+es: Bajó de velocidad
+tr: انخفضت السرعة
+
+es: MODO SPEEDRUN
+tr: وضع السبيدرن
+
+es: CRONÓMETRO
+tr: المؤقت
+
+es: Intento %u
+tr: المحاولة %u
+
+es: Cronómetro:  < %s >
+tr: المؤقت:  < %s >
+
+es: Modo speedrun
+tr: وضع السبيدرن
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: مؤقت فوق اللعبة مع المقاطع وأفضل وقت لك. يُحفظ لهذه اللعبة
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: يقيس الوقت الحقيقي ووقت PS2. تبقى إعداداتك كما هي
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: تعمل اللعبة كما في PS2: دون غش ودون تحميل حالات ودون تسريع. أغلق اللعبة وافتحها من جديد لبداية نظيفة
+
+es: Botones del cronómetro:  < %s >
+tr: أزرار المؤقت:  < %s >
+
+es: L3 y figuras
+tr: L3 وأزرار الأشكال
+
+es: R3 y cruceta
+tr: R3 وأزرار الاتجاه
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: مع الضغط على L3: X يبدأ ويسجل مقطعًا، المثلث ينهي، المربع يتراجع، والدائرة لثانية تعيد الضبط
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: مع الضغط على R3: اليمين يبدأ ويسجل مقطعًا، الأعلى ينهي، اليسار يتراجع، والأسفل لثانية يعيد الضبط
+
+es: ¿Borrar la mejor marca?
+tr: حذف أفضل وقت؟
+
+es: Mejor marca:  %s
+tr: أفضل وقت:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: X مرة أخرى يحذفه مع مقاطعه. لا يمكن استرجاعه
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: المحاولات: %u. X يحذفه للبدء من الصفر
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: لا يمكن تغيير هذا في وضع السبيدرن. تجده في المؤقت
+
+es: Tele suave
+tr: تلفاز ناعم
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: مثل تلفاز قديم، دون تعتيم الصورة وبلا تكلفة تقريبًا. يُحفظ لهذه اللعبة
+
+es: Lugar del cronómetro:  < %s >
+tr: مكان المؤقت:  < %s >
+
+es: Arriba a la derecha
+tr: أعلى اليمين
+
+es: Arriba a la izquierda
+tr: أعلى اليسار
+
+es: Abajo a la derecha
+tr: أسفل اليمين
+
+es: Abajo a la izquierda
+tr: أسفل اليسار
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: ضعه حيث لا يغطي ما تحتاج إلى رؤيته في اللعبة
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: أعد ضبط المؤقت قبل تغيير هذا
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: تعذر حفظ أفضل وقت. وفّر مساحة على PS4
+
+es: Mejor marca (con avisos)
+tr: أفضل وقت (مع تنبيهات)
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: كانت فيه تنبيهات: محاولة نظيفة تحل محله حتى لو كانت أطول. X يحذفه
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: المربع: العودة إلى إعداداتك السابقة إن كانت أفضل. X: جلب الإعدادات الموصى بها من GitHub مرة أخرى
+
+es: Vuelven los ajustes que tenías antes
+tr: عادت إعداداتك السابقة

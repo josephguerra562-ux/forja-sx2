@@ -102,7 +102,9 @@ bool INISettingsInterface::Save(Error* error)
 	if (fp)
 	{
 		err = m_ini.SaveFile(fp, false);
-		std::fclose(fp);
+		// In the app: a full disk is seen here. Without this look, the empty temporary went over the good file and it said "saved".
+		if (std::fclose(fp) != 0 && err == SI_OK)
+			err = SI_FILE;
 
 		if (err != SI_OK)
 		{

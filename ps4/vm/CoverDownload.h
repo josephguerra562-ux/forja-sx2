@@ -34,11 +34,15 @@ namespace PS4CoverHttp
 		// post: a form's text, or null to GET. True when the whole answer came, whatever its status code says.
 		bool Ask(const std::string& url, const std::string* post, int& http, std::vector<unsigned char>& body, size_t max_bytes);
 		void Close(); // the connection; the next request opens another
+		// After an Ask without an answer (630 in the app): the PS4's error, and whether the certificate isn't of the console's date.
+		int Error() const { return m_error; }
+		bool BadDate() const { return m_bad_date; }
 
 	private:
 		std::string m_agent, m_origin;
 		unsigned m_wait_s = 0;
-		int m_template = -1, m_connection = -1;
+		int m_template = -1, m_connection = -1, m_error = 0;
+		bool m_bad_date = false;
 	};
 }
 

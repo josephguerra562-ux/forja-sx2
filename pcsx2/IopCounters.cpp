@@ -15,6 +15,7 @@
 #include "IopDma.h"
 #include "CDVD/CDVD.h"
 #include "ForjaIopThread.h" // 336 in the app, "IOP en paralelo"
+#include "ForjaPunto.h" // 671 in the app
 
 #include <math.h>
 #include <atomic>
@@ -877,6 +878,12 @@ bool SaveStateBase::psxRcntFreeze()
 	Freeze(psxNextStartCounter);
 	Freeze(hBlanking);
 	Freeze(vBlanking);
+	if (IsLoading() && ForjaPunto::g_cargando) // 671 in the app: the divisors, and how much the USB is behind
+	{
+		for (const psxCounter& c : psxCounters)
+			m_error |= c.rate == 0 || c.rate > 0x100000;
+		m_error |= !ForjaPunto::Cerca(psxCounters[7].startCycle, psxRegs.cycle) || !ForjaPunto::Cerca(psxRegs.iopNextEventCycle, psxRegs.cycle);
+	}
 	if (IsLoading())
 		ForjaIopHblankMatters(); // 336 in the app
 

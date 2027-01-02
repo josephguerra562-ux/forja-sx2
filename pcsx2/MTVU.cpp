@@ -2665,6 +2665,7 @@ __ri void VU_Thread::WaitOnSize(s32 size)
 			return;
 	}
 	MTGS::ForjaFlushMtvuIf(2); // 248 in the app: before waiting for the VU thread (it may wait for the GS thread)
+	MTGS::ForjaWakeForVu(); // 699 in the app
 	struct OrbisRingTimer { unsigned long long t0 = __builtin_ia32_rdtsc(); ~OrbisRingTimer() { g_orbis_ee_vuring_ticks += __builtin_ia32_rdtsc() - t0; } } orbis_ring_timer; // eerec-281
 	OrbisEEWaitScope orbis_wait; // vk-285-8
 	for (;;)
@@ -2714,6 +2715,7 @@ void VU_Thread::OrbisWaitLapStart(s32 null_pos)
 		return;
 	m_orbis_lap_waits++;
 	MTGS::ForjaFlushMtvuIf(2); // 248 in the app
+	MTGS::ForjaWakeForVu(); // 699 in the app
 	struct OrbisRingTimer { unsigned long long t0 = __builtin_ia32_rdtsc(); ~OrbisRingTimer() { g_orbis_ee_vuring_ticks += __builtin_ia32_rdtsc() - t0; } } orbis_ring_timer;
 	OrbisEEWaitScope orbis_wait;
 	do
@@ -2906,8 +2908,22 @@ u32 VU_Thread::Get_vuCycles()
 }
 
 // What Get_MTVUChanges does with each notice (567: apart, for "Parejo").
+u64 g_forja_vu1_aviso = 0, g_forja_vu1_avisos = 0; // 707 in the app: the cycle of the last one, and how many. The EE's thread only.
+// A PS2 that starts, or that comes from a saved state: its cycles are others. Three seconds to see whether it is one of those games.
+void ForjaVU1AvisoOtraVez()
+{
+	g_forja_vu1_aviso = cpuRegs.cycle - PS2CLK * 7ull;
+}
+
+static void ForjaVU1Aviso()
+{
+	g_forja_vu1_aviso = cpuRegs.cycle;
+	g_forja_vu1_avisos++;
+}
+
 static void VU1Senal(u64 signal)
 {
+	ForjaVU1Aviso();
 	ORBIS_EEDIAG(OrbisEEDiag::mtvu_signal++); // 150 in the app
 	GUNIT_WARN("SIGNAL firing");
 	const u32 signalMsk = (u32)(signal >> 32);
@@ -2932,6 +2948,7 @@ static void VU1Senal(u64 signal)
 
 static void VU1Finish()
 {
+	ForjaVU1Aviso();
 	ORBIS_EEDIAG(OrbisEEDiag::mtvu_finish++); // 150 in the app
 	GUNIT_WARN("Finish firing");
 	gifUnit.gsFINISH.gsFINISHFired = false;
@@ -2943,6 +2960,7 @@ static void VU1Finish()
 
 static void VU1Etiqueta(u64 label)
 {
+	ForjaVU1Aviso();
 	ORBIS_EEDIAG(OrbisEEDiag::mtvu_label++); // 150 in the app
 	GUNIT_WARN("LABEL firing");
 	const u32 labelMsk = (u32)(label >> 32);
@@ -2952,6 +2970,7 @@ static void VU1Etiqueta(u64 label)
 
 static void VU1TBit()
 {
+	ForjaVU1Aviso();
 	VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 	VU0.VI[REG_VPU_STAT].UL |= 0x0400;
 	ORBIS_EEDIAG(OrbisEEDiag::mtvu_tbit++); // 150 in the app
@@ -3022,6 +3041,8 @@ void VU_Thread::ParejoEsperar(u32 hechos)
 	bool hecho = false;
 	for (u32 i = 0; !(hecho = listo()); i++)
 	{
+		if (i == 2000)
+			MTGS::ForjaWakeForVu(); // 699 in the app: only now, there are hundreds of short waits in each frame
 		if (i < 2000)
 			_mm_pause();
 		else if (GetCPUTicks() - t0 < tope)
@@ -3056,6 +3077,15 @@ void VU_Thread::ParejoEntregar()
 		VU0.VI[REG_VPU_STAT].UL &= ~0xFF00;
 	if (a.avisos & InterruptFlagVUTBit)
 		VU1TBit();
+}
+
+void VU_Thread::ForjaAlDia()
+{
+	WaitVU();
+	if (!ForjaParejo::On())
+		return Get_MTVUChanges();
+	while (s_av_tomados != s_av_pedidos)
+		ParejoEntregar();
 }
 
 void VU_Thread::ParejoPedido(u32 fbrst)
@@ -3233,6 +3263,8 @@ void VU_Thread::WaitVU()
 #endif
 	FlushKick(); // vk-285-84: WaitForEmpty takes a spinning or sleeping thread as done
 	MTGS::ForjaFlushMtvuIf(2); // 248 in the app: the VU thread may be waiting for the GS thread to read its packets
+	if (!IsDone())
+		MTGS::ForjaWakeForVu(); // 699 in the app
 	const unsigned long long t0 = __builtin_ia32_rdtsc(); // eerec-281
 	OrbisEEWaitScope orbis_wait; // vk-285-8
 	semaEvent.WaitForEmpty();
@@ -3512,6 +3544,26 @@ void VU_Thread::ExecuteVU(u32 vu_addr, u32 vif_top, u32 vif_itop, u32 fbrst)
 		CPU_INT(VU_MTVU_BUSY, busy);
 	}
 }
+
+#if defined(PCSX2_PS4)
+// 605 in the app, "Racha de etiquetas" (MTVU.h, ForjaVifRacha.inl)
+static_assert(VU_Thread::RachaAnillo::kUnpack == MTVU_VIF_UNPACK);
+
+void VU_Thread::RachaAnillo::Empieza()
+{
+	t = &vu1Thread;
+	pfw = g_orbis_pfw.load(std::memory_order_relaxed);
+	Toma();
+}
+
+// The ring's end, or no room that this thread knows of: ReserveSpace, which goes round or waits.
+void VU_Thread::RachaAnillo::Lleno(s32 words)
+{
+	Entrega();
+	t->ReserveSpace(words);
+	Toma();
+}
+#endif
 
 void VU_Thread::VifUnpack(vifStruct& _vif, VIFregisters& _vifRegs, const u8* data, u32 size, int nocopy)
 {

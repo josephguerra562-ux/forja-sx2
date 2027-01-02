@@ -71,7 +71,19 @@ namespace ForjaParejo
 	void Cuadro(); // VMManager's PollInputOnCPUThread: the EE's thread, once a vsync, with the IOP still
 	void Reinicio(); // the PS2 starts over, or a state was loaded: from frame 0
 	u32 Cuadros();
+	// 670 in the app: after ForjaPunto::Cargar, the frame that g_red gets next; 0 at the match's start. 676: with nothing pressed up to there, in
+	// every console: a state doesn't keep the controllers.
+	void Desde(u32 cuadro);
+	u32 Todo(); // 676 in the app: the whole PS2 as it is, after Cargar: what the consoles of a match say to each other at a common point. Never 0
 	void Ajustes(SettingsInterface& si, const std::string& serial); // PCSX2's own keys, over the player's and under the lab's
+	// 723 in the app: ditto, with [Forja] Crono=2 and not in "Parejo". False: nothing to do. And the CPU's rate that the game's own entry asks for.
+	bool AjustesSpeedrun(SettingsInterface& si, const std::string& serial);
+	extern std::atomic<bool> g_speedrun; // what it said the last time: Patch.cpp leaves out the .pnach files, whose patches without a name are always on
+	int RitmoDelJuego(const std::string& serial);
+	// 653 in the app: main.cpp sets both before VMManager::Initialize. The memory card that every console has, in the cards' folder; empty: none.
+	// The second slot is always empty. And the PS2's date: the host's, that travels too, or what is saved would be from 2020; 0: that one.
+	extern std::string g_tarjeta;
+	extern s64 g_fecha;
 	void Cerrar();
 
 	// 568 in the app: what has to be the same in every console before the first frame, by parts: what they will compare when they meet, and
@@ -83,7 +95,9 @@ namespace ForjaParejo
 		u32 disco = 0; // its blocks, its kind and its first sectors: the CRC of a game is only its program's
 		u32 traductor = 0; // bit 0 fastmem, 1 its guards, 2 the quads, 3 the code near the program: they decide where a block of code ends
 		u32 idioma = 0;
+		u32 tarjeta = 0; // 653 in the app: the one that the game sees in the first slot; 0: none
 	};
+	u32 Procesador(bool anota = false); // Acuerdo's: a state loaded (ForjaPunto.h) can bring another program's fixes
 	Acuerdo Acordar(); // after VMManager::Initialize and before the first instruction: nothing else is reading the disc then
 	Acuerdo Empezar(); // there: it goes to the log and to the test's file
 } // namespace ForjaParejo

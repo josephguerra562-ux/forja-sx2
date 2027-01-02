@@ -56,6 +56,7 @@ namespace
 		BriefSrcPal = 1u << 24, // the texture's palette is for the shader
 		BriefLow = 1u << 25, // Target::UpdateValidChannels
 		BriefHigh = 1u << 26,
+		BriefReads = 1u << 27, // 685 in the app: the shader reads the target
 	};
 	constexpr u32 kForjaPlaceFrame = 0x3f3f01ffu, kForjaPlaceZ = 0x3f0001ffu;
 } // namespace
@@ -300,6 +301,7 @@ __noinline bool GSRendererHW::ForjaRepBriefTry()
 	g_forja_rep_n[DrawsCtx0 + ctx]++;
 	g_forja_rep_n[HitsCtx0 + ctx]++;
 	g_forja_rep_n[HitsMip] += mip_draw;
+	g_forja_rep_n[HitsReads] += (flags & BriefReads) != 0;
 	g_forja_rep_n[SkippedInval] += writes;
 	g_forja_rep_n[Brief]++;
 	ForjaGsTime::NoteArea(r.width(), r.height(), true);
@@ -519,7 +521,7 @@ __noinline int GSRendererHW::ForjaRepBriefMake(int slot, const ForjaRepNow& n, u
 		flag(conf.ps.automatic_lod && !conf.sampler.lodclamp, BriefMipGen) | flag(!conf.vs.iip, BriefFlat) | flag(conf.alpha_second_pass.enable, BriefSecond) |
 		flag(has(RepSameDraw), BriefSameDraw) | flag(src->m_palette != nullptr, BriefSrcPal) |
 		flag((rt_trbpp == 32 && (s.fm & 0x0F000000) != 0x0F000000) || rt_trbpp == 16, BriefLow) |
-		flag((rt_trbpp == 32 && (s.fm & 0xF0000000) != 0xF0000000) || rt_trbpp == 16, BriefHigh);
+		flag((rt_trbpp == 32 && (s.fm & 0xF0000000) != 0xF0000000) || rt_trbpp == 16, BriefHigh) | flag(s.reads_target, BriefReads);
 	b.fbmsk = s.ctx_post.FRAME.FBMSK;
 	b.slot = static_cast<u16>(slot);
 	if (side)

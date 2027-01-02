@@ -24,8 +24,10 @@ int32_t sceKernelAllocateDirectMemory(off_t start, off_t end, size_t len, size_t
 int32_t sceKernelMapDirectMemory(void** addr, size_t len, int32_t prot, int32_t flags, off_t phys, size_t align);
 int32_t sceKernelReleaseDirectMemory(off_t start, size_t len);
 int32_t sceKernelMunmap(void* addr, size_t len);
+int32_t sceKernelReserveVirtualRange(void** addr, size_t len, int32_t flags, size_t alignment); // 626 in the app
 int32_t sceKernelMprotect(const void* addr, size_t len, int32_t prot);
 int32_t sceKernelEnableDmemAliasing(void); // 420 in the app
+int32_t sceKernelAvailableDirectMemorySize(off_t start, off_t end, size_t align, off_t* physOut, size_t* sizeOut); // 625 in the app
 }
 extern "C" uint64_t ps4_monotonic_ns(void); // ps4/runtime/ps4_runtime.cpp
 
@@ -97,7 +99,28 @@ namespace
 	off_t s_data_phys = -1;
 	size_t s_data_bytes = 0;
 
-	void* ForjaDataInLargePages(size_t size)
+	// 626 in the app, "Memoria ampliada": in EEVM_MemoryAllocMess the 96 MiB of a developers' PS2 go between its 32 and what comes after them
+	// (scratchpad, ROMs, IOP, VUs, the VTLB's map). Without them that rest is mapped a second time where the struct has it, 128 MiB in, and no
+	// memory is spent: s_data_split. With them (ForjaExtraMemory) their own direct memory goes in the middle.
+	constexpr size_t kNormal = Ps2MemSize::MainRam, kExtra = Ps2MemSize::ExtraRam, kWhole = Ps2MemSize::TotalRam;
+	static_assert(kNormal + kExtra == kWhole && offsetof(EEVM_MemoryAllocMess, Scratch) == kWhole && HostMemoryMap::EEmemOffset == 0);
+	bool s_data_split = false;
+	off_t s_extra_phys = -1;
+
+	// The direct memory of a piece of the PS2's memory. -1: it has none, or not in one piece.
+	off_t ForjaPhysOf(size_t offset, size_t bytes)
+	{
+		if (!s_data_split)
+			return offset + bytes <= s_data_bytes ? s_data_phys + static_cast<off_t>(offset) : -1;
+		if (offset + bytes <= kNormal)
+			return s_data_phys + static_cast<off_t>(offset);
+		if (offset >= kWhole)
+			return offset - kExtra + bytes <= s_data_bytes ? s_data_phys + static_cast<off_t>(offset - kExtra) : -1;
+		return s_extra_phys >= 0 && offset >= kNormal && offset + bytes <= kWhole ? s_extra_phys + static_cast<off_t>(offset - kNormal) : -1;
+	}
+
+	// `split`: without the 96 MiB of the middle. False: all of it in one piece, for a console that didn't give the second view.
+	void* ForjaDataInLargePages(size_t size, bool split)
 	{
 		if (access("/data/ForjaSX2/vm-ram-chica", F_OK) == 0)
 		{
@@ -108,7 +131,7 @@ namespace
 		// unless the program asks for this first.
 		const int alias = sceKernelEnableDmemAliasing();
 		constexpr size_t big = 0x200000;
-		const size_t bytes = (size + big - 1) & ~(big - 1);
+		const size_t bytes = ((split ? size - kExtra : size) + big - 1) & ~(big - 1);
 		off_t phys = -1;
 		const int ra = sceKernelAllocateDirectMemory(0, static_cast<off_t>(sceKernelGetDirectMemorySize()), bytes, big, 0, &phys);
 		if (ra != 0)
@@ -142,10 +165,33 @@ namespace
 			sceKernelReleaseDirectMemory(phys, bytes);
 			return nullptr;
 		}
+		if (split)
+		{
+			void* const want = static_cast<u8*>(at) + kWhole;
+			void* rest = want;
+			const int rs = sceKernelMapDirectMemory(&rest, bytes - kNormal, 0x03, 0, phys + static_cast<off_t>(kNormal), big);
+			// The middle stays ours: nothing else of the app may be put where the 96 MiB would go.
+			void* const gap_want = static_cast<u8*>(at) + bytes;
+			void* gap = gap_want;
+			const int rg = rs == 0 && rest == want ? sceKernelReserveVirtualRange(&gap, kWhole - bytes, 0, big) : -1;
+			if (rg == 0 && gap != gap_want)
+				sceKernelMunmap(gap, kWhole - bytes);
+			if (rs != 0 || rest != want || (rg == 0 && gap != gap_want))
+			{
+				std::printf("[PS4] PS2 memory (626): its second part went to %p instead of %p (0x%x): in one piece then\n", rs == 0 ? rest : nullptr, want,
+					static_cast<unsigned>(rs));
+				if (rs == 0)
+					sceKernelMunmap(rest, bytes - kNormal);
+				sceKernelMunmap(at, bytes);
+				sceKernelReleaseDirectMemory(phys, bytes);
+				return ForjaDataInLargePages(size, false);
+			}
+		}
 		std::memset(at, 0, bytes); // direct memory keeps what the last program left in it
 		s_data_phys = phys;
 		s_data_bytes = bytes;
-		std::printf("[PS4] PS2 memory in large pages (418): on, %zu MiB of direct memory at %p\n", bytes >> 20, at);
+		s_data_split = split;
+		std::printf("[PS4] PS2 memory in large pages (418): on, %zu MiB of direct memory at %p%s\n", bytes >> 20, at, split ? "" : ", in one piece (626)");
 		return at;
 	}
 
@@ -235,10 +281,11 @@ namespace
 // 418 in the app: a view of the PS2's memory from its direct memory. ps4/core/HostSysPS4.cpp (SharedMemoryMappingArea::Map) and vtlb.cpp.
 bool ForjaMapDirectView(void* at, size_t offset, size_t bytes, int prot)
 {
-	if (s_data_phys < 0 || offset + bytes > s_data_bytes)
+	const off_t phys = s_data_phys < 0 ? -1 : ForjaPhysOf(offset, bytes);
+	if (phys < 0)
 		return false;
 	void* mapped = at;
-	const int rc = sceKernelMapDirectMemory(&mapped, bytes, prot, 0x10 /* MAP_FIXED */, s_data_phys + static_cast<off_t>(offset), 0);
+	const int rc = sceKernelMapDirectMemory(&mapped, bytes, prot, 0x10 /* MAP_FIXED */, phys, 0);
 	if (rc != 0 || mapped != at)
 	{
 		static int s_logged = 0;
@@ -246,6 +293,52 @@ bool ForjaMapDirectView(void* at, size_t offset, size_t bytes, int prot)
 			std::printf("[PS4] PS2 memory in large pages (418): view of %zu KiB at %p failed (0x%x)\n", bytes >> 10, at, static_cast<unsigned>(rc));
 		return false;
 	}
+	return true;
+}
+
+// 625 in the app: the biggest free piece of the console's direct memory, where the heap, the PS2's memory and the GPU's all come from. What it
+// can't tell is taken as plenty: then only the callers' own limits count.
+u64 ForjaBiggestFreeDirect()
+{
+	off_t at = 0;
+	size_t bytes = 0;
+	const int rc = sceKernelAvailableDirectMemorySize(0, static_cast<off_t>(sceKernelGetDirectMemorySize()), 2u << 20, &at, &bytes);
+	return rc == 0 ? static_cast<u64>(bytes) : u64{1} << 40;
+}
+
+// 626 in the app: the 96 MiB of the middle, in place once a game asks for them and until the app closes. With them the EE recompiler takes 288 MiB
+// more of the heap (its table and its copy of the code are as big as the memory), that may need its second 512 MiB: with less than 1 GiB free in
+// one piece they aren't given, and the game runs with its 32 MB. CPU thread, no game running.
+bool ForjaExtraMemory()
+{
+	constexpr u64 need = u64{1} << 30;
+	if (!SysMemory::s_data_memory)
+		return false;
+	if (s_extra_phys >= 0)
+		return true;
+	const u64 room = ForjaBiggestFreeDirect();
+	if (room < need)
+	{
+		std::printf("[PS4] Extra PS2 memory (626): not given, %llu MiB free in one piece\n", static_cast<unsigned long long>(room >> 20));
+		return false;
+	}
+	if (!s_data_split) // it was all there from the start (or in the old shared memory, vm-ram-chica)
+		return true;
+	off_t phys = -1;
+	const int ra = sceKernelAllocateDirectMemory(0, static_cast<off_t>(sceKernelGetDirectMemorySize()), kExtra, 0x200000, 0, &phys);
+	void* const want = SysMemory::s_data_memory + kNormal;
+	void* at = want;
+	const int rm = ra == 0 ? sceKernelMapDirectMemory(&at, kExtra, 0x03, 0x10 /* MAP_FIXED */, phys, 0) : -1;
+	if (rm != 0 || at != want)
+	{
+		std::printf("[PS4] Extra PS2 memory (626): not given (0x%x, 0x%x)\n", static_cast<unsigned>(ra), static_cast<unsigned>(rm));
+		if (ra == 0)
+			sceKernelReleaseDirectMemory(phys, kExtra);
+		return false;
+	}
+	std::memset(at, 0, kExtra);
+	s_extra_phys = phys;
+	std::printf("[PS4] Extra PS2 memory (626): 96 MiB of direct memory at %p, %llu MiB were free\n", at, static_cast<unsigned long long>(room >> 20));
 	return true;
 }
 
@@ -264,8 +357,17 @@ static void ForjaReleaseData(void* data)
 	if (s_data_phys >= 0)
 	{
 		pxAssertRel(sceKernelMunmap(data, s_data_bytes) == 0, "Cannot release PS4 core data map (direct)");
+		if (s_data_split) // 626 in the app
+			sceKernelMunmap(static_cast<u8*>(data) + kWhole, s_data_bytes - kNormal);
+		if (s_extra_phys >= 0)
+		{
+			sceKernelMunmap(static_cast<u8*>(data) + kNormal, kExtra);
+			sceKernelReleaseDirectMemory(s_extra_phys, kExtra);
+			s_extra_phys = -1;
+		}
 		sceKernelReleaseDirectMemory(s_data_phys, s_data_bytes);
 		s_data_phys = -1;
+		s_data_split = false;
 	}
 	else
 	{
@@ -284,7 +386,7 @@ bool SysMemory::AllocateMemoryMap()
 	std::printf("[PS4] memmap: MainSize=%u CodeSize=%u\n", HostMemoryMap::MainSize, HostMemoryMap::CodeSize);
 	if (orbis_stage)
 		orbis_stage("PS2 memory: before its block");
-	void* data = ForjaDataInLargePages(HostMemoryMap::MainSize); // 418 in the app
+	void* data = ForjaDataInLargePages(HostMemoryMap::MainSize, true); // 418 in the app
 	if (data)
 		s_data_memory_file_handle = FORJA_DIRECT_MEMORY_HANDLE; // the views come from s_data_phys (ForjaMapDirectView)
 	else
@@ -324,7 +426,7 @@ bool SysMemory::AllocateMemoryMap()
 	// 304 in the app: what the TLB costs in each, the code block in direct memory (2 MiB pages) and the PS2's memory block (16 KiB
 	// pages, flexible; written whole when the game starts anyway). Not the code block in flexible memory: reading it would take pages of
 	// the system pool that translated code may never use.
-	std::printf("[PS4] Page walk (418): PS2 memory block %.1f ns a read (%s), code block %.1f (%s)\n", ForjaPageWalk(s_data_memory, HostMemoryMap::MainSize),
+	std::printf("[PS4] Page walk (418): PS2 memory block %.1f ns a read (%s), code block %.1f (%s)\n", ForjaPageWalk(s_data_memory, s_data_phys >= 0 ? s_data_bytes : kNormal), // 626
 		s_data_phys >= 0 ? "large pages" : "small", s_code_phys >= 0 ? ForjaPageWalk(s_code_memory, HostMemoryMap::CodeSize) : 0.0,
 		s_code_phys >= 0 ? "large pages" : "small, not read");
 	if (orbis_stage)

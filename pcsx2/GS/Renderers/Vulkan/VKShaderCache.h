@@ -4,6 +4,9 @@
 #pragma once
 
 #include "GS/Renderers/Vulkan/VKLoader.h"
+#if defined(PCSX2_PS4)
+#include "GS/Renderers/Vulkan/ForjaSpirvPack.h" // 639 in the app
+#endif
 
 #include "common/HashCombine.h"
 
@@ -67,6 +70,7 @@ private:
 	{
 		u32 file_offset;
 		u32 blob_size;
+		u32 checksum = 0; // 635 in the app: ForjaSpirvSuma, 0 when an app before it wrote the entry
 	};
 
 	using CacheIndex = std::unordered_map<CacheIndexKey, CacheIndexData, CacheIndexEntryHasher>;
@@ -95,6 +99,12 @@ private:
 
 	std::FILE* m_index_file = nullptr;
 	std::FILE* m_blob_file = nullptr;
+#if defined(PCSX2_PS4)
+	ForjaSpirvPack m_forja_pack; // 639 in the app: the package's effects, already in SPIR-V
+	std::vector<u8> m_forja_piece; // 727 in the app: the last piece read of m_blob_file, from m_forja_piece_at
+	u32 m_forja_piece_at = 0;
+	bool ForjaReadStored(u32 offset, void* to, size_t size, bool* from_disk);
+#endif
 	std::string m_pipeline_cache_filename;
 
 	CacheIndex m_index;

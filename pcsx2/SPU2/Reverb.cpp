@@ -57,6 +57,13 @@ __forceinline s32 V_Core::RevbGetIndexer(s32 offset)
 	return x & 0xf'ffff;
 }
 
+// 670 in the app: what it did in the game before a state, that the state doesn't say (spu2.cpp, SPU2freeze).
+static bool s_forja_reverb_skipped[2] = {false, false};
+void ForjaReverbLoaded()
+{
+	s_forja_reverb_skipped[0] = s_forja_reverb_skipped[1] = false;
+}
+
 StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 {
 	if (EffectsStartA >= EffectsEndA)
@@ -70,8 +77,7 @@ StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 	// histories move on (silence out); when the volume comes back, the work area starts from silence, like a reverb just
 	// switched on. /data/ForjaSX2/vm-reverb-exacto keeps the full reverb.
 	static const bool s_forja_reverb_skip = !ForjaParejo::Marca("/data/ForjaSX2/vm-reverb-exacto");
-	static bool s_forja_reverb_skipped[2] = {false, false};
-	if (s_forja_reverb_skip && FxVol.Left == 0 && FxVol.Right == 0 && !Cores[0].IRQEnable && !Cores[1].IRQEnable)
+	if (s_forja_reverb_skip && FxVol.Left == 0 && FxVol.Right == 0 && g_forja_mix_irq == 0)
 	{
 		Input = clamp_mix(Input);
 		RevbDownBuf[0][RevbSampleBufPos] = Input.Left;
@@ -138,7 +144,7 @@ StereoOut32 V_Core::DoReverb(StereoOut32 Input)
 
 	for (int i = 0; i < 2; i++)
 	{
-		if (FxEnable && Cores[i].IRQEnable && ((Cores[i].IRQA >= EffectsStartA) && (Cores[i].IRQA <= EffectsEndA)))
+		if (g_forja_mix_irq == 2 && FxEnable && Cores[i].IRQEnable && ((Cores[i].IRQA >= EffectsStartA) && (Cores[i].IRQA <= EffectsEndA)))
 		{
 			if ((Cores[i].IRQA == same_src) || (Cores[i].IRQA == diff_src) ||
 				(Cores[i].IRQA == same_dst) || (Cores[i].IRQA == diff_dst) ||

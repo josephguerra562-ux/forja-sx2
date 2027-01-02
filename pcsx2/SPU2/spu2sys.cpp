@@ -76,6 +76,11 @@ void SetIrqCallDMA(int core)
 	has_to_call_irq_dma[core] = true;
 }
 
+void ForjaIrqDmaLoaded() // 670 in the app: ditto, ForjaReverbLoaded
+{
+	has_to_call_irq_dma[0] = has_to_call_irq_dma[1] = false;
+}
+
 __forceinline s16* GetMemPtr(u32 addr)
 {
 #ifndef DEBUG_FAST
@@ -363,7 +368,7 @@ __forceinline void TimeUpdate(u64 cClocks)
 		Cycles++;
 
 		// Forja SX2: a key on or off changes voices the SPU2 mixing thread may still be mixing (spu2.cpp).
-		if (Cores[0].KeyOff | Cores[0].KeyOn | Cores[1].KeyOff | Cores[1].KeyOn)
+		if ((Cores[0].KeyOff | Cores[0].KeyOn | Cores[1].KeyOff | Cores[1].KeyOn) && !ForjaSPU2Teclas()) // 711 in the app
 		{
 			ForjaSPU2Sync();
 			ForjaSPU2HorizonDirty(); // 147 in the app: the voices' addresses change

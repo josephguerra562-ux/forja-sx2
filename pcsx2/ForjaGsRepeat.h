@@ -107,6 +107,12 @@ namespace ForjaGsRepeat
 		StraightBack, // ... and the ones that didn't fit there and went through it
 		Brief, // 592 in the app, "Mirada corta": of the short way's, the ones that were the draw expected
 		BriefMade, // ... and what was noted to tell one the next time
+		HitsReads, // 685 in the app: hits whose shader reads the target it draws on (one barrier before the draw)
+		SavedReads, // ... and the kept ones
+		HitsBare, // 686 in the app: hits without a texture
+		SavedBare, // ... and the kept ones
+		Nothing, // 687 in the app: hits that draw nothing (no colour and no depth is written in the end): only what Draw does around
+		SavedNothing, // ... and the kept ones
 		Count
 	};
 
@@ -159,6 +165,10 @@ extern std::atomic<int> g_forja_gs_rep_mode; // 0-3 (main.cpp, ApplyGameProfile)
 extern std::atomic<int> g_forja_rep_ahead; // 579 in the app, "El que viene" (GSRendererHW::ForjaRepNext). 0: nothing is brought ahead
 extern std::atomic<int> g_forja_rep_direct; // 579 in the app, "Camino recto" (GSDeviceVK's ForjaDrawKept). 0: RenderHW, as before
 extern std::atomic<int> g_forja_rep_brief; // 592 in the app, "Mirada corta" (GSRendererHW::ForjaRepBriefTry). 0: every draw is looked up
+extern std::atomic<int> g_forja_rep_palette; // 688 in the app: whether a draw paints a palette is asked for each one. 0: by its registers, as before
+extern std::atomic<int> g_forja_rep_nothing; // 687 in the app: draws that end in nothing are known before working them out. 0: as before
+extern std::atomic<int> g_forja_rep_bare; // 686 in the app: triangles without a texture are kept too. 0: they go the whole way, as before
+extern std::atomic<int> g_forja_rep_reads; // 685 in the app: draws whose shader reads the target are kept too. 0: they go the whole way, as before
 extern std::atomic<int> g_forja_gs_rep_side; // mode 3: 0 side A (measures), 1 side B (the short way); HostVM.cpp changes it
 extern u64 g_forja_rep_n[ForjaGsRepeat::Count];
 extern u64 g_forja_rep_brief_miss[8]; // 592: why a draw went to the long look (ForjaRepBriefTry's order)

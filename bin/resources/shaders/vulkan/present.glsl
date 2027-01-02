@@ -65,13 +65,18 @@ vec4 ps_scanlines(uint i)
 	return sample_c(v_tex) * clamp((mask[i] + 0.5f), 0.0f, 1.0f);
 }
 
+// 579 in the app: a curve that leaves black and white where they are, so nothing burns out. 663: with the screen filters too.
+vec4 forja_light(vec4 c)
+{
+	if (u_forja_light != 0.0)
+		c.rgb = pow(clamp(c.rgb, 0.0, 1.0), vec3(u_forja_light));
+	return c;
+}
+
 #ifdef ps_copy
 void ps_copy()
 {
-	o_col0 = sample_c(v_tex);
-	// 579 in the app: a curve that leaves black and white where they are, so nothing burns out.
-	if (u_forja_light != 0.0)
-		o_col0.rgb = pow(clamp(o_col0.rgb, 0.0, 1.0), vec3(u_forja_light));
+	o_col0 = forja_light(sample_c(v_tex));
 }
 #endif
 
@@ -80,7 +85,7 @@ void ps_filter_scanlines() // scanlines
 {
 	uvec4 p = uvec4(gl_FragCoord);
 
-	o_col0 = ps_scanlines(p.y % 2);
+	o_col0 = forja_light(ps_scanlines(p.y % 2));
 }
 #endif
 
@@ -88,17 +93,27 @@ void ps_filter_scanlines() // scanlines
 void ps_filter_diagonal() // diagonal
 {
 	uvec4 p = uvec4(gl_FragCoord);
-	o_col0 = ps_crt((p.x + (p.y % 3)) % 3);
+	o_col0 = forja_light(ps_crt((p.x + (p.y % 3)) % 3));
 }
 #endif
 
 #ifdef ps_filter_triangular
-void ps_filter_triangular() // triangular
+// Forja SX2, 728 in the app, "Tele suave" (the place of PCSX2's triangular mask, which wasn't in the menu): an old TV in one reading of the picture.
+// Lines of four pixels that get thicker where they are brighter, as a tube's beam, and a grille of one colour a pixel. In about linear light, and
+// with what the lines and the grille take given back: the picture stays as bright as it was. Near white there is no room to give it back, and both fade.
+void ps_filter_triangular()
 {
-	uvec4 p = uvec4(gl_FragCoord);
-
-	// output.c = ps_crt(input, ((p.x + (p.y & 1) * 3) >> 1) % 3);
-	o_col0 = ps_crt(((p.x + ((p.y >> 1) & 1) * 3) >> 1) % 3);
+	uvec2 p = uvec2(gl_FragCoord.xy);
+	vec3 c = clamp(sample_c(v_tex).rgb, 0.0, 1.0);
+	float most = max(c.r, max(c.g, c.b));
+	float dark = 0.62 - 0.40 * most; // what the gap between two lines loses
+	float y = float(p.y & 3u) - 1.5; // y * y / 2.25: 1 at the gap's two pixels and 0.111 at the line's, 0.5556 on average
+	float beam = (1.0 - dark * y * y / 2.25) / (1.0 - dark * 0.5556);
+	vec3 grille = mix(vec3(0.86), vec3(1.28), equal(uvec3(p.x % 3u), uvec3(0u, 1u, 2u)));
+	float room = clamp((1.0 / max(most * most, 0.0001) - 1.0) / 0.43, 0.0, 1.0);
+	beam = mix(1.0, beam, room);
+	grille = mix(vec3(1.0), grille, room);
+	o_col0 = forja_light(vec4(sqrt(clamp(c * c * beam * grille, 0.0, 1.0)), 1.0));
 }
 #endif
 
@@ -420,7 +435,7 @@ vec4 LottesCRTPass()
 
 void ps_filter_lottes()
 {
-	o_col0 = LottesCRTPass();
+	o_col0 = forja_light(LottesCRTPass());
 }
 
 #endif
@@ -637,7 +652,7 @@ void ps_4x_rgss()
 	vec3 c;
 	if (!fsr_split_left(c))
 		c = fsr_present(true);
-	o_col0 = vec4(c, 1.0);
+	o_col0 = forja_light(vec4(c, 1.0));
 }
 #endif
 
@@ -647,7 +662,7 @@ void ps_automagical_supersampling()
 	vec3 c;
 	if (!fsr_split_left(c))
 		c = fsr_present(false);
-	o_col0 = vec4(c, 1.0);
+	o_col0 = forja_light(vec4(c, 1.0));
 }
 #endif
 

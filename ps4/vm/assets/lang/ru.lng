@@ -292,8 +292,41 @@ tr: есть изменения: X удаляет их
 es: ya está de fábrica
 tr: уже заводские
 
+es: Crear acceso directo
+tr: Создать ярлык
+
+es: Creando el acceso directo...
+tr: Создаётся ярлык...
+
+es: Espera: todavía se está creando el otro acceso directo.
+tr: Подождите: другой ярлык ещё создаётся.
+
+es: No se pudo crear el acceso directo: %s
+tr: Не удалось создать ярлык: %s
+
+es: Abre Forja SX2: el juego empieza solo.
+tr: Откройте Forja SX2: игра запустится сама.
+
+es: Este acceso directo está dañado. Bórralo y vuelve a crearlo en Forja SX2.
+tr: Этот ярлык повреждён. Удалите его и создайте заново в Forja SX2.
+
+es: Acceso directo creado: la PS4 lo está instalando y saldrá en la pantalla de inicio.
+tr: Ярлык создан: PS4 устанавливает его, и он появится на главном экране.
+
+es: Acceso directo listo en /data/pkg. Cierra Forja e instálalo con GoldHEN, como una actualización.
+tr: Ярлык готов в /data/pkg. Закройте Forja и установите его через GoldHEN, как обновление.
+
+es: Abriendo %s...
+tr: Открывается %s...
+
+es: %s ya no está en la PS4. Si lo borraste, borra también su acceso directo.
+tr: %s больше нет на PS4. Если вы удалили игру, удалите и её ярлык.
+
 es: Para los juegos con varios idiomas. Si no cambia, el juego trae uno solo o lo pregunta en su propio menú
 tr: Для игр с несколькими языками. Если не меняется, в игре только один или она спрашивает в своём меню
+
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento
+tr: Больше 130 % — для модов и самодельных программ: PS4 работает гораздо больше, и игра может замедлиться
 
 es: Hasta dónde puede bajar la CPU de la PS2 en las escenas pesadas de este juego
 tr: Насколько может снизиться CPU PS2 в тяжёлых сценах этой игры
@@ -514,8 +547,8 @@ tr: Готово
 es: No tiene el juego
 tr: Нет этой игры
 
-es: El juego se abre en todas las consolas. Se juega sin memory card
-tr: Игра откроется на всех консолях. Играют без карты памяти
+es: El juego se abre en todas las consolas
+tr: Игра откроется на всех консолях
 
 es: Conexión buena: %d ms
 tr: Хорошая связь: %d мс
@@ -694,14 +727,44 @@ tr: DVD PS2
 es: Copiando el disco a la PS4. Puedes seguir en la biblioteca.
 tr: Диск копируется на PS4. Можно оставаться в библиотеке.
 
-es: □ cancela la copia. No saques el disco hasta que termine.
-tr: □ отменяет копирование. Не вынимайте диск до конца.
-
 es: Disco detectado. X para jugar · □ para copiarlo a la PS4.
 tr: Диск обнаружен. X — играть · □ — скопировать на PS4.
 
-es: Mete un DVD y pulsa Triángulo para actualizar.
-tr: Вставьте DVD и нажмите Треугольник, чтобы обновить.
+es: No saques el disco hasta que termine. Si se corta, la copia sigue desde donde quedó.
+tr: Не вынимайте диск до конца. Если копирование прервётся, оно продолжится с того же места.
+
+es: Mete un DVD de PS2: se detecta solo.
+tr: Вставьте DVD PS2: он определится сам.
+
+es: No hay disco
+tr: Нет диска
+
+es: La unidad prepara el disco: puede tardar medio minuto.
+tr: Привод готовит диск: это может занять полминуты.
+
+es:  | X: jugar desde el disco · □: seguir la copia desde el %u %%
+tr:  | X: играть с диска · □: продолжить копию с %u %%
+
+es: Terminando la copia...
+tr: Завершение копии...
+
+es: La copia empieza sola cuando la unidad lea el disco.
+tr: Копирование начнётся само, когда привод прочитает диск.
+
+es: No hay espacio: este disco ocupa %.1f GB y la PS4 tiene %.1f GB libres.
+tr: Нет места: диск занимает %.1f ГБ, а на PS4 свободно %.1f ГБ.
+
+es: Se sacó el disco. Mételo otra vez y pulsa □: la copia sigue desde el %u %%.
+tr: Диск вынули. Вставьте его снова и нажмите □: копия продолжится с %u %%.
+
+es: La unidad no puede leer más este disco. Límpialo y pulsa □: la copia sigue desde el %u %%.
+tr: Привод больше не может читать этот диск. Протрите его и нажмите □: копия продолжится с %u %%.
+
+es: Copiando %s: repasando lo que no se dejó leer, quedan %u sectores · □ para terminar ya
+tr: Копирование %s: повтор того, что не прочиталось, осталось секторов: %u · □ — закончить сейчас
+
+es: Copiando %s: %u %% · aquí el disco está rayado: lo salto y vuelvo al final · □ para cancelar
+tr: Копирование %s: %u %% · здесь диск поцарапан: пропускаю и вернусь в конце · □ — отмена
 
 es: Copiado una vez, el disco abre su copia: más rápida y sin ruido de la unidad.
 tr: После копирования диск открывает свою копию: быстрее и без шума привода.
@@ -796,14 +859,8 @@ tr:  Загрузка обложки...
 es: Este juego volvió a sus ajustes de fábrica.
 tr: Эта игра вернулась к заводским настройкам.
 
-es: Cancelando la copia...
-tr: Отмена копирования...
-
 es: Este disco ya está copiado en la PS4. X para jugar la copia.
 tr: Этот диск уже скопирован на PS4. X — играть копию.
-
-es: Pulsa Triángulo para leer el disco y después □ para copiarlo.
-tr: Нажмите Треугольник, чтобы прочитать диск, затем □, чтобы скопировать.
 
 es: Quitado de favoritos.
 tr: Удалено из избранного.
@@ -1093,6 +1150,9 @@ tr: Форма изображения на экране. Сохраняется 
 es: Mostrar u ocultar FPS, velocidad y tiempos
 tr: Показать или скрыть FPS, скорость и время
 
+es: Más de 130 % es para mods y programas caseros: la PS4 trabaja mucho más y el juego puede ir más lento. Si pasa, vuelve a 100 %
+tr: Больше 130 % — для модов и самодельных программ: PS4 работает гораздо больше, и игра может замедлиться. Тогда верните 100 %
+
 es: Menos % = más FPS en la PS4 (el juego puede perder cuadros). Se guarda para este juego
 tr: Меньше % = больше FPS на PS4 (игра может терять кадры). Сохраняется для этой игры
 
@@ -1297,6 +1357,36 @@ tr: Память
 es: De memoria, parte %u de %u
 tr: Память, часть %u из %u
 
+es: Trucos bajados:  %u, pero son de otra versión del juego
+tr: Скачано читов:  %u, но они для другой версии игры
+
+es: Bajar trucos:  no hay para tu versión de este juego
+tr: Скачать читы:  нет для вашей версии этой игры
+
+es: Bajar otra vez los trucos de este juego
+tr: Скачать читы для этой игры ещё раз
+
+es: Los que hay son para la versión de otro país: en la tuya no suelen hacer nada y pueden trabar el juego. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: Они для версии другой страны: в вашей они обычно ничего не делают и могут подвесить игру. Если найдёте код для вашей, впишите его в строке ниже.
+
+es: Solo hay para la versión de otro país, y en la tuya no sirven. Si encuentras el código para la tuya, escríbelo en la fila de abajo.
+tr: Есть только для версии другой страны, а в вашей они не работают. Если найдёте код для вашей, впишите его в строке ниже.
+
+es: Los que bajaste antes pueden ser de otra versión del juego y no hacer nada. X: Forja busca ahora los de la tuya.
+tr: Скачанные раньше могут быть для другой версии игры и ничего не делать. X: Forja сейчас найдёт читы для вашей.
+
+es: Todos los que no tienen nombre
+tr: Все без названия
+
+es: Es de la versión de otro país: en la tuya puede no hacer nada o trabar el juego
+tr: Для версии другой страны: в вашей может ничего не делать или подвесить игру
+
+es: De otra versión
+tr: Для другой версии
+
+es: De otra versión, parte %u de %u
+tr: Для другой версии, часть %u из %u
+
 es: Filtro VU1:  sin datos todavía
 tr: Фильтр VU1:  данных пока нет
 
@@ -1378,17 +1468,29 @@ tr: : не рисуется. X возвращает; Квадрат — все
 es: . X lo apaga: mira qué deja de verse
 tr: . X отключает: смотрите, что пропадёт
 
-es: Sí, precargadas
-tr: Да, с предзагрузкой
+es: Los paquetes de texturas son solo para los juegos de PS2
+tr: Наборы текстур — только для игр PS2
 
-es: Texturas HD:  < %s >
-tr: HD-текстуры:  < %s >
+es: No hay paquete para este juego. Cópialo por FTP a /data/ForjaSX2/textures/%s/replacements y vuelve a abrir este menú
+tr: Для этой игры нет набора. Скопируйте его по FTP в /data/ForjaSX2/textures/%s/replacements и снова откройте меню
 
-es: Pack encontrado (textures/%s/replacements). Precargar evita tirones pero usa más memoria
-tr: Пак найден (textures/%s/replacements). Предзагрузка убирает подтормаживания, но тратит больше памяти
+es: La carpeta de %s está, pero ninguna de sus %u imágenes sirve: tienen que ser las de un paquete para PCSX2, PNG o DDS, con su nombre original
+tr: Папка %s есть, но ни одно из её изображений (%u) не подходит: нужны файлы из набора для PCSX2, PNG или DDS, с исходными именами
 
-es: No hay pack: cópialo por FTP a /data/ForjaSX2/textures/%s/replacements
-tr: Пака нет: скопируйте его по FTP в /data/ForjaSX2/textures/%s/replacements
+es: %u imágenes encontradas en textures/%s. X para ponerlas. Usan memoria y pueden costar FPS
+tr: Найдено изображений: %u, в textures/%s. X — включить. Они занимают память и могут снизить FPS
+
+es: El paquete no cabe entero en la memoria de la PS4: %u imágenes quedaron como en el juego original. Prueba uno más liviano
+tr: Набор не помещается в память PS4 целиком: %u изображений остались как в оригинале. Попробуйте набор поменьше
+
+es: %u imágenes encontradas, %u puestas ya. Cada una entra cuando el juego la usa por primera vez
+tr: Найдено изображений: %u, уже стоит: %u. Каждое появляется, когда игра впервые его использует
+
+es: Paquete de texturas:  < %s >
+tr: Набор текстур:  < %s >
+
+es: El paquete de texturas no cabe entero en la memoria: algunas quedan como en el juego original
+tr: Набор текстур не помещается в память целиком: часть остаётся как в оригинальной игре
 
 es: Ajustes recomendados:  buscando en GitHub...
 tr: Рекомендуемые настройки:  поиск на GitHub...
@@ -1462,6 +1564,30 @@ tr: Фильтр текстур:  < %s >
 es: Suave alisa lo pixelado, pero puede verse borroso. Normal es como en la PS2. Se guarda para este juego
 tr: Мягкий сглаживает пиксели, но картинка может быть размытой. Обычный — как на PS2. Сохраняется для этой игры
 
+es: Líneas finas
+tr: Тонкие линии
+
+es: Rejilla
+tr: Сетка
+
+es: Tubo de tele
+tr: Кинескоп
+
+es: Bordes limpios
+tr: Чистые края
+
+es: Filtro de pantalla:  < %s >
+tr: Фильтр экрана:  < %s >
+
+es: Como una tele de las de antes, con su trama de colores. Es el que más pide a la PS4: si el juego baja de velocidad, prueba Líneas finas
+tr: Как старый телевизор, с его цветной сеткой. Требует от PS4 больше всего: если игра замедлится, попробуйте Тонкие линии
+
+es: Agranda la imagen con el método de AMD (FSR): contornos más limpios. Pide un poco a la PS4. Se guarda para este juego
+tr: Увеличивает картинку методом AMD (FSR): края чище. Немного нагружает PS4. Сохраняется для этой игры
+
+es: Para que la imagen se vea como en una tele antigua. Oscurece un poco: se compensa con el Brillo. Se guarda para este juego
+tr: Картинка как на старом телевизоре. Немного темнее: это поправит Яркость. Сохраняется для этой игры
+
 es: Público por software:  este juego no lo usa
 tr: Программная толпа:  в этой игре нет
 
@@ -1503,6 +1629,21 @@ tr: Игроков на этой PS4:  < %s >
 
 es: Para jugar 3 o 4 aquí, en los juegos que lo permiten: cada uno entra con su mando y su usuario, o como invitado. Auto lo enciende si hay 3 mandos al abrir el juego. Reinicia el juego para que vea el cambio
 tr: Чтобы играть здесь втроём или вчетвером в играх, где это возможно: каждый входит со своим контроллером и пользователем или как гость. Авто включает это, если при запуске игры включены 3 контроллера. Перезапустите игру, чтобы она увидела изменение
+
+es: Memoria ampliada (128 MB):  < %s >
+tr: Расширенная память (128 МБ):  < %s >
+
+es: La PS4 no tiene ahora memoria libre para esto y el juego sigue con sus 32 MB. Cierra Forja, vuelve a abrirla y prueba otra vez
+tr: На PS4 сейчас не хватает свободной памяти, и игра работает со своими 32 МБ. Закройте Forja, откройте снова и попробуйте ещё раз
+
+es: Vale cuando reinicies el juego. Las partidas de la tarjeta de memoria siguen; los estados guardados antes del cambio no se abrirán
+tr: Заработает после перезапуска игры. Сохранения на карте памяти останутся; состояния, сделанные до этого, не откроются
+
+es: Puesta. Los estados que guardes así solo se abren con ella puesta
+tr: Включена. Сделанные с ней состояния открываются только с ней
+
+es: Solo para mods que la piden: la PS2 pasa de 32 a 128 MB. A un juego normal no le sirve y usa unos 400 MB más de la PS4
+tr: Только для модов, которым она нужна: у PS2 станет 128 МБ вместо 32. Обычной игре она не нужна и занимает ещё около 400 МБ памяти PS4
 
 es: %u de %u  ·  %u puntos
 tr: %u из %u  ·  очки: %u
@@ -1858,14 +1999,191 @@ tr: Карты памяти нет: то, что вы сыграете сейч�
 es: Esperando a %s... Círculo para salir
 tr: Ждём: %s... Круг — выйти
 
-es: Esperando a %s. L3+R3: seguir sin esa persona
-tr: Ожидание: %s. L3+R3: продолжить без этого игрока
+es: %s entró a tu sala. L3+R3 para empezar
+tr: %s в вашей комнате. L3+R3, чтобы начать
 
-es: %s abrió el menú. L3+R3: dejar la sala y seguir solo
-tr: %s: открыто меню. L3+R3: выйти из комнаты и играть одному
+es: %s entró: tu sala está completa. L3+R3 para empezar
+tr: %s в комнате: все места заняты. L3+R3, чтобы начать
 
-es: Esperando a %s. L3+R3: dejar la sala y seguir solo
-tr: Ожидание: %s. L3+R3: выйти из комнаты и играть одному
+es: %s salió de tu sala
+tr: %s: выход из вашей комнаты
+
+es: Jugar en línea este juego
+tr: Играть в эту игру по сети
+
+es: X: crea una sala o entra en la de un amigo, cada quien en su PS4. Puedes seguir jugando mientras llegan
+tr: X: создайте комнату или войдите в комнату друга, каждый на своей PS4. Пока все собираются, можно играть дальше
+
+es: Tu sala en línea:  %d de %d
+tr: Ваша комната в сети:  %d из %d
+
+es: X: ver quién está y empezar
+tr: X: посмотреть, кто здесь, и начать
+
+es: Esa sala ya no está en la lista
+tr: Этой комнаты больше нет в списке
+
+es: Este juego es para un solo jugador
+tr: Эта игра только для одного игрока
+
+es: Crear una sala con código
+tr: Создать комнату с кодом
+
+es: Crear una sala abierta para todos
+tr: Создать комнату, открытую для всех
+
+es: Entrar en la sala de un amigo
+tr: Войти в комнату друга
+
+es: Escribes su código. Este juego se cierra
+tr: Вы вводите его код. Эта игра закроется
+
+es: ¿Empezar la partida?
+tr: Начать игру?
+
+es: El juego se cierra y empieza desde el principio para todos. Lo que no guardaste se pierde
+tr: Игра закроется и начнётся сначала для всех. Всё несохранённое пропадёт
+
+es: Este juego se cierra. Lo que no guardaste se pierde
+tr: Эта игра закроется. Всё несохранённое пропадёт
+
+es: Escribir el código
+tr: Ввести код
+
+es: Se juega sin memory card
+tr: Играют без карты памяти
+
+es: El que te pasó quien creó la sala
+tr: Код от того, кто создал комнату
+
+es: Cerrar la sala
+tr: Закрыть комнату
+
+es: Los que ya entraron salen, y tú sigues en tu juego
+tr: Те, кто уже вошёл, выйдут, а вы останетесь в своей игре
+
+es: Seguir jugando mientras llegan
+tr: Играть дальше, пока все собираются
+
+es: La sala sigue abierta. Un aviso te dice quién entra
+tr: Комната остаётся открытой. Сообщение скажет, кто вошёл
+
+es: EL JUEGO SIGUE
+tr: ИГРА ПРОДОЛЖАЕТСЯ
+
+es: En línea no hay estados, trucos, CPU ni reinicio: cambiarían el juego solo en tu PS4
+tr: По сети нет сохранений состояния, читов, CPU и перезапуска: они изменили бы игру только на вашей PS4
+
+es: Seguir sin %s
+tr: Продолжить без игрока %s
+
+es: X: esa persona sale de la sala y los demás siguen jugando
+tr: X: этот игрок выйдет из комнаты, а остальные продолжат играть
+
+es: Dejar la sala y seguir solo
+tr: Выйти из комнаты и играть одному
+
+es: X otra vez para salir de la sala
+tr: Ещё раз X, чтобы выйти из комнаты
+
+es: %s está abriendo la partida... Círculo para salir
+tr: %s открывает игру... Круг — выйти
+
+es: Seguir la partida
+tr: Продолжить игру
+
+es: Te desconectaste de esa partida. X: el juego se abre y entras justo por donde van los demás
+tr: Вы отключились от этой игры. X: игра откроется, и вы войдёте туда, где сейчас остальные
+
+es: Volver a la partida
+tr: Вернуться в игру
+
+es: X: crea la sala otra vez y todos siguen desde donde la dejaron, con tu memory card. Pásales el código
+tr: X: комната создаётся заново, и все продолжают с того же места, с вашей картой памяти. Передайте им код
+
+es: Círculo para salir
+tr: Круг — выйти
+
+es: Círculo para seguir sin esperar
+tr: Круг — продолжить, не дожидаясь
+
+es: El juego de esa partida no está en la biblioteca
+tr: Игры из этой партии нет в библиотеке
+
+es: Esa partida ya terminó
+tr: Эта игра уже закончилась
+
+es: Guardando la partida en línea...
+tr: Сохранение сетевой игры...
+
+es: La sala no contesta. Si tus amigos siguen jugando, prueba otra vez en un momento
+tr: Комната не отвечает. Если друзья ещё играют, попробуйте снова чуть позже
+
+es: Para volver con ellos: L3+R3 > Volver a la partida
+tr: Чтобы вернуться к ним: L3+R3 > Вернуться в игру
+
+es: Poniendo la partida igual en todas las consolas
+tr: Игра приводится к одному состоянию на всех консолях
+
+es: Puedes cerrar el menú: el juego sigue, y en cuanto contesten vuelves con ellos
+tr: Меню можно закрыть: игра продолжается, и как только они ответят, вы вернётесь к ним
+
+es: Seguir
+tr: Продолжить
+
+es: Todos la cargan y siguen desde ahí
+tr: Все загружают её и продолжают оттуда
+
+es: X: entras otra vez en la sala, justo por donde van los demás
+tr: X: вы снова входите в комнату, туда, где сейчас остальные
+
+es: X: sigues jugando, y esa persona puede volver cuando quiera
+tr: X: вы играете дальше, а этот игрок может вернуться в любой момент
+
+es: %s está volviendo a la partida: %d %%
+tr: %s возвращается в игру: %d %%
+
+es: %s se desconectó. Puede volver a entrar
+tr: %s: соединение потеряно. Можно вернуться в игру
+
+es: %s volvió a la partida
+tr: %s снова в игре
+
+es: Con %s
+tr: С игроком: %s
+
+es: Donde la dejaron el %s
+tr: Там, где вы остановились %s
+
+es: Seguir la partida del %s con %s
+tr: Продолжить игру от %s, с игроком: %s
+
+es: Tu partida con %s se cortó. Para volver: En línea > Volver a la partida
+tr: Ваша игра с %s прервалась. Чтобы вернуться: Онлайн > Вернуться в игру
+
+es: Volviendo a la partida: %d %%
+tr: Возвращение в игру: %d %%
+
+es: %s y %s
+tr: %s и %s
+
+es: Forja se cerró mientras el juego guardaba: en tu memory card está lo anterior, y lo último quedó aparte, en Importar una partida
+tr: Forja закрылась, пока игра сохранялась: на карте памяти осталось прежнее сохранение, а последнее лежит отдельно, в разделе Импорт сохранения
+
+es: La sala empezó de nuevo: sal a la biblioteca y entra en En línea > Volver a la partida
+tr: Комната открыта заново: выйдите в библиотеку и выберите Онлайн > Вернуться в игру
+
+es: %s abrió el menú. La partida sigue cuando lo cierre
+tr: %s: открыто меню. Игра продолжится, когда его закроют
+
+es: Esperando a %s. Si no vuelve, en el menú (L3+R3) puedes seguir sin esperar
+tr: Ожидание: %s. Если никто не вернётся, в меню (L3+R3) можно продолжить без ожидания
+
+es: No se pudo abrir la partida de tu sala. Créala otra vez
+tr: Не удалось открыть игру вашей комнаты. Создайте её снова
+
+es: Abriendo la partida en línea...
+tr: Открывается сетевая игра...
 
 es: Prueba automática: paso %d de %d
 tr: Автоматический тест: шаг %d из %d
@@ -1911,6 +2229,33 @@ tr: Где видно:  < не выбрано >
 
 es: Dónde se ve:  < %s >
 tr: Где видно:  < %s >
+
+es: No responde
+tr: Не отвечает
+
+es: Se mueve solo
+tr: Двигается сам
+
+es: Los botones están cambiados
+tr: Кнопки перепутаны
+
+es: Responde tarde
+tr: Отвечает с задержкой
+
+es: No vibra
+tr: Не вибрирует
+
+es: El segundo mando no funciona
+tr: Второй геймпад не работает
+
+es: Qué le pasa al mando:  < sin elegir >
+tr: Что с геймпадом:  < не выбрано >
+
+es: Izquierda/Derecha: qué notas en el mando. Los medidores no lo ven: va con el reporte
+tr: Влево/Вправо: что не так с геймпадом. Измерители этого не видят: уйдёт вместе с отчётом
+
+es: Qué le pasa al mando:  < %s >
+tr: Что с геймпадом:  < %s >
 
 es: Izquierda/Derecha: en qué parte de la pantalla o en qué momento se ve lo que falla. Es lo que solo tú ves: va con el reporte
 tr: Влево/Вправо: в какой части экрана или в какой момент видна ошибка. Это видите только вы: отправится с отчётом
@@ -2013,9 +2358,6 @@ tr: Не удалось создать копию в /data/ForjaSX2/roms (оши
 
 es: Copia cancelada. No quedó nada a medias.
 tr: Копирование отменено. Ничего недоделанного не осталось.
-
-es: Se sacó el disco o la unidad dejó de leerlo: la copia a medias se borró.
-tr: Диск вынули или привод перестал его читать: неполная копия удалена.
 
 es: No hay espacio en la PS4: hacen falta %llu GB libres. La copia a medias se borró.
 tr: На PS4 нет места: нужно %llu ГБ свободно. Неполная копия удалена.
@@ -2308,6 +2650,27 @@ tr: Кнопки контроллера:  %s
 es: X: elige qué hace cada botón en este juego, por ejemplo que X sea Círculo
 tr: X: выберите, что делает каждая кнопка в этой игре, например X как Круг
 
+es: Cruceta y palanca cambiadas:  < %s >
+tr: Поменять крестовину и стик:  < %s >
+
+es: Sí: la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Se guarda para este juego. Para todos: biblioteca > Ajustes del emulador
+tr: Да: крестовина работает как левый стик, а стик — как крестовина. Сохраняется для этой игры. Для всех: библиотека > Эмулятор
+
+es: Vibración:  < %s >
+tr: Вибрация:  < %s >
+
+es: Vibración:  < %d %% >
+tr: Вибрация:  < %d %% >
+
+es: El mando vibra cuando el juego lo pide. Si no vibra, mira las opciones del juego y los ajustes de mandos de la PS4. Se guarda para este juego
+tr: Геймпад вибрирует, когда этого требует игра. Если нет, проверьте настройки игры и настройки контроллеров PS4. Сохраняется для этой игры
+
+es: Vibración del mando
+tr: Вибрация геймпада
+
+es: En todos los juegos, con qué fuerza vibra el mando cuando el juego lo pide. Para uno solo: L3+R3 al jugar
+tr: Во всех играх: с какой силой вибрирует геймпад, когда этого требует игра. Только для одной игры: L3+R3 во время игры
+
 es: Brillo:  < %d %% >
 tr: Яркость:  < %d %% >
 
@@ -2320,11 +2683,17 @@ tr: Открытые комнаты
 es: Tu nombre en línea
 tr: Ваше имя в сети
 
+es: Cruceta y palanca cambiadas
+tr: Поменять крестовину и стик
+
 es: Las salas que otros abrieron para todos: qué juego piden, cuántos faltan y si puedes entrar. Con X entras, sin código
 tr: Комнаты, которые другие открыли для всех: какая игра нужна, сколько не хватает и можно ли войти. X — войти, без кода
 
 es: Como te ven los que no conoces. Tu usuario de la PS4 no se muestra en las salas abiertas. X para cambiarlo
 tr: Так вас видят незнакомые люди. Имя пользователя PS4 в открытых комнатах не показывается. X — изменить
+
+es: En todos los juegos, la cruceta mueve como la palanca izquierda y la palanca hace de cruceta. Para uno solo: L3+R3 al jugar
+tr: Во всех играх крестовина работает как левый стик, а стик — как крестовина. Только для одной: L3+R3 во время игры
 
 es: Ver la lista
 tr: Показать список
@@ -2490,3 +2859,423 @@ tr: Создатель комнаты удалил вас.
 
 es: Saliste de la sala: hace falta tener el juego.
 tr: Вы вышли из комнаты: нужна эта игра.
+
+es: Tu contraseña (se ve al escribir)
+tr: Ваш пароль (виден при вводе)
+
+es: Escribe tu usuario de RetroAchievements, no tu correo
+tr: Введите имя на RetroAchievements, а не почту
+
+es: La fecha de la PS4 está mal. Corrígela en Ajustes > Fecha y hora, y prueba otra vez
+tr: На PS4 неверная дата. Исправьте её в разделе Настройки > Дата и время и попробуйте ещё раз
+
+es: Demasiados intentos. Espera un minuto y prueba otra vez
+tr: Слишком много попыток. Подождите минуту и попробуйте ещё раз
+
+es: Ver la contraseña al escribirla
+tr: Показывать пароль при вводе
+
+es: En No salen puntos. Ponlo en Sí para revisar mayúsculas y símbolos
+tr: Если Нет, видны точки. Выберите Да, чтобы проверить заглавные буквы и символы
+
+es: Sin memory card
+tr: Без карты памяти
+
+es: La tuya
+tr: Ваша
+
+es: La de %s
+tr: Карта игрока %s
+
+es: No se pudo usar tu memory card: se juega sin ella. X para probar otra vez
+tr: Не удалось использовать вашу карту памяти: играют без неё. X — попробовать ещё раз
+
+es: Se juega con sus partidas. La tuya no se toca
+tr: Играют с его сохранениями. Ваша карта не меняется
+
+es: Nadie carga ni guarda partidas
+tr: Никто не загружает и не сохраняет игры
+
+es: Todos juegan con tus partidas y lo que guarden queda en ella. X para jugar sin memory card
+tr: Все играют с вашими сохранениями, и всё новое останется на ней. X — играть без карты памяти
+
+es: Nadie carga ni guarda partidas. X para usar la tuya
+tr: Никто не загружает и не сохраняет игры. X — использовать вашу
+
+es: El juego se abre en cuanto todos la tengan
+tr: Игра откроется, как только карта будет у всех
+
+es: Pasando tu memory card a las otras consolas...
+tr: Ваша карта памяти передаётся другим консолям...
+
+es: Recibiendo la memory card de %s: %d %%
+tr: Получение карты памяти игрока %s: %d %%
+
+es: Memory cards de jugar en línea
+tr: Карты памяти из игры по сети
+
+es: Las de las salas donde entraste: puedes pasar una partida a la tuya
+tr: Карты из комнат, куда вы входили: сохранение можно перенести на свою
+
+es: La memory card no quedó igual en todas las consolas. Creen otra sala y prueben otra vez.
+tr: Карта памяти на консолях не совпала. Создайте другую комнату и попробуйте ещё раз.
+
+es: Lo que guardes sigue yendo a tu memory card.
+tr: То, что вы сохраняете, по-прежнему попадает на вашу карту памяти.
+
+es: Lo que guardes queda en una copia aparte: la verás en Importar una partida.
+tr: То, что вы сохраняете, остаётся в отдельной копии: она будет в разделе Импорт сохранения.
+
+es: Lo que guardaron en línea todavía no está en tu memory card: libera espacio en la PS4 y abre Forja otra vez
+tr: Сохранённого по сети ещё нет на вашей карте памяти: освободите место на PS4 и откройте Forja снова
+
+es: Tu memory card cambió durante la partida: lo que guardaron en línea quedó aparte, en Importar una partida
+tr: Ваша карта памяти изменилась во время игры: сохранённое по сети лежит отдельно, в разделе Импорт сохранения
+
+es: Tú creaste la sala: si sales, se acaba para todos.
+tr: Комнату создали вы: если выйдете, она закроется для всех.
+
+es: Los demás siguen sin ti.
+tr: Остальные продолжат без вас.
+
+es: Todos juegan con tu memory card
+tr: Все играют с вашей картой памяти
+
+es: No queda nadie en la sala
+tr: В комнате никого не осталось
+
+es: Pasando tu partida a los demás: %d %%. Círculo para salir
+tr: Ваша игра передаётся остальным: %d %%. Круг — выйти
+
+es: Avisos de salas nuevas
+tr: Сообщать о новых комнатах
+
+es: Te avisa cuando alguien abre una sala de un juego que tienes, en la biblioteca o jugando. Con Forja cerrado no llega nada
+tr: Сообщает, когда кто-то открывает комнату с игрой, которая у вас есть, в библиотеке или во время игры. Если Forja закрыта, ничего не приходит
+
+es: %s abrió una sala de %s
+tr: %s открывает комнату: %s
+
+es: Abrieron %d salas de juegos que tienes
+tr: Открыто комнат с вашими играми: %d
+
+es: L3+R3 para ver la lista
+tr: L3+R3, чтобы увидеть список
+
+es: Entra en En línea > Salas abiertas
+tr: Откройте Онлайн > Открытые комнаты
+
+es: Salas abiertas para ti:  %d
+tr: Открытые комнаты для вас:  %d
+
+es: X: verlas en la biblioteca y entrar
+tr: X: посмотреть в библиотеке и войти
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para ir a la lista
+tr: Игра закроется, несохранённое пропадёт. Ещё раз X, чтобы перейти к списку
+
+es: Buscando la sala...
+tr: Ищем комнату...
+
+es: No se encontró la sala
+tr: Комната не найдена
+
+es: Ese código no existe o la sala ya se cerró. Revisa las letras
+tr: Такого кода нет или комната уже закрылась. Проверьте буквы
+
+es: El código corto no se pudo buscar. Pídele a tu amigo el largo, que le sale en la sala
+tr: Не удалось найти короткий код. Попросите у друга длинный, он виден в его комнате
+
+es: Pidiendo el código...
+tr: Получаем код...
+
+es: Ahora no hay código corto: pásales este, sirve igual
+tr: Короткого кода сейчас нет: передайте этот, он тоже подходит
+
+es: Código largo
+tr: Длинный код
+
+es: Sirve igual: pásales este si el corto no les funciona
+tr: Тоже подходит: передайте его, если короткий не работает
+
+es: Entrar en la sala de %s
+tr: Войти в комнату %s
+
+es: El juego se cierra y lo no guardado se pierde. X otra vez para entrar
+tr: Игра закроется, несохранённое пропадёт. Ещё раз X — войти
+
+es: Volver a oír su voz
+tr: Снова слышать голос
+
+es: No oír su voz
+tr: Не слышать голос
+
+es: Se queda en la sala. Solo cambia lo que oyes tú
+tr: Игрок остаётся в комнате. Меняется только то, что слышите вы
+
+es: Ahora puede entrar cualquiera: tu micrófono se apagó
+tr: Теперь войти может любой: ваш микрофон выключен
+
+es: X para sacar o silenciar a esta persona
+tr: X, чтобы удалить игрока или отключить его голос
+
+es: X para volver a oír su voz
+tr: X, чтобы снова слышать голос
+
+es: X para no oír su voz
+tr: X, чтобы не слышать голос
+
+es: Silenciado
+tr: Без звука
+
+es: Hablando
+tr: Говорит
+
+es: Micrófono
+tr: Микрофон
+
+es: Volumen de las voces
+tr: Громкость голосов
+
+es: Sin micrófono
+tr: Без микрофона
+
+es: Con micrófono
+tr: С микрофоном
+
+es: No se pudo
+tr: Не удалось
+
+es: Sí, pero no hay ninguno
+tr: Да, но он не подключён
+
+es: Apagado: en una sala abierta te oiría gente que no conoces
+tr: Выключен: в открытой комнате вас услышат незнакомцы
+
+es: Préndelo para hablar con los de la sala. Mejor con audífonos
+tr: Включите, чтобы говорить с комнатой. Лучше в наушниках
+
+es: La PS4 no deja usar el micrófono (%08X). Puedes oír a los demás
+tr: PS4 не даёт использовать микрофон (%08X). Других вы слышите
+
+es: Conecta al mando unos audífonos con micrófono
+tr: Подключите к контроллеру наушники с микрофоном
+
+es: Tu voz se calla un momento: el internet o la PS4 no dan abasto
+tr: Ваш голос ненадолго отключён: интернет или PS4 не справляются
+
+es: PRENDIDO: te oye gente que no conoces
+tr: ВКЛЮЧЁН: вас слышат незнакомцы
+
+es: PRENDIDO: los de la sala te oyen. Con audífonos no se oye eco
+tr: ВКЛЮЧЁН: комната вас слышит. В наушниках нет эха
+
+es: Lo fuerte que oyes a los demás. El sonido del juego no cambia
+tr: Насколько громко вы слышите других. Звук игры не меняется
+
+es: Recibiendo la partida de %s: %d %%
+tr: Получение игры от %s: %d %%
+
+es: La partida empieza
+tr: Игра начинается
+
+es: Desde donde vas
+tr: С текущего места
+
+es: Desde el principio
+tr: С самого начала
+
+es: Desde donde va %s
+tr: С места, где сейчас %s
+
+es: En una sala abierta para todos siempre es desde el principio
+tr: В комнате, открытой для всех, игра всегда начинается сначала
+
+es: Todos siguen tu partida justo donde está ahora. X para empezar desde el principio
+tr: Все продолжат вашу игру с текущего места. X — начать сначала
+
+es: El juego arranca de cero en todas las consolas. X para seguir desde donde vas
+tr: Игра запустится с нуля на всех консолях. X — продолжить с текущего места
+
+es: Tu PS4 va a cargar su partida: sigue solo si conoces a quien te dio el código
+tr: Ваша PS4 загрузит чужую игру: продолжайте, только если знаете того, кто дал вам код
+
+es: El juego se cierra y se abre en todas las consolas justo donde vas. Antes hay que pasarles tu partida: puede tardar un minuto
+tr: Игра закроется и откроется на всех консолях с текущего места. Сначала её нужно передать остальным: это может занять минуту
+
+es: Con la memoria ampliada (128 MB) no se puede seguir desde donde vas: elige desde el principio
+tr: С расширенной памятью (128 МБ) нельзя продолжить с текущего места: выберите начало
+
+es: No se pudo seguir desde donde iba la partida. Creen otra sala y empiecen desde el principio.
+tr: Не удалось продолжить игру с того места. Создайте другую комнату и начните сначала.
+
+es: Justo en este momento no se puede: sigue jugando un segundo y prueba otra vez
+tr: Прямо сейчас не получится: поиграйте ещё секунду и попробуйте снова
+
+es: BIOS para jugar
+tr: BIOS для игры
+
+es: BIOS de tus salas
+tr: BIOS ваших комнат
+
+es: La PS2 con la que abren los juegos. Tus partidas guardadas sirven con cualquiera
+tr: PS2, с которой запускаются игры. Ваши сохранения подходят к любому
+
+es: La que usan las salas que creas: todos los que entren necesitan esa misma. En la sala de otro, Forja pone sola la que pide
+tr: Для комнат, которые вы создаёте: всем, кто входит, нужен такой же. В чужой комнате Forja сама ставит нужный
+
+es: La de jugar
+tr: Тот же, что для игры
+
+es: Preguntar
+tr: Спрашивать
+
+es: ¿Con qué BIOS juegan?
+tr: С каким BIOS играете?
+
+es: Todos los que entren necesitan esa misma. Para que no pregunte: En línea, BIOS de tus salas
+tr: Всем, кто входит, нужен такой же. Чтобы не спрашивать: Онлайн, BIOS ваших комнат
+
+es: Tiempo de la PS2
+tr: Время PS2
+
+es: ¡Mejor marca!
+tr: Новый рекорд!
+
+es: Final
+tr: Финиш
+
+es: Tramo %u de %u
+tr: Отрезок %u из %u
+
+es: Tramo %u
+tr: Отрезок %u
+
+es: Mejor marca
+tr: Лучшее время
+
+es: Suma de mejores tramos
+tr: Сумма лучших
+
+es: Velocidad
+tr: Скорость
+
+es: Abre el juego de nuevo para empezar limpio
+tr: Откройте игру заново для чистого старта
+
+es: Se cargó un estado
+tr: Загружено состояние
+
+es: Trucos o parches
+tr: Читы или патчи
+
+es: CPU distinta de la PS2
+tr: ЦП не как у PS2
+
+es: Cuadros saltados o generados
+tr: Кадры пропущены или созданы
+
+es: Ritmo distinto de la PS2
+tr: Темп не как у PS2
+
+es: El juego se reinició
+tr: Игра перезапущена
+
+es: Bajó de velocidad
+tr: Скорость падала
+
+es: MODO SPEEDRUN
+tr: РЕЖИМ СПИДРАНА
+
+es: CRONÓMETRO
+tr: СЕКУНДОМЕР
+
+es: Intento %u
+tr: Попытка %u
+
+es: Cronómetro:  < %s >
+tr: Секундомер:  < %s >
+
+es: Modo speedrun
+tr: Режим спидрана
+
+es: Un cronómetro sobre el juego, con tramos y tu mejor marca. Se guarda para este juego
+tr: Секундомер поверх игры, с отрезками и лучшим временем. Сохраняется для этой игры
+
+es: Mide el tiempo real y el de la PS2. El juego sigue con tus ajustes
+tr: Измеряет реальное время и время PS2. Настройки игры не меняются
+
+es: El juego va como en una PS2: sin trucos, sin cargar estados y sin acelerar nada. Cierra el juego y ábrelo de nuevo para empezar limpio
+tr: Игра идёт как на PS2: без читов, без загрузки состояний и без ускорений. Закройте игру и откройте заново для чистого старта
+
+es: Botones del cronómetro:  < %s >
+tr: Кнопки секундомера:  < %s >
+
+es: L3 y figuras
+tr: L3 и фигуры
+
+es: R3 y cruceta
+tr: R3 и крестовина
+
+es: Con L3 apretado: X empieza y marca un tramo, triángulo termina, cuadrado deshace y círculo un segundo reinicia
+tr: Удерживая L3: крестик — старт и отрезок, треугольник — финиш, квадрат — отмена, круг на секунду — сброс
+
+es: Con R3 apretado: derecha empieza y marca un tramo, arriba termina, izquierda deshace y abajo un segundo reinicia
+tr: Удерживая R3: вправо — старт и отрезок, вверх — финиш, влево — отмена, вниз на секунду — сброс
+
+es: ¿Borrar la mejor marca?
+tr: Стереть лучшее время?
+
+es: Mejor marca:  %s
+tr: Лучшее время:  %s
+
+es: X otra vez la borra, con sus tramos. No se puede recuperar
+tr: Ещё раз крестик — стереть вместе с отрезками. Восстановить нельзя
+
+es: Intentos: %u. X la borra para empezar de cero
+tr: Попыток: %u. Крестик стирает, чтобы начать с нуля
+
+es: En modo speedrun esto no se cambia. Está en Cronómetro, más arriba
+tr: В режиме спидрана это не меняется. См. «Секундомер»
+
+es: Tele suave
+tr: Мягкий телевизор
+
+es: Como una tele de las de antes, sin oscurecer la imagen y casi sin costo. Se guarda para este juego
+tr: Как старый телевизор, без затемнения картинки и почти без затрат. Сохраняется для этой игры
+
+es: Lugar del cronómetro:  < %s >
+tr: Место таймера:  < %s >
+
+es: Arriba a la derecha
+tr: Вверху справа
+
+es: Arriba a la izquierda
+tr: Вверху слева
+
+es: Abajo a la derecha
+tr: Внизу справа
+
+es: Abajo a la izquierda
+tr: Внизу слева
+
+es: Ponlo donde no tape lo que necesitas ver del juego
+tr: Поставьте его там, где он не закрывает нужное в игре
+
+es: Reinicia el cronómetro antes de cambiar esto
+tr: Сбросьте таймер, прежде чем менять это
+
+es: No se pudo guardar la mejor marca. Libera espacio en la PS4
+tr: Не удалось сохранить лучшее время. Освободите место на PS4
+
+es: Mejor marca (con avisos)
+tr: Лучшее время (с пометками)
+
+es: Tuvo avisos: una partida limpia la reemplaza aunque tarde más. X la borra
+tr: Были пометки: чистое прохождение заменит его, даже если оно дольше. X удаляет
+
+es: Cuadrado: volver a los ajustes que tenías antes, si te iba mejor. X: traer otra vez los recomendados de GitHub
+tr: Квадрат: вернуть прежние настройки, если с ними было лучше. X: снова загрузить рекомендуемые с GitHub
+
+es: Vuelven los ajustes que tenías antes
+tr: Прежние настройки возвращены

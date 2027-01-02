@@ -101,6 +101,7 @@ void ForjaFpuC(bool to_byte); // x86/iFPU.cpp (496 in the app)
 void ForjaFpuLoaded(); // ditto
 #endif
 
+extern void ForjaVU1AvisoOtraVez(); // MTVU.cpp
 void cpuReset()
 {
 	ForjaIop::Reinicio(true); // 336 in the app
@@ -123,6 +124,7 @@ void cpuReset()
 
 	cpuRegs.nextEventCycle = cpuRegs.cycle + 4;
 	g_forja_spr_pend = 0; // 412 in the app
+	ForjaVU1AvisoOtraVez(); // 707 in the app
 	EEsCycle = 0;
 	EEoCycle = cpuRegs.cycle;
 
@@ -258,7 +260,7 @@ u64 g_forja_vif1_fused = 0;
 // Set by vif1Interrupt (Vif1_Dma.cpp) only around the CPU_INT of a step that moved data on. Never around a wait (for PATH2/3, a FLUSH,
 // the VU, a stall): a wait joined into the scan would come straight back with nothing changed, and the scan would never end.
 bool g_forja_vif1_step = false;
-static u32 s_forja_vif1_run = 0; // joined in a row: past 4096 one step goes back to the scheduler (a safety net)
+u32 s_forja_vif1_run = 0; // (605: ForjaVifRacha.inl too) joined in a row: past 4096 one step goes back to the scheduler (a safety net)
 // 152 in the app: the VIF1 steps of 4 cycles or more not joined, by why: 0 over the limit, 1 a counter due, 2 the IOP owed an event,
 // 3 the 4096 in a row, 4 a wait (not a step that moved data). Only with the limit on (EE thread, for the heartbeat).
 u64 g_forja_vif1_not_joined[5] = {};
