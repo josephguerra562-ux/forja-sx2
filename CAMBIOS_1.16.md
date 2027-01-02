@@ -17,6 +17,8 @@ Pensado para la PS4 normal y la Slim. Son mejoras para todos los juegos y vienen
 | Entrada de gráficos (VIF y GIF) | Las etiquetas seguidas se leen de una vez, y las texturas a medias ya no frenan los demás paquetes | -9 a -16 % del tiempo de esa parte; otro 9 a 13 % en Need for Speed |
 | Gráfica: dibujos repetidos | Reconoce más dibujos que se pueden seguir sin volver a preparar todo, y salta los que no pintan nada | -25 % del trabajo de ese hilo en Need for Speed Most Wanted; los demás juegos probados, igual |
 | Procesador de entrada y salida (IOP) | El mismo resultado con menos instrucciones | -11 a -17 % de esa parte en Battlefield 2, Bully, Need for Speed y Shaolin Monks |
+| Sonido | El procesador principal ya no para a mezclar sonido cada vez que el juego pregunta por dónde va una voz o deja puesto un aviso | Medido en una PS4 Pro, de cada segundo: Battlefield 2 de 63 a 0,3 milésimas, Need for Speed de 45 a 4, Black de 65 a 21, Resident Evil 4 de 34 a casi 0, God of War II de 52 a 26 y Bully de 22 a 11 |
+| Esperas repetidas | Una espera que Forja ya revisó no se vuelve a revisar entera, y también se saltan mientras el VU1 trabaja | Va junto con la primera fila |
 | Hilo que graba la gráfica | Ya no espera para subir y copiar texturas | De 271 esperas a 18 en Battlefield 2, de 223 a 8 en Shadow of the Colossus y de 310 a 21 en Bully |
 
 El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlefield 2, Bully, Need for Speed Most Wanted y Mortal Kombat Shaolin Monks.
@@ -53,6 +55,18 @@ El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlef
 - **Trucos:** los que cambian el código del juego ya hacen efecto, como los de Resident Evil 4, y salen los de tu edición del juego. Hay que bajarlos otra vez.
   Si escribiste trucos sin nombre en tu propio archivo, ahora se encienden con la fila **Todos los que no tienen nombre**; antes se encendían solos con cualquier otro.
 - **Aviso al pasar de 130 %** en la velocidad del CPU de la PS2.
+- **Elegir la BIOS.** Si tienes más de una en la carpeta `bios`, eliges cuál usan tus juegos (biblioteca > Ajustes del emulador > **BIOS para jugar**) y cuál usan las salas que creas
+  (En línea > **BIOS de tus salas**). Si no eliges, al crear la sala pregunta. Al entrar en la sala de otro, Forja pone sola la que esa sala pide, si la tienes.
+
+### Discos de PS2 (pestaña Disco)
+
+Probado con una unidad simulada en la PC; falta un DVD de verdad.
+
+- **El disco se detecta solo** al meterlo, y el panel dice en grande lo que pasa: si no hay disco, si la unidad lo está preparando o si no sirve.
+- **Un rayón ya no deja la copia parada.** Se salta esa parte, sigue con el resto y vuelve a intentarlo al final. Antes cada sector rayado podía tardar hasta 18 segundos, y una lectura fallida dejaba lenta toda la copia.
+- **La copia sigue donde quedó** si sacas el disco, se corta la luz o cierras Forja. Si la cancelas tú, se borra.
+- Lee y escribe a la vez, mira antes si hay espacio y dice cuánto falta.
+- **Jugar desde el disco** lee por adelantado lo que sigue.
 
 ## 4. En línea
 
@@ -66,6 +80,8 @@ El resultado del juego es idéntico al de la 1.15, cuadro por cuadro, en Battlef
 - **Con memory card:** la de quien crea la sala. Lo que se guarda queda en ella en cuanto el juego termina de guardar.
 - **Volver a la partida:** si alguien se cae, entra otra vez donde van los demás. Quien creó la sala también puede seguirla otro día.
 - **Hablar en la sala.** El micrófono viene apagado.
+- **Si dos consolas no se ponen de acuerdo**, Forja dice qué ajuste cambia. Y si la partida se separa, las dos se vuelven a juntar solas: en la prueba tardaron 7 segundos.
+- **Memory cards de jugar en línea:** si entraste en la sala de otro, lo que se guardó ahí queda aparte, y puedes pasar una partida a la tuya.
 - **Menos riesgo de quedarse congelado.** Una espera entre tres partes de Forja podía detener una partida en línea para siempre. Estaba ya en la 1.15. En la PC pasó en 7 de 12 pruebas con Bully y la máquina cargada; con el arreglo, en ninguna de 44.
 
 Las dos PS4 necesitan la 1.16: con la 1.15 no se puede entrar, y el código de cinco letras le sale como «Ese código no es de una sala».

@@ -360,6 +360,8 @@ Lo que se guarde para un juego en L3+R3 manda sobre esto.
   tarda según la unidad (un DVD de 4 GB, unos 15-30 min). Puedes seguir en la biblioteca mientras copia; la línea de abajo
   dice el porcentaje, la velocidad y lo que falta. **□ otra vez la cancela** y no deja nada a medias. No saques el disco
   mientras copia.
+- **Desde la 1.16** el disco se detecta solo al meterlo. Si la copia se corta (sacaste el disco, se fue la luz o cerraste Forja), **□** la sigue desde donde quedó.
+  Donde el disco está rayado, Forja salta esa parte y la vuelve a intentar al final. Falta probarlo con un DVD de verdad.
 - **Con la copia hecha, el disco es la llave:** cada vez que lo metas, X en Disco abre la copia de la PS4, que carga más
   rápido y sin ruido de la unidad. La copia también sale en la Biblioteca como cualquier juego.
 - Si un sector del disco no se puede leer (un rayón), va en ceros y el aviso final dice cuántos. El registro anota el
@@ -634,6 +636,7 @@ en la biblioteca: una 1.16 y otra 1.16 con otro número no entran juntas. Si alg
 - La lista la guarda un servidor pequeño de Forja: el juego, el nombre en línea y la dirección para conectarse, mientras la sala está abierta. La
   partida no pasa por ahí.
 - **La BIOS tiene que ser la misma**, aunque el juego sea el mismo. Si guardas varias tuyas en la carpeta `bios`, Forja usa la que pide la sala.
+  Desde la 1.16 eliges la de las salas que creas en **En línea > BIOS de tus salas** (si no, pregunta), y la de tus juegos en **Ajustes del emulador > BIOS para jugar**. Las dos filas salen solo si tienes más de una.
 
 ## 5e. Logros (RetroAchievements) (en prueba, desde la 1.14)
 
